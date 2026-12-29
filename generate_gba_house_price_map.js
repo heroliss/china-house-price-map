@@ -882,9 +882,9 @@ const interactiveHtml = `<!doctype html>
   .cityLabel { font-size: calc(17px * var(--label-scale)); font-weight: 900; fill: #0c5261; paint-order: stroke; stroke: rgba(255,255,255,.88); stroke-width: 4.4px; pointer-events: none; }
   .detailLabel { display: none; font-size: calc(8.2px * var(--label-scale)); font-weight: 800; fill: #25363d; paint-order: stroke; stroke: rgba(255,255,255,.94); stroke-width: 2px; pointer-events: none; }
   .detailLabel.supplementalLabel { fill: #6f2f5f; }
-  .tileBuffer { opacity: 0; transition: opacity .16s ease; }
-  .tileBuffer.active { opacity: 1; }
-  .tileImage { opacity: .78; }
+  .tileBuffer { opacity: 0; transition: opacity .16s ease; isolation: isolate; }
+  .tileBuffer.active { opacity: .88; }
+  .tileImage { opacity: 1; }
   .legend {
     position: absolute;
     left: 26px;

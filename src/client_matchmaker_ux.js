@@ -212,9 +212,13 @@ function updateNavBreadcrumb() {
     }
     if (selectedCommunityDetail?.name) {
       crumbs.push({ label: selectedCommunityDetail.name.slice(0, 8), action: "xq" });
+    } else if (typeof selectedMicroCompound !== "undefined" && selectedMicroCompound?.name) {
+      crumbs.push({ label: selectedMicroCompound.name.slice(0, 8), action: "xq" });
     }
-  } else if (state.scale >= 9.0) {
-    crumbs.push({ label: "街道板块级视野", action: "none" });
+  } else if (state.scale >= 24) {
+    crumbs.push({ label: "小区与生活圈视野", action: "none" });
+  } else if (state.scale >= 7.5) {
+    crumbs.push({ label: "街道分片级视野", action: "none" });
   } else if (state.scale >= 2.8) {
     crumbs.push({ label: "区县级视野", action: "none" });
   }
@@ -234,10 +238,12 @@ function updateNavBreadcrumb() {
       if (item.action === "country") {
         selectedPlateInfo = null;
         selectedCommunityDetail = null;
+        if (typeof selectedMicroCompound !== "undefined") selectedMicroCompound = null;
         resetButton.click();
       } else if (item.action === "prov") {
         selectedPlateInfo = null;
         selectedCommunityDetail = null;
+        if (typeof selectedMicroCompound !== "undefined") selectedMicroCompound = null;
         const provCity = regions.find(x => x.province === item.prov);
         if (provCity) {
           selectRegion(provCity.id, false);
@@ -246,6 +252,7 @@ function updateNavBreadcrumb() {
       } else if (item.action === "city") {
         selectedPlateInfo = null;
         selectedCommunityDetail = null;
+        if (typeof selectedMicroCompound !== "undefined") selectedMicroCompound = null;
         const cityReg = regions.find(x => x.city === item.city || x.name === item.city);
         if (cityReg) {
           selectRegion(cityReg.id, false);
@@ -254,11 +261,13 @@ function updateNavBreadcrumb() {
       } else if (item.action === "dist" && item.id) {
         selectedPlateInfo = null;
         selectedCommunityDetail = null;
+        if (typeof selectedMicroCompound !== "undefined") selectedMicroCompound = null;
         selectRegion(item.id, false);
         const distReg = placeById.get(item.id);
         if (distReg) animateFocusContentPoint(distReg.cx, distReg.cy, 15.5);
       } else if (item.action === "plate" && r) {
         selectedCommunityDetail = null;
+        if (typeof selectedMicroCompound !== "undefined") selectedMicroCompound = null;
         renderDossier(r);
       }
     };
@@ -331,19 +340,41 @@ function generateRentalAdvice(r) {
   }
 
   // 3. On-site rental inspection checklist tailored to community specs
-  if (xq && (xq.year || xq.plotRatio || xq.propertyFee)) {
+  if (xq && (xq.year || xq.plotRatio || xq.propertyFee || xq.water || xq.power)) {
     const checks = [];
     const age = xq.year ? 2026 - xq.year : null;
     if (age !== null && age >= 20) checks.push(`小区楼龄约 ${age} 年，签约前必查空调是否为一级能效（老旧三级空调夏季电费翻倍）、下水管道反味及门窗隔音`);
     else if (age !== null) checks.push(`${xq.year} 年社区，公区较新，看房重点确认宽带光纤入户与快递外卖上楼便利度`);
-    if (xq.plotRatio && xq.plotRatio > 4.0) checks.push(`容积率 ${xq.plotRatio} 偏高，务必早高峰实测等电梯时间，并确认水电是否为「民水民电」（避开商水商电高溢价公寓）`);
-    else checks.push(`务必核实「民水民电」账单单价，并查验房东房产证与身份证原件（谨防高收低租二房东跑路）`);
+    if (xq.water || xq.power) {
+      const utilStr = [xq.water, xq.power].filter(Boolean).join("/");
+      if (/商/.test(utilStr)) checks.push(`注意该小区标注「${utilStr}」，夏季空调电费可能高达 1.2-1.5元/度，签约前务必索看往期水电账单`);
+      else checks.push(`已核实「${utilStr}」标准，水电费按民用阶梯计价更省心`);
+    } else if (xq.plotRatio && xq.plotRatio > 4.0) {
+      checks.push(`容积率 ${xq.plotRatio} 偏高，务必早高峰实测等电梯时间，并确认水电是否为「民水民电」（避开商水商电高溢价公寓）`);
+    } else {
+      checks.push(`务必核实「民水民电」账单单价，并查验房东房产证与身份证原件（谨防高收低租二房东跑路）`);
+    }
     if (xq.propertyFee) checks.push(`物业费参考 ${xq.propertyFee}，签约时明确约定物业费与取暖费由房东还是租客承担`);
     bullets.push(`<b>实地看租避坑：</b>${checks.join("；")}。`);
   } else {
     bullets.push(
       `<b>看租签约必查：</b>① 确认民水民电（电费约0.5-0.6元/度，避开1.2-1.5元/度的商改住）；② 手机实测卧室与卫生间信号及夜间临街噪音；③ 查验房东不动产权证原件，押金条款写明自然老化免责。`
     );
+  }
+
+  // 3.5 Real-world 15-minute living circle transit & grocery check for renters
+  const rLon = xq?.lng ?? (typeof selectedMicroCompound !== "undefined" ? selectedMicroCompound?.center?.[0] : null);
+  const rLat = xq?.lat ?? (typeof selectedMicroCompound !== "undefined" ? selectedMicroCompound?.center?.[1] : null);
+  if (Number.isFinite(rLon) && Number.isFinite(rLat) && typeof queryNearbyLivingCircle === "function") {
+    const lc = queryNearbyLivingCircle(rLon, rLat, 1.2);
+    if (lc.hasData) {
+      const lcParts = [];
+      if (lc.subway.length) lcParts.push(`距最近地铁「${lc.subway[0].shortName}」仅 ${lc.subway[0].distM}m（步行约 ${Math.max(2, Math.round(lc.subway[0].distM / 75))} 分钟）`);
+      else lcParts.push("1.5km 内无地铁站，通勤需依赖公交/骑行/自驾");
+      if (lc.shop.length) lcParts.push(`1.2km 内有 ${lc.shop.length} 处商超/菜场（最近 ${lc.shop[0].shortName} ${lc.shop[0].distM}m）`);
+      if (lc.park.length || lc.hospital.length) lcParts.push(`医院/公园配套 ${lc.hospital.length + lc.park.length} 处`);
+      bullets.push(`<b>租住生活圈实测：</b>${lcParts.join("；")}。`);
+    }
   }
 
   // 4. 25km cheaper commute rental alternatives
@@ -967,18 +998,19 @@ async function searchCommutePoiCandidates(q) {
   if (!query) return [];
   const results = [];
 
-  // 1. Match street/business-circle plates first
+  // 1. Match street/business-circle plates first (using Voronoi polygon-interior seeds when available)
   await ensureStreetPlatesLoaded();
   for (const hit of plateSearchIndex) {
     if (`${hit.city}${hit.district}${hit.n}`.includes(query)) {
       const dist = places.find(p => p.sk === hit.sk) || regions.find(c => c.city.includes(hit.city));
       if (dist) {
-        const dp = streetPlatesCache.platesByDistrict?.[hit.sk];
-        const seed = (strHash(hit.sk) % 12) * 0.26;
-        const span = dist.span || 2.2;
-        const theta = seed + (hit.pIdx + 1) * 2.39996;
-        const rad = Math.min(span * (0.20 + 0.09 * Math.sqrt(hit.pIdx + 1)), 0.8);
-        const [lon, lat] = svgToLonLat(dist.cx + Math.cos(theta) * rad, dist.cy + Math.sin(theta) * rad * 0.78);
+        let px = dist.cx, py = dist.cy;
+        if (typeof getDistrictSubItems === "function" && typeof computeStreetSeedsForDistrict === "function") {
+          const sub = getDistrictSubItems(dist);
+          const cells = sub ? computeStreetSeedsForDistrict(dist, sub) : null;
+          if (cells?.[hit.pIdx]) { px = cells[hit.pIdx].lx; py = cells[hit.pIdx].ly; }
+        }
+        const [lon, lat] = svgToLonLat(px, py);
         results.push({ name: `${hit.city}·${hit.district}·${hit.n}`, sub: `板块均价 ${fmt(hit.p)} 元/㎡`, lon, lat });
         if (results.length >= 3) break;
       }
@@ -994,14 +1026,36 @@ async function searchCommutePoiCandidates(q) {
         if (j.ok && Array.isArray(j.results)) results.push(...j.results);
       }
     } else {
-      const nom = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&countrycodes=cn,hk,mo,tw&accept-language=zh-CN&q=${encodeURIComponent(query)}`);
-      if (nom.ok) {
-        const arr = await nom.json();
-        (arr || []).forEach(it => {
-          const [gLon, gLat] = wgs84ToGcj02Client(Number(it.lon), Number(it.lat));
-          const parts = String(it.display_name || "").split(",").map(s => s.trim()).filter(Boolean);
-          results.push({ name: parts[0] || query, sub: parts.slice(1, 4).join(" · "), lon: gLon, lat: gLat });
-        });
+      let gotNet = false;
+      try {
+        const nom = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&countrycodes=cn,hk,mo,tw&accept-language=zh-CN&q=${encodeURIComponent(query)}`);
+        if (nom.ok) {
+          const arr = await nom.json();
+          (arr || []).forEach(it => {
+            const [gLon, gLat] = wgs84ToGcj02Client(Number(it.lon), Number(it.lat));
+            const parts = String(it.display_name || "").split(",").map(s => s.trim()).filter(Boolean);
+            results.push({ name: parts[0] || query, sub: parts.slice(1, 4).join(" · "), lon: gLon, lat: gLat });
+            gotNet = true;
+          });
+        }
+      } catch (_) {}
+      if (!gotNet) {
+        const ph = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=4`);
+        if (ph.ok) {
+          const pj = await ph.json();
+          (pj.features || []).forEach(f => {
+            const coords = f.geometry?.coordinates;
+            if (!Array.isArray(coords) || coords.length < 2) return;
+            const [gLon, gLat] = wgs84ToGcj02Client(Number(coords[0]), Number(coords[1]));
+            const p = f.properties || {};
+            results.push({
+              name: p.name || query,
+              sub: [p.state, p.city, p.district, p.street].filter(Boolean).join(" · "),
+              lon: gLon,
+              lat: gLat,
+            });
+          });
+        }
       }
     }
   } catch (_) {}
@@ -1048,22 +1102,22 @@ function updateCommutePanelMultiScale() {
   const b1 = [], b2 = [], b3 = [], arbitrage = [];
   const seenArbNames = new Set();
 
-  // A0. Include loaded Community (Xiaoqu) pins when zoomed into <= 5km micro/walking rings
-  if (rOuter <= 5 && typeof activePlateCommunities !== "undefined" && activePlateCommunities.length) {
-    for (let i = 0; i < activePlateCommunities.length; i += 1) {
-      const it = activePlateCommunities[i];
-      const det = (typeof selectedCommunityDetail !== "undefined" && selectedCommunityDetail?.id === it.id)
-        ? selectedCommunityDetail
-        : (typeof xqBrowserCache !== "undefined" ? xqBrowserCache.details[`${it.c}:${it.id}`]?.detail : null)
-          || (typeof cityShardCache !== "undefined" ? cityShardCache.get(it.c)?.details?.[it.id] : null);
-      if (!det?.lng || !det?.lat || !it.p) continue;
-      const dKm = haversineKm(lon, lat, det.lng, det.lat);
-      const val = isRent ? estMonthlyRentFromUnit(it.p, det.estRentYield || rentYield || 2.1, rentLayout) : it.p;
-      if (!val) continue;
+  // A0. Include ALL hydrated Community (Xiaoqu) pins & matched compounds within <= 8km micro/walking rings
+  if (rOuter <= 8) {
+    const seenCommArb = new Set();
+    const pushCommSample = (nameTxt, cLon, cLat, uPrice, yldVal, meta) => {
+      if (!Number.isFinite(cLon) || !Number.isFinite(cLat) || !uPrice) return;
+      const dKm = haversineKm(lon, lat, cLon, cLat);
+      if (dKm > rOuter) return;
+      const val = isRent ? estMonthlyRentFromUnit(uPrice, yldVal || rentYield || 2.1, rentLayout) : uPrice;
+      if (!val) return;
+      const ck = `${nameTxt}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
+      if (seenCommArb.has(ck)) return;
+      seenCommArb.add(ck);
       if (dKm <= rInner) b1.push(val);
       else if (dKm <= rMid) b2.push(val);
       else if (dKm <= rOuter) b3.push(val);
-      const arbLabel = `小区·${it.n}`;
+      const arbLabel = `小区·${nameTxt}`;
       if (anchorVal && dKm >= tier.minArbKm && dKm <= tier.maxArbKm && val < anchorVal * 0.90 && !seenArbNames.has(arbLabel)) {
         seenArbNames.add(arbLabel);
         arbitrage.push({
@@ -1071,13 +1125,33 @@ function updateCommutePanelMultiScale() {
           dKm,
           val,
           savePct: Math.max(1, Math.round((1 - val / anchorVal) * 100)),
-          xqId: it.id,
+          ...meta,
         });
+      }
+    };
+    if (typeof renderedCommPinsByKey !== "undefined") {
+      for (const pin of renderedCommPinsByKey.values()) {
+        pushCommSample(pin.name, pin.lng, pin.lat, pin.price, pin.estRentYield, { xqId: pin.id, xqC: pin.c });
+      }
+    }
+    if (typeof xqBrowserCache !== "undefined" && xqBrowserCache.details) {
+      for (const entry of Object.values(xqBrowserCache.details)) {
+        const d = entry?.detail;
+        if (d?.lng && d?.lat && (d.price || d.rawPrice)) {
+          pushCommSample(d.name, d.lng, d.lat, d.price || d.rawPrice, d.estRentYield, { xqId: d.id, xqC: d.c });
+        }
+      }
+    }
+    if (typeof renderedCompoundsByKey !== "undefined") {
+      for (const comp of renderedCompoundsByKey.values()) {
+        if (comp.isMatched && comp.unitPrice && comp.center) {
+          pushCommSample(comp.name, comp.center[0], comp.center[1], comp.unitPrice, comp.matchedDetail?.estRentYield, { compKey: comp.key });
+        }
       }
     }
   }
 
-  // A. Include Street/Business-Circle Plates when zoomed into <= 25km rings!
+  // A. Include Street/Business-Circle Plates when zoomed into <= 25km rings (using Voronoi polygon-interior seeds!)
   if (rOuter <= 25 && streetPlatesCache?.platesByDistrict) {
     for (let i = 0; i < places.length; i += 1) {
       const dist = places[i];
@@ -1086,13 +1160,13 @@ function updateCommutePanelMultiScale() {
       if (haversineKm(lon, lat, dLon, dLat) > rOuter + 18) continue;
       const dp = streetPlatesCache.platesByDistrict[dist.sk];
       if (!dp?.plates?.length) continue;
-      const seed = (strHash(dist.sk) % 12) * 0.26;
-      const span = dist.span || 2.6;
+      const subInfo = typeof getDistrictSubItems === "function" ? getDistrictSubItems(dist) : null;
+      const cells = subInfo && typeof computeStreetSeedsForDistrict === "function" ? computeStreetSeedsForDistrict(dist, subInfo) : null;
       const dYld = effectiveRentYield(dist);
       dp.plates.forEach((pl, k) => {
-        const theta = seed + (k + 1) * 2.39996;
-        const rad = Math.min(span * (0.20 + 0.09 * Math.sqrt(k + 1)), 1.1);
-        const [pLon, pLat] = svgToLonLat(dist.cx + Math.cos(theta) * rad, dist.cy + Math.sin(theta) * rad * 0.78);
+        const ptX = cells?.[k]?.lx ?? dist.cx;
+        const ptY = cells?.[k]?.ly ?? dist.cy;
+        const [pLon, pLat] = svgToLonLat(ptX, ptY);
         const dKm = haversineKm(lon, lat, pLon, pLat);
         const val = isRent ? estMonthlyRentFromUnit(pl.p, dYld, rentLayout) : pl.p;
         if (!val) return;
@@ -1169,7 +1243,9 @@ function updateCommutePanelMultiScale() {
       const it = topArb[Number(el.dataset.arbIdx)];
       if (!it) return;
       if (it.xqId && typeof onTapCommunityPin === "function") {
-        onTapCommunityPin(it.xqId);
+        onTapCommunityPin(it.xqId, it.xqC || "");
+      } else if (it.compKey && typeof onTapResidentialCompound === "function") {
+        onTapResidentialCompound(it.compKey);
       } else if (it.distId !== undefined && it.pIdx !== undefined) {
         selectStreetPlate(it.distId, it.pIdx, true);
       } else if (it.id) {

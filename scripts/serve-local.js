@@ -23,13 +23,68 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 
-let diskCache = { plates: {}, details: {}, cityIndex: {}, districts: {}, pois: {} };
+let diskCache = { plates: {}, details: {}, cityIndex: {}, districts: {}, pois: {}, microAreas: {}, revGeos: {} };
 try {
   if (fs.existsSync(CACHE_FILE)) {
     const loaded = JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"));
-    diskCache = { plates: {}, details: {}, cityIndex: {}, districts: {}, pois: {}, ...loaded };
+    diskCache = { plates: {}, details: {}, cityIndex: {}, districts: {}, pois: {}, microAreas: {}, revGeos: {}, ...loaded };
   }
 } catch (_) {}
+
+function gcj02ToWgs84(gLon, gLat) {
+  if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return [gLon, gLat];
+  if (gLon >= 119.8 && gLon <= 122.3 && gLat >= 21.7 && gLat <= 25.5) return [gLon, gLat];
+  const [eLon, eLat] = wgs84ToGcj02([gLon, gLat]);
+  return [Number((2 * gLon - eLon).toFixed(6)), Number((2 * gLat - eLat).toFixed(6))];
+}
+
+function wgs84ToMapGcj(wLon, wLat) {
+  if (wLon >= 119.8 && wLon <= 122.3 && wLat >= 21.7 && wLat <= 25.5) return [Number(wLon.toFixed(6)), Number(wLat.toFixed(6))];
+  const [gLon, gLat] = wgs84ToGcj02([wLon, wLat]);
+  return [Number(gLon.toFixed(6)), Number(gLat.toFixed(6))];
+}
+
+function classifyMicroPoi(tags) {
+  if (!tags || !tags.name) return "";
+  if (tags.station === "subway" || tags.railway === "station" || tags.railway === "subway_entrance") return "subway";
+  if (tags.amenity === "school" || tags.amenity === "kindergarten") return "school";
+  if (tags.amenity === "hospital" || tags.amenity === "clinic") return "hospital";
+  if (tags.shop === "mall" || tags.shop === "supermarket" || tags.shop === "department_store" || tags.amenity === "marketplace") return "shop";
+  if (tags.leisure === "park") return "park";
+  if (tags.place && /^(suburb|town|village|quarter|neighbourhood)$/.test(tags.place)) return "place";
+  return "";
+}
+
+async function fetchOverpassJson(query) {
+  const endpoints = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+  ];
+  let lastErr = null;
+  for (const ep of endpoints) {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 7500);
+    try {
+      const r = await fetch(ep, {
+        method: "POST",
+        body: "data=" + encodeURIComponent(query),
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "ChinaHousePriceAtlas/2.1 (local-research)",
+        },
+        signal: ctrl.signal,
+      });
+      if (!r.ok) throw new Error(`OVERPASS_${r.status}`);
+      return await r.json();
+    } catch (e) {
+      lastErr = e;
+    } finally {
+      clearTimeout(tm);
+    }
+  }
+  throw lastErr || new Error("overpass_failed");
+}
 
 let saveTimer = 0;
 function scheduleSaveCache() {
@@ -74,6 +129,142 @@ function sendJson(res, status, obj) {
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
+
+    // On-demand API -2: Micro-Area Residential Polygons + 15-Min Living Circle POIs (WGS84 bbox -> GCJ02 compact JSON)
+    if (u.pathname === "/api/microarea") {
+      const s = Number(u.searchParams.get("s")), w = Number(u.searchParams.get("w"));
+      const n = Number(u.searchParams.get("n")), e = Number(u.searchParams.get("e"));
+      if (![s, w, n, e].every(Number.isFinite) || n <= s || e <= w || (n - s) > 0.08 || (e - w) > 0.08) {
+        return sendJson(res, 400, { ok: false, error: "invalid_bbox" });
+      }
+      const key = `${s.toFixed(3)}:${w.toFixed(3)}:${n.toFixed(3)}:${e.toFixed(3)}`;
+      const cached = diskCache.microAreas?.[key];
+      if (cached && Date.now() - cached.ts < TTL_MS) {
+        return sendJson(res, 200, { ok: true, cached: true, res: cached.res, pois: cached.pois });
+      }
+      const q = `[out:json][timeout:6];
+        way["landuse"="residential"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})->.res;
+        .res out body geom qt 95;
+        (
+          node["place"~"suburb|town|village|quarter|neighbourhood"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+          node["station"="subway"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+          node["railway"~"station|subway_entrance"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+          nwr["amenity"~"school|kindergarten|hospital|clinic|marketplace"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+          nwr["shop"~"mall|supermarket|department_store"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+          nwr["leisure"="park"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+        )->.pois;
+        .pois out center qt 130;`;
+      const raw = await fetchOverpassJson(q);
+      const resList = [];
+      const poiList = [];
+      const seenRes = new Set();
+      const seenPoi = new Set();
+      for (const el of raw.elements || []) {
+        const name = String(el.tags?.name || "").trim();
+        if (!name) continue;
+        if (el.tags?.landuse === "residential" && Array.isArray(el.geometry) && el.geometry.length >= 3) {
+          const pts = [];
+          let sumLon = 0, sumLat = 0;
+          const step = el.geometry.length > 28 ? Math.ceil(el.geometry.length / 28) : 1;
+          for (let i = 0; i < el.geometry.length; i += step) {
+            const g = el.geometry[i];
+            if (!Number.isFinite(g.lon) || !Number.isFinite(g.lat)) continue;
+            const [gLon, gLat] = wgs84ToMapGcj(g.lon, g.lat);
+            pts.push([gLon, gLat]);
+            sumLon += gLon; sumLat += gLat;
+          }
+          if (pts.length >= 3) {
+            const cLon = Number((sumLon / pts.length).toFixed(6));
+            const cLat = Number((sumLat / pts.length).toFixed(6));
+            const rk = `${name}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
+            if (!seenRes.has(rk)) {
+              seenRes.add(rk);
+              resList.push({ name, pts, center: [cLon, cLat] });
+            }
+          }
+          continue;
+        }
+        const kind = classifyMicroPoi(el.tags);
+        if (!kind) continue;
+        const pLat = Number(el.lat ?? el.center?.lat), pLon = Number(el.lon ?? el.center?.lon);
+        if (!Number.isFinite(pLon) || !Number.isFinite(pLat)) continue;
+        const [gLon, gLat] = wgs84ToMapGcj(pLon, pLat);
+        const pk = `${kind}:${name}:${gLon.toFixed(3)}:${gLat.toFixed(3)}`;
+        if (seenPoi.has(pk)) continue;
+        seenPoi.add(pk);
+        poiList.push({ kind, name, lon: gLon, lat: gLat });
+      }
+      if (!diskCache.microAreas) diskCache.microAreas = {};
+      const mKeys = Object.keys(diskCache.microAreas);
+      if (mKeys.length > 160) delete diskCache.microAreas[mKeys[0]];
+      diskCache.microAreas[key] = { ts: Date.now(), res: resList, pois: poiList };
+      scheduleSaveCache();
+      return sendJson(res, 200, { ok: true, cached: false, res: resList, pois: poiList });
+    }
+
+    // On-demand API -1.5: Reverse Geocoding for Cursor Dwell (GCJ02 -> WGS84 -> Street/Community/Road)
+    if (u.pathname === "/api/revgeo") {
+      const gLon = Number(u.searchParams.get("lon")), gLat = Number(u.searchParams.get("lat"));
+      if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return sendJson(res, 400, { ok: false, error: "invalid_coords" });
+      const qLon = Math.round(gLon / 0.0018) * 0.0018;
+      const qLat = Math.round(gLat / 0.0018) * 0.0018;
+      const rKey = `${qLon.toFixed(4)}:${qLat.toFixed(4)}`;
+      const cached = diskCache.revGeos?.[rKey];
+      if (cached && Date.now() - cached.ts < TTL_MS) {
+        return sendJson(res, 200, { ok: true, cached: true, info: cached.info });
+      }
+      const [wLon, wLat] = gcj02ToWgs84(gLon, gLat);
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 6500);
+      try {
+        let info = null;
+        try {
+          const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${wLat}&lon=${wLon}&zoom=18&addressdetails=1&accept-language=zh-CN`, {
+            headers: { "User-Agent": "ChinaHousePriceAtlas/2.1 (local-research)" },
+            signal: ctrl.signal,
+          });
+          if (nomRes.ok) {
+            const j = await nomRes.json();
+            const addr = j.address || {};
+            info = {
+              name: String(j.name || "").trim(),
+              category: String(j.category || "").trim(),
+              road: String(addr.road || addr.pedestrian || "").trim(),
+              community: String(addr.residential || addr.neighbourhood || addr.quarter || addr.hamlet || addr.village || "").trim(),
+              street: String(addr.suburb || addr.town || addr.city_district || "").trim(),
+              postcode: String(addr.postcode || "").trim(),
+            };
+          }
+        } catch (_) {}
+        if (!info || (!info.road && !info.community && !info.street)) {
+          const phRes = await fetch(`https://photon.komoot.io/reverse?lat=${wLat}&lon=${wLon}`, {
+            headers: { "User-Agent": "ChinaHousePriceAtlas/2.1 (local-research)" },
+            signal: ctrl.signal,
+          });
+          if (phRes.ok) {
+            const pj = await phRes.json();
+            const p = pj.features?.[0]?.properties || {};
+            info = {
+              name: String(p.name || "").trim(),
+              category: String(p.osm_value || p.type || "").trim(),
+              road: String(p.street || "").trim(),
+              community: String(p.locality || p.quarter || "").trim(),
+              street: String(p.district || p.city || "").trim(),
+              postcode: String(p.postcode || "").trim(),
+            };
+          }
+        }
+        if (!info) info = { name: "", category: "", road: "", community: "", street: "", postcode: "" };
+        if (!diskCache.revGeos) diskCache.revGeos = {};
+        const rKeys = Object.keys(diskCache.revGeos);
+        if (rKeys.length > 300) delete diskCache.revGeos[rKeys[0]];
+        diskCache.revGeos[rKey] = { ts: Date.now(), info };
+        scheduleSaveCache();
+        return sendJson(res, 200, { ok: true, cached: false, info });
+      } finally {
+        clearTimeout(tm);
+      }
+    }
 
     // On-demand API -1: Arbitrary POI / Landmark / Subway / Building Geocoding (WGS84 -> GCJ02)
     if (u.pathname === "/api/poi") {
@@ -226,7 +417,7 @@ const server = http.createServer(async (req, res) => {
 
       const cacheKey = `${c}:${id}`;
       const cached = diskCache.details[cacheKey];
-      if (cached && Date.now() - cached.ts < TTL_MS && cached.detail) {
+      if (cached && Date.now() - cached.ts < TTL_MS && cached.detail && (cached.detail.schemaV || 0) >= 2) {
         const d = { ...cached.detail };
         if (d.rawPrice) d.price = Math.round(d.rawPrice * sf);
         return sendJson(res, 200, { ok: true, cached: true, detail: d });

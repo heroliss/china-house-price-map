@@ -74,6 +74,7 @@ function parsePlateCommunitiesHtml(html, scaleFactor = 1) {
 function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 1) {
   const sf = Number.isFinite(Number(scaleFactor)) && Number(scaleFactor) > 0 ? Number(scaleFactor) : 1;
   const info = {
+    schemaV: 2,
     id: String(xqId || ""),
     c: String(cityCode || ""),
     name: "",
@@ -82,6 +83,7 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
     mom: "",
     rating: null,
     address: "",
+    areaRegion: "",
     developer: "",
     propertyCompany: "",
     propertyFee: "",
@@ -90,13 +92,25 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
     archType: "",
     households: null,
     buildings: null,
+    buildingArea: "",
     greenRate: "",
     plotRatio: null,
     tenure: "",
+    water: "",
+    power: "",
+    heating: "",
+    gas: "",
+    parking: "",
+    parkingCount: null,
+    subScores: null,
+    rankNote: "",
+    mainLayouts: "",
     lng: null,
     lat: null,
     saleSamples: [],
     rentSamples: [],
+    dealSamples: [],
+    nearbyComms: [],
     estRentYield: null,
   };
 
@@ -172,10 +186,45 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
     else if (k.includes("物业公司")) info.propertyCompany = v;
     else if (k.includes("开发商") && !info.developer) info.developer = v;
     else if (k.includes("产权")) info.tenure = v.includes("70") ? "70年住宅" : v.slice(0, 14);
+    else if (k.includes("供水")) info.water = v.slice(0, 14);
+    else if (k.includes("供电")) info.power = v.slice(0, 14);
+    else if (k.includes("供暖")) info.heating = v.slice(0, 14);
+    else if (k.includes("供气")) info.gas = v.slice(0, 14);
+    else if (k.includes("停车位") || k.includes("车位")) {
+      info.parking = v.slice(0, 28);
+      const pc = Number((v.match(/(\d{1,6})/) || [])[1]);
+      if (pc > 0 && pc < 500000) info.parkingCount = pc;
+    } else if (k.includes("建筑面积")) info.buildingArea = v.slice(0, 20);
+    else if (k === "区域" || k.includes("所属区域")) info.areaRegion = v.slice(0, 24);
   }
 
   // Extract active resale & rental listing samples to compute real community rent yield
   const plain = cleanText(html);
+
+  // Multi-dimension community evaluation scores (小区品质/户型/交通/教育/生活)
+  const scoreMap = {};
+  const scoreDefs = [
+    ["quality", /小区品质\s*(\d+(?:\.\d+)?)/],
+    ["layout", /户型评分\s*(\d+(?:\.\d+)?)/],
+    ["traffic", /(?:区位交通|交通综合评分)\s*(\d+(?:\.\d+)?)/],
+    ["edu", /教育资源\s*(\d+(?:\.\d+)?)/],
+    ["life", /生活服务\s*(\d+(?:\.\d+)?)/],
+  ];
+  for (const [sk, reScore] of scoreDefs) {
+    const sm2 = plain.match(reScore);
+    if (sm2) {
+      const sv = Number(sm2[1]);
+      if (Number.isFinite(sv) && sv > 0 && sv <= 10) scoreMap[sk] = Number(sv.toFixed(1));
+    }
+  }
+  if (Object.keys(scoreMap).length >= 2) info.subScores = scoreMap;
+
+  // Popularity / plate ranking note & main layout summary
+  const rankM = plain.match(/([^\s，,。]{2,12}人气小区榜第\d+名)/) || plain.match(/(\d+\s*\/\s*\d+\s*商圈排名)/);
+  if (rankM) info.rankNote = rankM[1].replace(/\s+/g, "");
+  const layM = plain.match(/户型主要有([^。]{6,90})。/);
+  if (layM) info.mainLayouts = layM[1].replace(/\s+/g, " ").trim().slice(0, 72);
+
   const saleRe = /建面[:：]?\s*([\d.]+)\s*㎡\s*(\d室\d厅)[\s\S]{0,60}?([\d.]+)\s*万\s*([\d,]+)\s*元\/㎡/g;
   let slm;
   while ((slm = saleRe.exec(plain)) && info.saleSamples.length < 3) {
@@ -185,6 +234,32 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
       totalWan: Number(slm[3]),
       unitPrice: Number(String(slm[4]).replace(/,/g, "")),
     });
+  }
+
+  // Historical signed transactions
+  const dealRe = /([\d.]+)\s*㎡\s*(\d室\d厅)[^签]{0,36}?签约时间[:：]\s*(\d{4}-\d{2}-\d{2})\s*([\d.]+)\s*万\s*([\d,]+)\s*元\/㎡/g;
+  let dlm;
+  while ((dlm = dealRe.exec(plain)) && info.dealSamples.length < 3) {
+    info.dealSamples.push({
+      area: Number(dlm[1]),
+      layout: dlm[2],
+      date: dlm[3],
+      totalWan: Number(dlm[4]),
+      unitPrice: Number(String(dlm[5]).replace(/,/g, "")),
+    });
+  }
+
+  // Nearby peer communities with build year & price
+  const nearSeen = new Set();
+  const nearRe = /(?:看过\s+)?([^\s\d，,。]{2,14})\s+((?:19|20)\d{2})年建\s+([\d,]{3,7})\s*元\/[㎡平]/g;
+  let nrm;
+  while ((nrm = nearRe.exec(plain)) && info.nearbyComms.length < 5) {
+    const nm = nrm[1].trim();
+    const yr = Number(nrm[2]);
+    const pr = Number(String(nrm[3]).replace(/,/g, ""));
+    if (!nm || nm === info.name || nearSeen.has(nm) || !pr || pr < 800) continue;
+    nearSeen.add(nm);
+    info.nearbyComms.push({ name: nm, year: yr, price: Math.round(pr * sf) });
   }
 
   const rentRe = /(?:([\d.]+)\s*㎡\s*)?(\d室\d厅)\s*(?:整租|合租)[\s\S]{0,45}?([\d,]+)\s*元\/月/g;

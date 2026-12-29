@@ -669,11 +669,29 @@ function createInteractiveMap(config) {
   .cityBoundary { fill: none; stroke: var(--province-stroke); stroke-width: 1.55; vector-effect: non-scaling-stroke; pointer-events: none; opacity: 0.58; stroke-linejoin: round; stroke-linecap: round; }
   .highlightPath { fill: none; pointer-events: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
   #hoverHighlight { stroke: #fbbf24; stroke-width: 2.8; opacity: 0.96; }
+  #hoverSubHighlight { fill: rgba(251, 191, 36, 0.14); stroke: #fbbf24; stroke-width: 2.3; stroke-dasharray: 4 2.5; opacity: 0.96; }
   #selectedHighlight { fill: rgba(14, 165, 233, 0.16); stroke: #0ea5e9; stroke-width: 3.4; opacity: 1; }
   #selectedPulse { stroke: #0ea5e9; stroke-width: 7; opacity: 0.22; animation: selectedPulse 2s ease-in-out infinite; }
   .inheritedRegion { stroke-dasharray: 2.6 2; }
   @keyframes selectedPulse { 0%, 100% { opacity: 0.10; stroke-width: 4.5; } 50% { opacity: 0.28; stroke-width: 7.5; } }
   .dimmed { opacity: 0.14 !important; }
+
+  .streetZone { cursor: pointer; stroke: none; fill-opacity: 0.88; transition: fill-opacity 0.14s; }
+  svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none; transition: none; }
+  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: 0.78; vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; }
+  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.56); stroke-opacity: 0.82; }
+  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.62); stroke-opacity: 0.82; }
+
+  .resCompound { cursor: pointer; fill-opacity: 0.34; stroke: #0284c7; stroke-width: 1.25; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.12s, stroke-width 0.12s; }
+  [data-theme="dark"] .resCompound { stroke: #38bdf8; fill-opacity: 0.38; }
+  .resCompound:hover, .resCompound.active { fill-opacity: 0.56; stroke: #fbbf24; stroke-width: 2.1; }
+  svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
+
+  .microPoiNode { cursor: pointer; }
+  svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
+  .microPoiBg { fill: rgba(15, 34, 45, 0.88); stroke-width: 1.1; }
+  .microPoiNode:hover .microPoiBg { stroke: #fbbf24 !important; stroke-width: 1.7; }
+  .microPoiTxt { font-size: 9.8px; font-weight: 750; fill: #f1f7fb; pointer-events: none; }
 
   .cityLabel { font-size: calc(15px * var(--label-scale)); font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
   .detailLabel { display: none; font-size: calc(8.2px * var(--label-scale)); font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
@@ -683,10 +701,11 @@ function createInteractiveMap(config) {
   .plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-width: 1.65; fill: var(--brand-soft); }
   .plateTxt { font-size: 11px; font-weight: 750; fill: var(--ink); pointer-events: none; }
 
-  .tileBuffer { opacity: 0; transition: opacity 0.16s ease; }
-  .tileBuffer.active { opacity: 1; }
-  .tileImage { opacity: 0.82; }
-  [data-theme="dark"] .tileImage { filter: brightness(0.76) contrast(1.08) saturate(0.85); }
+  .tileBuffer { opacity: 0; transition: opacity 0.16s ease; isolation: isolate; }
+  .tileBuffer.active { opacity: 0.92; }
+  [data-theme="dark"] .tileBuffer { filter: brightness(0.78) contrast(1.06) saturate(0.88); }
+  [data-theme="dark"] .tileBuffer.active { opacity: 0.95; }
+  .tileImage { opacity: 1; image-rendering: auto; }
 
   /* Legend & South China Sea Inset */
   .legend { position: absolute; z-index: 5; left: 16px; bottom: 16px; padding: 10px 13px; max-width: calc(100% - 140px); }
@@ -811,6 +830,20 @@ function createInteractiveMap(config) {
   .xqSpecCell { background: var(--bg-panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; }
   .xqSpecCell span { display: block; font-size: 11px; color: var(--ink-muted); }
   .xqSpecCell b { display: block; font-size: 12px; font-weight: 800; color: var(--ink); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xqScoreBar { display: flex; flex-wrap: wrap; gap: 4px; }
+  .xqScoreChip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px; background: var(--bg-panel); border: 1px solid var(--line); font-size: 11px; color: var(--ink-secondary); }
+  .xqScoreChip b { color: var(--brand-ink); font-weight: 800; }
+  .xqTagRow { display: flex; flex-wrap: wrap; gap: 4px; }
+  .xqTag { display: inline-block; padding: 2px 7px; border-radius: 5px; background: var(--bg-panel); border: 1px solid var(--line); font-size: 11px; color: var(--ink-secondary); }
+  .xqTag.good { border-color: #8cc9be; color: var(--down); background: var(--down-bg); font-weight: 700; }
+  .xqTag.warn { border-color: #e4c17b; color: #b45309; background: #fef7e0; font-weight: 700; }
+  [data-theme="dark"] .xqTag.warn { border-color: #855c0a; color: #fcd34d; background: rgba(245, 158, 11, 0.14); }
+  .livingBox { background: var(--bg-panel); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .livingCatRow { display: flex; align-items: baseline; gap: 6px; color: var(--ink-secondary); line-height: 1.45; }
+  .livingCatRow b { color: var(--ink); font-weight: 750; flex-shrink: 0; }
+  .xqMiniList { display: flex; flex-direction: column; gap: 3px; font-size: 11.3px; color: var(--ink-secondary); background: var(--bg-panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .xqMiniRow { display: flex; justify-content: space-between; gap: 6px; }
+  .xqMiniRow b { color: var(--ink); font-weight: 750; white-space: nowrap; }
 
   /* 5-Dimension Local Home-Buying Advisor & Optional BYOK AI */
   .adviceBox { background: var(--bg-panel); border: 1px solid var(--line-strong); border-radius: 9px; padding: 10px 11px; display: flex; flex-direction: column; gap: 8px; }
@@ -951,10 +984,25 @@ function createInteractiveMap(config) {
   .cmpHeadCell { font-weight: 800; font-size: 13.5px; color: var(--ink); }
 
   /* Tooltip & Toast */
-  .tooltip { position: fixed; z-index: 20; min-width: 210px; max-width: 290px; padding: 10px 12px; background: rgba(12, 25, 36, 0.95); color: #f1f7fb; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28); pointer-events: none; display: none; font-size: 12px; line-height: 1.5; }
-  .tooltip strong { display: block; font-size: 14.5px; margin-bottom: 3px; color: #fff; }
+  .tooltip { position: fixed; z-index: 20; min-width: 240px; max-width: min(368px, calc(100vw - 20px)); padding: 11px 13px; background: rgba(11, 24, 35, 0.96); color: #f1f7fb; border: 1px solid rgba(125, 211, 252, 0.22); border-radius: 11px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.36); pointer-events: none; display: none; font-size: 12px; line-height: 1.48; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .tooltip strong { display: block; font-size: 14.5px; margin-bottom: 2px; color: #fff; }
+  .tooltip .tipCrumb { font-size: 11px; color: #94b8cc; font-weight: 650; margin-bottom: 2px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tooltip .tipTitleRow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+  .tooltip .tipTitleRow strong { margin-bottom: 0; }
+  .tooltip .tipBadge { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); white-space: nowrap; flex-shrink: 0; }
   .tooltip .tipMain { font-size: 13.5px; font-weight: 800; color: #7dd3fc; margin-bottom: 3px; }
+  .tooltip .tipGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 5px 0; padding: 6px 8px; background: rgba(255, 255, 255, 0.06); border-radius: 7px; font-size: 11.4px; }
+  .tooltip .tipGrid > div { min-width: 0; color: #bcd2df; }
+  .tooltip .tipGrid b { display: block; color: #ffffff; font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tooltip .tipSec { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.10); font-size: 11.3px; color: #d3e3ed; line-height: 1.48; }
+  .tooltip .tipSec b { color: #f8fafc; font-weight: 750; }
+  .tooltip .tipTags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .tooltip .tipTag { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.09); color: #e2eff7; }
+  .tooltip .tipRow { display: flex; justify-content: space-between; gap: 8px; font-size: 11.2px; color: #d3e3ed; }
+  .tooltip .tipRow b { color: #ffffff; font-weight: 750; white-space: nowrap; }
+  .tooltip .tipFoot { margin-top: 5px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, 0.10); font-size: 10.8px; color: #8fb0c4; display: flex; justify-content: space-between; gap: 6px; }
   .tooltip span { display: block; color: #cbdce7; }
+  .tooltip .tipCrumb span, .tooltip .tipTitleRow span, .tooltip .tipTags span, .tooltip .tipRow span, .tooltip .tipFoot span, .tooltip .tipSec span { display: inline; }
   .toast { position: fixed; z-index: 30; top: 18px; left: 50%; transform: translateX(-50%) translateY(-16px); opacity: 0; pointer-events: none; background: #0f222d; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.22); transition: opacity 0.2s, transform 0.2s; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -1038,7 +1086,7 @@ function createInteractiveMap(config) {
         <div class="popDivider"></div>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleLabels" title="显示或隐藏地图文字标注" aria-label="切换标注">标注显示</button>
-          <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道与小区" aria-label="自动下钻细化">街道细化</button>
+          <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道分片、小区地块与周边配套" aria-label="自动下钻细化">街区/小区</button>
           <button class="toolBtn" id="exportPng" title="导出当前地图高清PNG图片" aria-label="导出高清图">导出图片</button>
         </div>
         <div class="popDivider"></div>
@@ -1114,18 +1162,24 @@ function createInteractiveMap(config) {
         <g id="priceOverlay">
           <g id="regionLayer">${svgRegions.map(r => `<path id="${r.id}" class="${regionClasses(r)}" data-prov="${esc(r.province)}" fill-rule="evenodd" d="${r.d}" fill="${r.fill}"></path>`).join("")}</g>
           <g id="detailLayer"></g>
+          <defs id="streetZoneDefs"></defs>
+          <g id="streetZoneLayer"></g>
         </g>
+        <g id="microFootprintLayer"></g>
         <g id="cityBoundaries">${cityBoundaries.map(r => `<path id="${r.id}" class="cityBoundary" d="${r.d}"></path>`).join("")}</g>
         <g id="detailBoundaries"></g>
+        <g id="streetZoneBoundaries"></g>
         <g id="commuteRingLayer"></g>
         <g id="highlightLayer">
           <path id="selectedPulse" class="highlightPath"></path>
           <path id="selectedHighlight" class="highlightPath"></path>
           <path id="hoverHighlight" class="highlightPath"></path>
+          <g id="hoverSubHighlightGroup"><path id="hoverSubHighlight" class="highlightPath"></path></g>
         </g>
         <g id="cityLabels">${cityLabels.map(item => `<text class="cityLabel" x="${item.x}" y="${item.y}" text-anchor="middle">${esc(item.label)}</text>`).join("")}</g>
         <g id="detailLabels">${svgRegions.filter(r => r.price).map(r => `<text class="detailLabel" data-id="${r.id}" x="${r.cx}" y="${r.cy}" data-min-scale="${r.labelMinScale}" text-anchor="middle">${detailLabelText(r)}</text>`).join("")}</g>
         <g id="dynamicLabels"></g>
+        <g id="microPoiLayer"></g>
         <g id="streetPlateLayer"></g>
         <g id="communityPinLayer"></g>
         <g id="commuteOriginLayer"></g>
@@ -1195,7 +1249,7 @@ function createInteractiveMap(config) {
       <div class="filterBlock">
         <div class="searchRow">
           <div class="searchWrap">
-            <input id="search" class="search" type="search" placeholder="搜索省、市、区县或街道商圈 (如 后海 / 陆家嘴 / 珠江新城)" aria-label="搜索城市、区县或街道商圈">
+            <input id="search" class="search" type="search" placeholder="搜索省、市、区县、街道或小区 (如 后海 / 恒裕滨城 / 珠江新城)" aria-label="搜索城市、区县、街道商圈或小区">
             <button id="searchClear" class="searchClear" type="button" aria-label="清空搜索">×</button>
           </div>
           <select id="provFilter" class="provSelect" aria-label="按省份筛选"><option value="">全部省份</option></select>
