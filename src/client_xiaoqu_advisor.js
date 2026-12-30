@@ -414,6 +414,8 @@ const MICRO_POI_STYLE = {
     icon: "铁",
     label: "高铁/火车站",
     color: "#be123c",
+    inkLight: "#9f1239",
+    inkDark: "#fda4af",
     minScale: 15,
     svg: '<path d="M-2.9-3.2h5.8c.7 0 1.2.5 1.2 1.2v3.3c0 .7-.5 1.2-1.2 1.2h-5.8c-.7 0-1.2-.5-1.2-1.2V-2c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h5.2V-2h-5.2zm-.2 2.9a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zm5.6 0a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zM-2 2.7l-1 1.2h1l.7-.8h2.6l.7.8h1l-1-1.2" fill="#fff"/>',
   },
@@ -421,6 +423,8 @@ const MICRO_POI_STYLE = {
     icon: "轨",
     label: "地铁/车站",
     color: "#0284c7",
+    inkLight: "#075985",
+    inkDark: "#7dd3fc",
     minScale: 22,
     svg: '<path d="M-2.7-3h5.4c.7 0 1.2.5 1.2 1.2v3c0 .7-.5 1.2-1.2 1.2h-5.4c-.7 0-1.2-.5-1.2-1.2v-3c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h4.8v-1.6h-4.8zm.4 3.4l-.8 1h.9l.6-.7h2.6l.6.7h.9l-.8-1" fill="#fff"/>',
   },
@@ -428,6 +432,8 @@ const MICRO_POI_STYLE = {
     icon: "口",
     label: "地铁出入口",
     color: "#0369a1",
+    inkLight: "#0369a1",
+    inkDark: "#7dd3fc",
     minScale: 52,
     svg: '<path d="M-2.6-2.2h3.4v1.1h-2.3v2.2h2.3v1.1h-3.4v-4.4zm3.2.6L3.4 0 .6 1.6V.5H-1v-1h1.6v-1.1z" fill="#fff"/>',
   },
@@ -435,6 +441,8 @@ const MICRO_POI_STYLE = {
     icon: "医",
     label: "医院医疗",
     color: "#dc2626",
+    inkLight: "#991b1b",
+    inkDark: "#fca5a5",
     minScale: 26,
     svg: '<path d="M-1.1-3.3h2.2v2.2h2.2v2.2H1.1v2.2h-2.2V1.1h-2.2v-2.2h2.2z" fill="#fff"/>',
   },
@@ -442,6 +450,8 @@ const MICRO_POI_STYLE = {
     icon: "校",
     label: "学校教育",
     color: "#7c3aed",
+    inkLight: "#5b21b6",
+    inkDark: "#ddd6fe",
     minScale: 30,
     svg: '<path d="M0-3.1L-4-1 0 1.1 4-1 0-3.1zm-2.4 2.7v1.8c0 .6 1.1 1.2 2.4 1.2s2.4-.6 2.4-1.2v-1.8L0 1.9-2.4-.4z" fill="#fff"/>',
   },
@@ -449,6 +459,8 @@ const MICRO_POI_STYLE = {
     icon: "商",
     label: "商超菜场",
     color: "#d97706",
+    inkLight: "#92400e",
+    inkDark: "#fde68a",
     minScale: 30,
     svg: '<path d="M-2.8-1.3h5.6l.5 4.4h-6.6l.5-4.4zm1.3 0v-.8a1.5 1.5 0 0 1 3 0v.8h-.8v-.8a.7.7 0 0 0-1.4 0v.8h-.8z" fill="#fff"/>',
   },
@@ -456,6 +468,8 @@ const MICRO_POI_STYLE = {
     icon: "园",
     label: "公园绿地",
     color: "#059669",
+    inkLight: "#065f46",
+    inkDark: "#6ee7b7",
     minScale: 32,
     svg: '<path d="M0-3.6L-3 0h1.3L-3.4 2.3h2.7v1.3h1.4V2.3h2.7L1.7 0H3z" fill="#fff"/>',
   },
@@ -1023,11 +1037,11 @@ function renderCommunityPins(sharedBoxes = null) {
       : (xq.price ? fmtWan(xq.price) : "");
     const cleanCommName = formatSmartBadgeName(xq.name, 26, nearDist?.city || "");
     const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
-    const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10.8, 800) + 19);
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commPin", { isSelected: xq.isSelected }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
-    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 22.5 * sMul - pad, maxY: sy + 5 * sMul + pad };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 21 * sMul - pad, maxY: sy + 4.5 * sMul + pad };
     let collided = false;
     if (!xq.isSelected) {
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -1038,14 +1052,18 @@ function renderCommunityPins(sharedBoxes = null) {
     if (collided) continue;
     placedBoxes.push(box);
     renderedCommPinsByKey.set(xq.key, { ...xq, dist: nearDist });
+    const tierCol = xq.price
+      ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(xq.price, nearDist) : colorForResaleVal(xq.price))
+      : "#38bdf8";
     const labelMarkup = valStr
-      ? `${escapeHtml(cleanCommName)} <tspan fill="${xq.isSelected ? "#fef08a" : "#7dd3fc"}">${escapeHtml(valStr)}</tspan>`
+      ? `${escapeHtml(cleanCommName)} <tspan class="xqPinVal">${escapeHtml(valStr)}</tspan>`
       : escapeHtml(cleanCommName);
     htmlParts.push(
       '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<polygon points="-5,-2 5,-2 0,5" fill="' + (xq.isSelected ? "var(--brand)" : "#0f222d") + '"></polygon>' +
-      '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-22" width="' + w + '" height="20" rx="6"></rect>' +
-      '<text class="xqPinTxt" x="0" y="-8.2" text-anchor="middle">' + labelMarkup + "</text></g>"
+      '<polygon points="-4,-2 4,-2 0,4" fill="' + (xq.isSelected ? "var(--brand)" : tierCol) + '"></polygon>' +
+      '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-20.5" width="' + w + '" height="18.5" rx="4.5"></rect>' +
+      '<rect x="' + (-w / 2 + 2.2).toFixed(1) + '" y="-18" width="3.2" height="13.5" rx="1.6" fill="' + (xq.isSelected ? "#fef08a" : tierCol) + '" pointer-events="none"></rect>' +
+      '<text class="xqPinTxt" x="2.2" y="-7.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
   communityPinLayer.innerHTML = htmlParts.join("");
@@ -1098,11 +1116,11 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
       ? fmtRentShort(estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist)))
       : (c.unitPrice ? fmtWan(c.unitPrice) : "");
     const fullTxt = valStr ? `${cleanN} ${valStr}` : cleanN;
-    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 760) + 14);
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 780) + 10);
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: c.isMatched }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
-    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 8.5 * sMul - pad, maxY: sy + 8.5 * sMul + pad };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 7.8 * sMul - pad, maxY: sy + 7.8 * sMul + pad };
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
       const b = placedBoxes[j];
@@ -1116,7 +1134,7 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
       : escapeHtml(cleanN);
     parts.push(
       '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="5"></rect>' +
+      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-7.8" width="' + w + '" height="15.6" rx="4"></rect>' +
       '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
@@ -1267,16 +1285,17 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     }
     poiCands.sort((a, b) => b.prio - a.prio);
     const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * budgetFactor);
-    const poiPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.5) : 2.5;
+    const poiPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.2) : 2.2;
+    const isDarkTheme = document.documentElement.dataset.theme === "dark";
     for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
       const p = poiCands[i];
       const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
-      const txtPx = measureSvgTextPx(shortN, 10, 750);
-      const w = Math.ceil(19 + txtPx + 9);
+      const txtPx = measureSvgTextPx(shortN, 10, 780);
+      const w = Math.ceil(16.8 + txtPx + 5);
       const sMul = typeof getLabelSMul === "function" ? getLabelSMul("poi", { kind: p.kind }) : 1;
       const nodeScale = sMul / state.scale;
       const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
-      const box = { minX: sx - (w / 2) * sMul - poiPad, maxX: sx + (w / 2) * sMul + poiPad, minY: sy - 9 * sMul - poiPad, maxY: sy + 9 * sMul + poiPad };
+      const box = { minX: sx - (w / 2) * sMul - poiPad, maxX: sx + (w / 2) * sMul + poiPad, minY: sy - 8.5 * sMul - poiPad, maxY: sy + 8.5 * sMul + poiPad };
       let hit = false;
       for (let j = 0; j < placedPoiBoxes.length; j += 1) {
         const b = placedPoiBoxes[j];
@@ -1285,13 +1304,14 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       if (hit) continue;
       placedPoiBoxes.push(box);
       renderedPoisByKey.set(p.key, p);
-      const iconX = (-w / 2 + 9.2).toFixed(1);
+      const iconX = (-w / 2 + 7.8).toFixed(1);
+      const txtFill = isDarkTheme ? (p.st.inkDark || "#eef6fb") : (p.st.inkLight || "#0f222d");
       poiParts.push(
         '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-        '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
-        '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
+        '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="8.5"></rect>' +
+        '<circle class="microPoiMedallion" cx="' + iconX + '" cy="0" r="6.3" fill="' + p.st.color + '"></circle>' +
         '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
-        '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
+        '<text class="microPoiTxt" x="' + (-w / 2 + 16.5).toFixed(1) + '" y="3.5" fill="' + txtFill + '">' + escapeHtml(shortN) + '</text></g>'
       );
     }
     microPoiLayer.innerHTML = poiParts.join("");
@@ -1504,14 +1524,14 @@ function renderMetroNetwork(sharedBoxes = null) {
       badgeTotalW += bw + 2.5;
       return spec;
     });
-    const namePx = measureSvgTextPx(shortName, 10.2, 750);
-    const pillW = Math.ceil(5 + badgeTotalW + 2 + namePx + 8);
-    const pillH = 19;
+    const namePx = measureSvgTextPx(shortName, 10.4, 800);
+    const pillW = Math.ceil(3.5 + badgeTotalW + 2.5 + namePx + 5);
+    const pillH = 17;
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { hub: !!st.hub, transfer: item.isTransfer }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + pt.x * state.scale;
     const baseSy = state.y + pt.y * state.scale;
-    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 25.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
+    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 22.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
 
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -1535,18 +1555,17 @@ function renderMetroNetwork(sharedBoxes = null) {
 
     const leftX = -pillW / 2;
     const badgesMarkup = badgeSpecs.map(bs => {
-      const bx = leftX + 4.5 + bs.xOff;
-      return '<rect x="' + bx.toFixed(1) + '" y="-22.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
-        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-13.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
+      const bx = leftX + 3.5 + bs.xOff;
+      return '<rect class="metroStShield" x="' + bx.toFixed(1) + '" y="-20.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
+        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-11.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
     }).join("");
-    const textX = leftX + 4.5 + badgeTotalW + 2;
+    const textX = leftX + 3.5 + badgeTotalW + 2.5;
 
     labelParts.push(
       '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<polygon points="-3.8,-6.5 3.8,-6.5 0,-1.5" fill="' + primaryLn.cl + '"></polygon>' +
-      '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-25.5" width="' + pillW + '" height="' + pillH + '" rx="6" stroke="' + primaryLn.cl + '"></rect>' +
+      '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-22.5" width="' + pillW + '" height="' + pillH + '" rx="5.5"></rect>' +
       badgesMarkup +
-      '<text class="metroStTxt" x="' + textX.toFixed(1) + '" y="-12.4">' + escapeHtml(shortName) + "</text></g>"
+      '<text class="metroStTxt" x="' + textX.toFixed(1) + '" y="-10.3">' + escapeHtml(shortName) + "</text></g>"
     );
   }
 

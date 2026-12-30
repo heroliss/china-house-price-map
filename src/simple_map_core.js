@@ -512,6 +512,8 @@ function createInteractiveMap(config) {
     --overlay-opacity: 0.30;
     --effective-overlay-opacity: 0.86;
     --compound-fill-opacity: 0.24;
+    --compound-hover-opacity: 0.52;
+    --compound-stroke-opacity: 0.62;
     --street-border-opacity: 0.74;
     --label-scale: 1.38;
     --inv-scale: 1;
@@ -682,28 +684,28 @@ function createInteractiveMap(config) {
   .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
   [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
 
-  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
+  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-opacity: var(--compound-stroke-opacity, 0.62); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
   [data-theme="dark"] .resCompound { stroke: rgba(226, 241, 252, 0.62); }
-  .microFocusActive .resCompound { stroke: rgba(15, 34, 45, 0.74); stroke-width: 1.38; }
-  [data-theme="dark"] .microFocusActive .resCompound { stroke: rgba(240, 249, 255, 0.78); stroke-width: 1.38; }
+  .microFocusActive .resCompound { stroke-width: 1.38; }
   .resCompound.matched { stroke-width: 1.65; }
-  .resCompound:hover, .resCompound.active { fill-opacity: 0.76 !important; stroke: #fbbf24 !important; stroke-width: 2.4 !important; }
+  .resCompound:hover, .resCompound.active { fill-opacity: var(--compound-hover-opacity, 0.68) !important; stroke: #fbbf24 !important; stroke-opacity: 1 !important; stroke-width: 2.3 !important; }
   svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
 
   .compLabelNode { pointer-events: none; }
-  .compLabelBg { fill: rgba(15, 34, 45, 0.84); stroke: rgba(255, 255, 255, 0.28); stroke-width: 0.9; }
-  [data-theme="light"] .compLabelBg { fill: rgba(255, 255, 255, 0.90); stroke: rgba(15, 34, 45, 0.22); }
-  .compLabelNode.matched .compLabelBg { stroke: var(--brand); stroke-width: 1.2; }
-  .compLabelTxt { font-size: 10px; font-weight: 750; fill: #f1f7fb; }
-  [data-theme="light"] .compLabelTxt { fill: #0f222d; }
-  .compLabelVal { fill: #7dd3fc; font-weight: 800; }
-  [data-theme="light"] .compLabelVal { fill: #085066; }
+  .compLabelBg { fill: transparent; stroke: none; }
+  .compLabelTxt { font-size: 10px; font-weight: 780; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.94); stroke-width: 3.2px; stroke-linejoin: round; }
+  [data-theme="dark"] .compLabelTxt { fill: #f1f7fb; stroke: rgba(9, 20, 30, 0.94); }
+  .compLabelVal { fill: #075985; font-weight: 850; }
+  [data-theme="dark"] .compLabelVal { fill: #7dd3fc; }
 
   .microPoiNode { cursor: pointer; }
   svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
-  .microPoiBg { fill: rgba(12, 26, 38, 0.90); stroke-width: 1.15; }
-  .microPoiNode:hover .microPoiBg { stroke: #fbbf24 !important; stroke-width: 1.75; }
-  .microPoiTxt { font-size: 10px; font-weight: 700; fill: #eef6fb; pointer-events: none; }
+  .microPoiBg { fill: transparent; stroke: none; pointer-events: all; }
+  .microPoiNode:hover .microPoiBg { fill: var(--bg-hud); stroke: #fbbf24; stroke-width: 1.4; }
+  .microPoiMedallion { stroke: #ffffff; stroke-width: 1.15; }
+  [data-theme="dark"] .microPoiMedallion { stroke: #09141e; }
+  .microPoiTxt { font-size: 10px; font-weight: 780; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.3px; stroke-linejoin: round; pointer-events: none; }
+  [data-theme="dark"] .microPoiTxt { stroke: rgba(9, 20, 30, 0.95); }
 
   /* Nationwide Metro Network Lines & Official-Colored Stations */
   .metroLineCasing { fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 3.6; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -714,26 +716,30 @@ function createInteractiveMap(config) {
   .metroStDot { pointer-events: none; }
   .metroStNode { cursor: pointer; }
   svg.dragging .metroStNode, .mapShell.isMoving .metroStNode { pointer-events: none; }
-  .metroStBg { fill: rgba(11, 24, 35, 0.93); stroke-width: 1.25; }
-  .metroStNode:hover .metroStBg { stroke: #fbbf24 !important; stroke-width: 1.85; }
-  .metroStTxt { font-size: 10.2px; font-weight: 750; fill: #f1f7fb; pointer-events: none; }
+  .metroStBg { fill: transparent; stroke: none; pointer-events: all; }
+  .metroStNode:hover .metroStBg { fill: var(--bg-hud); stroke: #fbbf24; stroke-width: 1.5; }
+  .metroStShield { stroke: rgba(255, 255, 255, 0.88); stroke-width: 0.95; }
+  [data-theme="dark"] .metroStShield { stroke: rgba(9, 20, 30, 0.85); }
+  .metroStTxt { font-size: 10.4px; font-weight: 800; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+  [data-theme="dark"] .metroStTxt { fill: #f8fafc; stroke: rgba(9, 20, 30, 0.95); }
   .metroBadgeTxt { font-size: 8.6px; font-weight: 850; fill: #ffffff; pointer-events: none; }
   .metroLineShield { pointer-events: none; }
   .metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
 
-  .cityLabel { font-size: 20.7px; font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
-  .detailLabel { display: none; font-size: 11.3px; font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
+  .cityLabel { font-size: 20.7px; font-weight: 800; letter-spacing: 0.03em; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; stroke-linejoin: round; pointer-events: none; }
+  .detailLabel { display: none; font-size: 11.3px; font-weight: 750; letter-spacing: 0.02em; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.4px; stroke-linejoin: round; pointer-events: none; }
   .streetModeOn .detailLabel { opacity: 0.50; }
   .plateNode { cursor: pointer; }
   svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
-  .plateBg { fill: var(--bg-panel); fill-opacity: 0.95; stroke: var(--line-strong); stroke-width: 1; }
-  .plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-width: 1.65; fill: var(--brand-soft); }
-  .plateTxt { font-size: 11px; font-weight: 750; fill: var(--ink); pointer-events: none; }
+  .plateBg { fill: var(--bg-panel); fill-opacity: 0.68; stroke: var(--brand); stroke-opacity: 0.55; stroke-width: 1.1; stroke-dasharray: 3 2; }
+  [data-theme="dark"] .plateBg { fill-opacity: 0.56; stroke-opacity: 0.62; }
+  .plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-opacity: 1; stroke-dasharray: none; stroke-width: 1.65; fill: var(--brand-soft); fill-opacity: 0.92; }
+  .plateTxt { font-size: 10.6px; font-weight: 760; fill: var(--ink); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; stroke-linejoin: round; pointer-events: none; }
   .plateValSpan { fill: var(--brand-ink); font-weight: 800; }
 
   .tileBuffer { opacity: 0; transition: opacity 0.16s ease; }
-  .tileBuffer.active { opacity: 0.92; }
-  [data-theme="dark"] .tileBuffer.active { opacity: 0.64; }
+  .tileBuffer.active { opacity: 0.94; }
+  [data-theme="dark"] .mapShell.amapTiles .tileBuffer.active { opacity: 0.62; }
   .tileImage { opacity: 1; image-rendering: auto; }
 
   /* Legend & South China Sea Inset */
@@ -881,9 +887,15 @@ function createInteractiveMap(config) {
   /* Community (Xiaoqu) On-Demand Drilldown & Pins */
   .xqPinNode { cursor: pointer; }
   svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
-  .xqPinBg { fill: #0f222d; fill-opacity: 0.94; stroke: #38bdf8; stroke-width: 1.5; }
-  .xqPinNode.active .xqPinBg, .xqPinNode:hover .xqPinBg { fill: var(--brand); stroke: #fbbf24; stroke-width: 2; }
-  .xqPinTxt { font-size: 11px; font-weight: 800; fill: #ffffff; pointer-events: none; }
+  .xqPinBg { fill: rgba(255, 255, 255, 0.86); stroke: rgba(15, 34, 45, 0.26); stroke-width: 1.15; }
+  [data-theme="dark"] .xqPinBg { fill: rgba(13, 25, 37, 0.82); stroke: rgba(125, 211, 252, 0.36); }
+  .xqPinNode.active .xqPinBg, .xqPinNode:hover .xqPinBg { fill: var(--brand); fill-opacity: 0.95; stroke: #fbbf24; stroke-width: 1.85; }
+  .xqPinTxt { font-size: 10.8px; font-weight: 800; fill: #0f222d; pointer-events: none; }
+  [data-theme="dark"] .xqPinTxt { fill: #f8fafc; }
+  .xqPinNode.active .xqPinTxt, .xqPinNode:hover .xqPinTxt { fill: #ffffff; }
+  .xqPinVal { fill: #085066; font-weight: 850; }
+  [data-theme="dark"] .xqPinVal { fill: #7dd3fc; }
+  .xqPinNode.active .xqPinVal, .xqPinNode:hover .xqPinVal { fill: #fef08a; }
   .xqBox { background: var(--bg-panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
   .xqRows { display: flex; flex-direction: column; gap: 5px; max-height: 224px; overflow-y: auto; padding-right: 2px; }
   .xqRow { border: 1px solid var(--line); background: var(--bg-subtle); border-radius: 7px; padding: 7px 9px; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px; font-size: 11.5px; cursor: pointer; }
@@ -1226,7 +1238,8 @@ function createInteractiveMap(config) {
       <div id="displayPopover" class="popoverPanel hudCard">
         <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标签大小拖动与分类自适应</span><span>展开 ▸</span></button>
         <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="${config.overlayOpacity ?? 30}"><span id="overlayOpacityValue">${config.overlayOpacity ?? 30}%</span></div>
-        <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
+        <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至局部小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
+        <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="清爽中性配色（浅色冰灰/深色暗夜），彻底消除偏红底色干扰">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道分片、小区地块与周边配套" aria-label="自动下钻细化">街区/小区</button>
@@ -1370,7 +1383,7 @@ function createInteractiveMap(config) {
       </div>
       <nav id="navBreadcrumb" class="navBreadcrumb hudCard" aria-label="地图层级返回导航"><span class="crumbCur">全国总览</span></nav>
       <div id="scaleBadge" class="scaleBadge hudCard">城市级视图 · 放大自动加载区县</div>
-      <div class="tileAttribution hudCard">底图 © 高德地图</div>
+      <div id="tileAttribution" class="tileAttribution hudCard">底图 © 腾讯地图</div>
     </div>
 
     <div id="timelineDock" class="timelineDock hudCard" aria-label="近12个月房价时光机">

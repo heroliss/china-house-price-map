@@ -34,6 +34,8 @@
     --overlay-opacity: 0.30;
     --effective-overlay-opacity: 0.86;
     --compound-fill-opacity: 0.24;
+    --compound-hover-opacity: 0.52;
+    --compound-stroke-opacity: 0.62;
     --street-border-opacity: 0.74;
     --label-scale: 1.38;
     --inv-scale: 1;
@@ -204,28 +206,28 @@
   .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
   [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
 
-  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
+  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-opacity: var(--compound-stroke-opacity, 0.62); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
   [data-theme="dark"] .resCompound { stroke: rgba(226, 241, 252, 0.62); }
-  .microFocusActive .resCompound { stroke: rgba(15, 34, 45, 0.74); stroke-width: 1.38; }
-  [data-theme="dark"] .microFocusActive .resCompound { stroke: rgba(240, 249, 255, 0.78); stroke-width: 1.38; }
+  .microFocusActive .resCompound { stroke-width: 1.38; }
   .resCompound.matched { stroke-width: 1.65; }
-  .resCompound:hover, .resCompound.active { fill-opacity: 0.76 !important; stroke: #fbbf24 !important; stroke-width: 2.4 !important; }
+  .resCompound:hover, .resCompound.active { fill-opacity: var(--compound-hover-opacity, 0.68) !important; stroke: #fbbf24 !important; stroke-opacity: 1 !important; stroke-width: 2.3 !important; }
   svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
 
   .compLabelNode { pointer-events: none; }
-  .compLabelBg { fill: rgba(15, 34, 45, 0.84); stroke: rgba(255, 255, 255, 0.28); stroke-width: 0.9; }
-  [data-theme="light"] .compLabelBg { fill: rgba(255, 255, 255, 0.90); stroke: rgba(15, 34, 45, 0.22); }
-  .compLabelNode.matched .compLabelBg { stroke: var(--brand); stroke-width: 1.2; }
-  .compLabelTxt { font-size: 10px; font-weight: 750; fill: #f1f7fb; }
-  [data-theme="light"] .compLabelTxt { fill: #0f222d; }
-  .compLabelVal { fill: #7dd3fc; font-weight: 800; }
-  [data-theme="light"] .compLabelVal { fill: #085066; }
+  .compLabelBg { fill: transparent; stroke: none; }
+  .compLabelTxt { font-size: 10px; font-weight: 780; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.94); stroke-width: 3.2px; stroke-linejoin: round; }
+  [data-theme="dark"] .compLabelTxt { fill: #f1f7fb; stroke: rgba(9, 20, 30, 0.94); }
+  .compLabelVal { fill: #075985; font-weight: 850; }
+  [data-theme="dark"] .compLabelVal { fill: #7dd3fc; }
 
   .microPoiNode { cursor: pointer; }
   svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
-  .microPoiBg { fill: rgba(12, 26, 38, 0.90); stroke-width: 1.15; }
-  .microPoiNode:hover .microPoiBg { stroke: #fbbf24 !important; stroke-width: 1.75; }
-  .microPoiTxt { font-size: 10px; font-weight: 700; fill: #eef6fb; pointer-events: none; }
+  .microPoiBg { fill: transparent; stroke: none; pointer-events: all; }
+  .microPoiNode:hover .microPoiBg { fill: var(--bg-hud); stroke: #fbbf24; stroke-width: 1.4; }
+  .microPoiMedallion { stroke: #ffffff; stroke-width: 1.15; }
+  [data-theme="dark"] .microPoiMedallion { stroke: #09141e; }
+  .microPoiTxt { font-size: 10px; font-weight: 780; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.3px; stroke-linejoin: round; pointer-events: none; }
+  [data-theme="dark"] .microPoiTxt { stroke: rgba(9, 20, 30, 0.95); }
 
   /* Nationwide Metro Network Lines & Official-Colored Stations */
   .metroLineCasing { fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 3.6; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -236,26 +238,30 @@
   .metroStDot { pointer-events: none; }
   .metroStNode { cursor: pointer; }
   svg.dragging .metroStNode, .mapShell.isMoving .metroStNode { pointer-events: none; }
-  .metroStBg { fill: rgba(11, 24, 35, 0.93); stroke-width: 1.25; }
-  .metroStNode:hover .metroStBg { stroke: #fbbf24 !important; stroke-width: 1.85; }
-  .metroStTxt { font-size: 10.2px; font-weight: 750; fill: #f1f7fb; pointer-events: none; }
+  .metroStBg { fill: transparent; stroke: none; pointer-events: all; }
+  .metroStNode:hover .metroStBg { fill: var(--bg-hud); stroke: #fbbf24; stroke-width: 1.5; }
+  .metroStShield { stroke: rgba(255, 255, 255, 0.88); stroke-width: 0.95; }
+  [data-theme="dark"] .metroStShield { stroke: rgba(9, 20, 30, 0.85); }
+  .metroStTxt { font-size: 10.4px; font-weight: 800; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+  [data-theme="dark"] .metroStTxt { fill: #f8fafc; stroke: rgba(9, 20, 30, 0.95); }
   .metroBadgeTxt { font-size: 8.6px; font-weight: 850; fill: #ffffff; pointer-events: none; }
   .metroLineShield { pointer-events: none; }
   .metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
 
-  .cityLabel { font-size: 20.7px; font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
-  .detailLabel { display: none; font-size: 11.3px; font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
+  .cityLabel { font-size: 20.7px; font-weight: 800; letter-spacing: 0.03em; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; stroke-linejoin: round; pointer-events: none; }
+  .detailLabel { display: none; font-size: 11.3px; font-weight: 750; letter-spacing: 0.02em; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.4px; stroke-linejoin: round; pointer-events: none; }
   .streetModeOn .detailLabel { opacity: 0.50; }
   .plateNode { cursor: pointer; }
   svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
-  .plateBg { fill: var(--bg-panel); fill-opacity: 0.95; stroke: var(--line-strong); stroke-width: 1; }
-  .plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-width: 1.65; fill: var(--brand-soft); }
-  .plateTxt { font-size: 11px; font-weight: 750; fill: var(--ink); pointer-events: none; }
+  .plateBg { fill: var(--bg-panel); fill-opacity: 0.68; stroke: var(--brand); stroke-opacity: 0.55; stroke-width: 1.1; stroke-dasharray: 3 2; }
+  [data-theme="dark"] .plateBg { fill-opacity: 0.56; stroke-opacity: 0.62; }
+  .plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-opacity: 1; stroke-dasharray: none; stroke-width: 1.65; fill: var(--brand-soft); fill-opacity: 0.92; }
+  .plateTxt { font-size: 10.6px; font-weight: 760; fill: var(--ink); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; stroke-linejoin: round; pointer-events: none; }
   .plateValSpan { fill: var(--brand-ink); font-weight: 800; }
 
   .tileBuffer { opacity: 0; transition: opacity 0.16s ease; }
-  .tileBuffer.active { opacity: 0.92; }
-  [data-theme="dark"] .tileBuffer.active { opacity: 0.64; }
+  .tileBuffer.active { opacity: 0.94; }
+  [data-theme="dark"] .mapShell.amapTiles .tileBuffer.active { opacity: 0.62; }
   .tileImage { opacity: 1; image-rendering: auto; }
 
   /* Legend & South China Sea Inset */
@@ -403,9 +409,15 @@
   /* Community (Xiaoqu) On-Demand Drilldown & Pins */
   .xqPinNode { cursor: pointer; }
   svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
-  .xqPinBg { fill: #0f222d; fill-opacity: 0.94; stroke: #38bdf8; stroke-width: 1.5; }
-  .xqPinNode.active .xqPinBg, .xqPinNode:hover .xqPinBg { fill: var(--brand); stroke: #fbbf24; stroke-width: 2; }
-  .xqPinTxt { font-size: 11px; font-weight: 800; fill: #ffffff; pointer-events: none; }
+  .xqPinBg { fill: rgba(255, 255, 255, 0.86); stroke: rgba(15, 34, 45, 0.26); stroke-width: 1.15; }
+  [data-theme="dark"] .xqPinBg { fill: rgba(13, 25, 37, 0.82); stroke: rgba(125, 211, 252, 0.36); }
+  .xqPinNode.active .xqPinBg, .xqPinNode:hover .xqPinBg { fill: var(--brand); fill-opacity: 0.95; stroke: #fbbf24; stroke-width: 1.85; }
+  .xqPinTxt { font-size: 10.8px; font-weight: 800; fill: #0f222d; pointer-events: none; }
+  [data-theme="dark"] .xqPinTxt { fill: #f8fafc; }
+  .xqPinNode.active .xqPinTxt, .xqPinNode:hover .xqPinTxt { fill: #ffffff; }
+  .xqPinVal { fill: #085066; font-weight: 850; }
+  [data-theme="dark"] .xqPinVal { fill: #7dd3fc; }
+  .xqPinNode.active .xqPinVal, .xqPinNode:hover .xqPinVal { fill: #fef08a; }
   .xqBox { background: var(--bg-panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
   .xqRows { display: flex; flex-direction: column; gap: 5px; max-height: 224px; overflow-y: auto; padding-right: 2px; }
   .xqRow { border: 1px solid var(--line); background: var(--bg-subtle); border-radius: 7px; padding: 7px 9px; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px; font-size: 11.5px; cursor: pointer; }
@@ -748,7 +760,8 @@
       <div id="displayPopover" class="popoverPanel hudCard">
         <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标签大小拖动与分类自适应</span><span>展开 ▸</span></button>
         <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="30"><span id="overlayOpacityValue">30%</span></div>
-        <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
+        <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至局部小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
+        <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="清爽中性配色（浅色冰灰/深色暗夜），彻底消除偏红底色干扰">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道分片、小区地块与周边配套" aria-label="自动下钻细化">街区/小区</button>
@@ -892,7 +905,7 @@
       </div>
       <nav id="navBreadcrumb" class="navBreadcrumb hudCard" aria-label="地图层级返回导航"><span class="crumbCur">全国总览</span></nav>
       <div id="scaleBadge" class="scaleBadge hudCard">城市级视图 · 放大自动加载区县</div>
-      <div class="tileAttribution hudCard">底图 © 高德地图</div>
+      <div id="tileAttribution" class="tileAttribution hudCard">底图 © 腾讯地图</div>
     </div>
 
     <div id="timelineDock" class="timelineDock hudCard" aria-label="近12个月房价时光机">
@@ -970,7 +983,7 @@
       <b>多源融合与同源标尺校准：</b>城市与区县二手挂牌均价以禧泰数据/中国房价行情为主标尺，深度融合聚汇数据（368 城 + <b>1027 个核心区县</b>独立实测在售新房均价、同比、租售比、房价收入比、十年峰值回撤及 1380 条月度走势）与房天下核心街道/商圈样本（3783 个街道板块均经同城配对中位系数校准）。<br>
       <b>港澳台细分折算：</b>香港 18 区按差估署（RVD）与中原指数（CCL）折算人民币/㎡；澳门 8 堂区按统计暨普查局（DSEC）折算；台湾细化至 366 个乡镇市区，按内政部实价登录折算。<br>
       <b>空间决策工具箱：</b>支持 <b>八维着色切换</b>（含四户型实时月租参考、十年峰值回撤与一二手价差）、<b>买房/租房双视角与3步新手智能找房</b>、<b>任意起点+随缩放13档自适应通勤圈（800km至100m）</b>、<b>近12个月时光机动态回放</b> 及 <b>多区域走势同图指数对比</b>。<br>
-      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 14:19 北京时间。
+      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 14:36 北京时间。
     </div>
     </div>
   </aside>
@@ -1783,6 +1796,8 @@ const MICRO_POI_STYLE = {
     icon: "铁",
     label: "高铁/火车站",
     color: "#be123c",
+    inkLight: "#9f1239",
+    inkDark: "#fda4af",
     minScale: 15,
     svg: '<path d="M-2.9-3.2h5.8c.7 0 1.2.5 1.2 1.2v3.3c0 .7-.5 1.2-1.2 1.2h-5.8c-.7 0-1.2-.5-1.2-1.2V-2c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h5.2V-2h-5.2zm-.2 2.9a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zm5.6 0a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zM-2 2.7l-1 1.2h1l.7-.8h2.6l.7.8h1l-1-1.2" fill="#fff"/>',
   },
@@ -1790,6 +1805,8 @@ const MICRO_POI_STYLE = {
     icon: "轨",
     label: "地铁/车站",
     color: "#0284c7",
+    inkLight: "#075985",
+    inkDark: "#7dd3fc",
     minScale: 22,
     svg: '<path d="M-2.7-3h5.4c.7 0 1.2.5 1.2 1.2v3c0 .7-.5 1.2-1.2 1.2h-5.4c-.7 0-1.2-.5-1.2-1.2v-3c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h4.8v-1.6h-4.8zm.4 3.4l-.8 1h.9l.6-.7h2.6l.6.7h.9l-.8-1" fill="#fff"/>',
   },
@@ -1797,6 +1814,8 @@ const MICRO_POI_STYLE = {
     icon: "口",
     label: "地铁出入口",
     color: "#0369a1",
+    inkLight: "#0369a1",
+    inkDark: "#7dd3fc",
     minScale: 52,
     svg: '<path d="M-2.6-2.2h3.4v1.1h-2.3v2.2h2.3v1.1h-3.4v-4.4zm3.2.6L3.4 0 .6 1.6V.5H-1v-1h1.6v-1.1z" fill="#fff"/>',
   },
@@ -1804,6 +1823,8 @@ const MICRO_POI_STYLE = {
     icon: "医",
     label: "医院医疗",
     color: "#dc2626",
+    inkLight: "#991b1b",
+    inkDark: "#fca5a5",
     minScale: 26,
     svg: '<path d="M-1.1-3.3h2.2v2.2h2.2v2.2H1.1v2.2h-2.2V1.1h-2.2v-2.2h2.2z" fill="#fff"/>',
   },
@@ -1811,6 +1832,8 @@ const MICRO_POI_STYLE = {
     icon: "校",
     label: "学校教育",
     color: "#7c3aed",
+    inkLight: "#5b21b6",
+    inkDark: "#ddd6fe",
     minScale: 30,
     svg: '<path d="M0-3.1L-4-1 0 1.1 4-1 0-3.1zm-2.4 2.7v1.8c0 .6 1.1 1.2 2.4 1.2s2.4-.6 2.4-1.2v-1.8L0 1.9-2.4-.4z" fill="#fff"/>',
   },
@@ -1818,6 +1841,8 @@ const MICRO_POI_STYLE = {
     icon: "商",
     label: "商超菜场",
     color: "#d97706",
+    inkLight: "#92400e",
+    inkDark: "#fde68a",
     minScale: 30,
     svg: '<path d="M-2.8-1.3h5.6l.5 4.4h-6.6l.5-4.4zm1.3 0v-.8a1.5 1.5 0 0 1 3 0v.8h-.8v-.8a.7.7 0 0 0-1.4 0v.8h-.8z" fill="#fff"/>',
   },
@@ -1825,6 +1850,8 @@ const MICRO_POI_STYLE = {
     icon: "园",
     label: "公园绿地",
     color: "#059669",
+    inkLight: "#065f46",
+    inkDark: "#6ee7b7",
     minScale: 32,
     svg: '<path d="M0-3.6L-3 0h1.3L-3.4 2.3h2.7v1.3h1.4V2.3h2.7L1.7 0H3z" fill="#fff"/>',
   },
@@ -2392,11 +2419,11 @@ function renderCommunityPins(sharedBoxes = null) {
       : (xq.price ? fmtWan(xq.price) : "");
     const cleanCommName = formatSmartBadgeName(xq.name, 26, nearDist?.city || "");
     const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
-    const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10.8, 800) + 19);
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commPin", { isSelected: xq.isSelected }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
-    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 22.5 * sMul - pad, maxY: sy + 5 * sMul + pad };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 21 * sMul - pad, maxY: sy + 4.5 * sMul + pad };
     let collided = false;
     if (!xq.isSelected) {
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -2407,14 +2434,18 @@ function renderCommunityPins(sharedBoxes = null) {
     if (collided) continue;
     placedBoxes.push(box);
     renderedCommPinsByKey.set(xq.key, { ...xq, dist: nearDist });
+    const tierCol = xq.price
+      ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(xq.price, nearDist) : colorForResaleVal(xq.price))
+      : "#38bdf8";
     const labelMarkup = valStr
-      ? `${escapeHtml(cleanCommName)} <tspan fill="${xq.isSelected ? "#fef08a" : "#7dd3fc"}">${escapeHtml(valStr)}</tspan>`
+      ? `${escapeHtml(cleanCommName)} <tspan class="xqPinVal">${escapeHtml(valStr)}</tspan>`
       : escapeHtml(cleanCommName);
     htmlParts.push(
       '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<polygon points="-5,-2 5,-2 0,5" fill="' + (xq.isSelected ? "var(--brand)" : "#0f222d") + '"></polygon>' +
-      '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-22" width="' + w + '" height="20" rx="6"></rect>' +
-      '<text class="xqPinTxt" x="0" y="-8.2" text-anchor="middle">' + labelMarkup + "</text></g>"
+      '<polygon points="-4,-2 4,-2 0,4" fill="' + (xq.isSelected ? "var(--brand)" : tierCol) + '"></polygon>' +
+      '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-20.5" width="' + w + '" height="18.5" rx="4.5"></rect>' +
+      '<rect x="' + (-w / 2 + 2.2).toFixed(1) + '" y="-18" width="3.2" height="13.5" rx="1.6" fill="' + (xq.isSelected ? "#fef08a" : tierCol) + '" pointer-events="none"></rect>' +
+      '<text class="xqPinTxt" x="2.2" y="-7.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
   communityPinLayer.innerHTML = htmlParts.join("");
@@ -2467,11 +2498,11 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
       ? fmtRentShort(estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist)))
       : (c.unitPrice ? fmtWan(c.unitPrice) : "");
     const fullTxt = valStr ? `${cleanN} ${valStr}` : cleanN;
-    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 760) + 14);
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 780) + 10);
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: c.isMatched }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
-    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 8.5 * sMul - pad, maxY: sy + 8.5 * sMul + pad };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 7.8 * sMul - pad, maxY: sy + 7.8 * sMul + pad };
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
       const b = placedBoxes[j];
@@ -2485,7 +2516,7 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
       : escapeHtml(cleanN);
     parts.push(
       '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="5"></rect>' +
+      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-7.8" width="' + w + '" height="15.6" rx="4"></rect>' +
       '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
@@ -2636,16 +2667,17 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     }
     poiCands.sort((a, b) => b.prio - a.prio);
     const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * budgetFactor);
-    const poiPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.5) : 2.5;
+    const poiPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.2) : 2.2;
+    const isDarkTheme = document.documentElement.dataset.theme === "dark";
     for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
       const p = poiCands[i];
       const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
-      const txtPx = measureSvgTextPx(shortN, 10, 750);
-      const w = Math.ceil(19 + txtPx + 9);
+      const txtPx = measureSvgTextPx(shortN, 10, 780);
+      const w = Math.ceil(16.8 + txtPx + 5);
       const sMul = typeof getLabelSMul === "function" ? getLabelSMul("poi", { kind: p.kind }) : 1;
       const nodeScale = sMul / state.scale;
       const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
-      const box = { minX: sx - (w / 2) * sMul - poiPad, maxX: sx + (w / 2) * sMul + poiPad, minY: sy - 9 * sMul - poiPad, maxY: sy + 9 * sMul + poiPad };
+      const box = { minX: sx - (w / 2) * sMul - poiPad, maxX: sx + (w / 2) * sMul + poiPad, minY: sy - 8.5 * sMul - poiPad, maxY: sy + 8.5 * sMul + poiPad };
       let hit = false;
       for (let j = 0; j < placedPoiBoxes.length; j += 1) {
         const b = placedPoiBoxes[j];
@@ -2654,13 +2686,14 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       if (hit) continue;
       placedPoiBoxes.push(box);
       renderedPoisByKey.set(p.key, p);
-      const iconX = (-w / 2 + 9.2).toFixed(1);
+      const iconX = (-w / 2 + 7.8).toFixed(1);
+      const txtFill = isDarkTheme ? (p.st.inkDark || "#eef6fb") : (p.st.inkLight || "#0f222d");
       poiParts.push(
         '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-        '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
-        '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
+        '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="8.5"></rect>' +
+        '<circle class="microPoiMedallion" cx="' + iconX + '" cy="0" r="6.3" fill="' + p.st.color + '"></circle>' +
         '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
-        '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
+        '<text class="microPoiTxt" x="' + (-w / 2 + 16.5).toFixed(1) + '" y="3.5" fill="' + txtFill + '">' + escapeHtml(shortN) + '</text></g>'
       );
     }
     microPoiLayer.innerHTML = poiParts.join("");
@@ -2873,14 +2906,14 @@ function renderMetroNetwork(sharedBoxes = null) {
       badgeTotalW += bw + 2.5;
       return spec;
     });
-    const namePx = measureSvgTextPx(shortName, 10.2, 750);
-    const pillW = Math.ceil(5 + badgeTotalW + 2 + namePx + 8);
-    const pillH = 19;
+    const namePx = measureSvgTextPx(shortName, 10.4, 800);
+    const pillW = Math.ceil(3.5 + badgeTotalW + 2.5 + namePx + 5);
+    const pillH = 17;
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { hub: !!st.hub, transfer: item.isTransfer }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + pt.x * state.scale;
     const baseSy = state.y + pt.y * state.scale;
-    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 25.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
+    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 22.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
 
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -2904,18 +2937,17 @@ function renderMetroNetwork(sharedBoxes = null) {
 
     const leftX = -pillW / 2;
     const badgesMarkup = badgeSpecs.map(bs => {
-      const bx = leftX + 4.5 + bs.xOff;
-      return '<rect x="' + bx.toFixed(1) + '" y="-22.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
-        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-13.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
+      const bx = leftX + 3.5 + bs.xOff;
+      return '<rect class="metroStShield" x="' + bx.toFixed(1) + '" y="-20.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
+        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-11.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
     }).join("");
-    const textX = leftX + 4.5 + badgeTotalW + 2;
+    const textX = leftX + 3.5 + badgeTotalW + 2.5;
 
     labelParts.push(
       '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<polygon points="-3.8,-6.5 3.8,-6.5 0,-1.5" fill="' + primaryLn.cl + '"></polygon>' +
-      '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-25.5" width="' + pillW + '" height="' + pillH + '" rx="6" stroke="' + primaryLn.cl + '"></rect>' +
+      '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-22.5" width="' + pillW + '" height="' + pillH + '" rx="5.5"></rect>' +
       badgesMarkup +
-      '<text class="metroStTxt" x="' + textX.toFixed(1) + '" y="-12.4">' + escapeHtml(shortName) + "</text></g>"
+      '<text class="metroStTxt" x="' + textX.toFixed(1) + '" y="-10.3">' + escapeHtml(shortName) + "</text></g>"
     );
   }
 
@@ -5502,6 +5534,7 @@ const tooltip = document.getElementById("tooltip"), selected = document.getEleme
 const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter"), legendFilterTipEl = document.getElementById("legendFilterTip");
 const scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
 const bgFocusBtn = document.getElementById("bgFocusBtn"), bgModeAutoBtn = document.getElementById("bgModeAuto"), bgModeMicroBtn = document.getElementById("bgModeMicro"), bgModeMacroBtn = document.getElementById("bgModeMacro"), legendLineSampleEl = document.getElementById("legendLineSample");
+const tileStyleCleanBtn = document.getElementById("tileStyleClean"), tileStyleAmapBtn = document.getElementById("tileStyleAmap"), tileAttributionEl = document.getElementById("tileAttribution");
 const rangeMinSlider = document.getElementById("rangeMinSlider"), rangeMaxSlider = document.getElementById("rangeMaxSlider"), dualTrackFill = document.getElementById("dualTrackFill"), rangeMinValEl = document.getElementById("rangeMinVal"), rangeMaxValEl = document.getElementById("rangeMaxVal");
 const scaleBadge = document.getElementById("scaleBadge"), toastEl = document.getElementById("toast");
 const compareDock = document.getElementById("compareDock"), compareSheet = document.getElementById("compareSheet"), compareCountEl = document.getElementById("compareCount");
@@ -5561,6 +5594,11 @@ let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
 let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
 let regionBgMode = "auto"; // "auto" | "micro" | "macro"
 let customOpacityTouched = false, lastFocusMix = 0;
+let baseTileStyle = "clean"; // "clean" (Tencent neutral light / dark night) | "amap" (AMap classic)
+try {
+  const savedTs = localStorage.getItem("atlas-tile-style");
+  if (savedTs === "clean" || savedTs === "amap") baseTileStyle = savedTs;
+} catch (_) {}
 const LABEL_CFG_KEY = "atlas-label-cfg-v1";
 const LABEL_CFG_DEFAULTS = {
   master: 1.0,
@@ -6759,24 +6797,29 @@ function computeMicroFocusMix() {
   if (regionBgMode === "micro") return state.scale >= 14 ? 1 : 0;
   const compCnt = typeof renderedCompoundsByKey !== "undefined" ? renderedCompoundsByKey.size : 0;
   const pinCnt = typeof renderedCommPinsByKey !== "undefined" ? renderedCommPinsByKey.size : 0;
-  if (state.scale <= 22 || (compCnt < 2 && pinCnt < 4)) return 0;
-  const zoomT = Math.max(0, Math.min(1, (state.scale - 22) / 22));
-  const dataW = compCnt >= 4 ? 1 : compCnt >= 1 ? 0.85 : 0.45;
+  if (state.scale <= 155 || (compCnt < 3 && pinCnt < 5)) return 0;
+  const zoomT = smoothStep01(155, 330, state.scale);
+  const dataW = compCnt >= 6 ? 1 : compCnt >= 2 ? 0.85 : 0.45;
   return zoomT * dataW;
 }
 
 function updateEffectiveLayerOpacities() {
   const mix = computeMicroFocusMix();
   lastFocusMix = mix;
+  const isZero = overlayOpacity <= 0.005;
   const baseMacro = (tilesVisible || customOpacityTouched) ? overlayOpacity : Math.max(overlayOpacity, 0.86);
-  let effMacro = overlayOpacity <= 0.005 ? 0 : baseMacro * (1 - mix);
+  let effMacro = isZero ? 0 : baseMacro * (1 - mix);
   if (effMacro < 0.012) effMacro = 0;
   document.documentElement.style.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
   document.documentElement.style.setProperty("--effective-overlay-opacity", effMacro.toFixed(3));
-  const opMul = overlayOpacity <= 0.005 ? 0 : Math.max(0.35, Math.min(1.85, overlayOpacity / 0.30));
-  const baseComp = tilesVisible ? (0.24 + 0.28 * mix) : (0.30 + 0.34 * mix);
-  const effComp = opMul === 0 ? 0 : Math.min(0.85, baseComp * opMul);
+  const opMul = isZero ? 0 : Math.min(2.0, overlayOpacity / 0.30);
+  const baseComp = tilesVisible ? (0.24 + 0.26 * mix) : (0.30 + 0.32 * mix);
+  const effComp = isZero ? 0 : Math.min(0.85, baseComp * opMul);
+  const hoverComp = isZero ? 0 : Math.min(0.76, effComp + 0.22);
+  const strokeComp = isZero ? 0.20 : (0.58 + 0.18 * mix);
   document.documentElement.style.setProperty("--compound-fill-opacity", effComp.toFixed(3));
+  document.documentElement.style.setProperty("--compound-hover-opacity", hoverComp.toFixed(3));
+  document.documentElement.style.setProperty("--compound-stroke-opacity", strokeComp.toFixed(2));
   document.documentElement.style.setProperty("--street-border-opacity", (0.76 - 0.42 * mix).toFixed(2));
   if (mapShell) mapShell.classList.toggle("microFocusActive", mix >= 0.55);
 
@@ -7041,7 +7084,38 @@ function lonToTileX(lon, z) { return Math.floor(((lon + 180) / 360) * Math.pow(2
 function latToTileY(lat, z) { const rad = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * Math.pow(2, z)); }
 function tileXToLon(x, z) { return (x / Math.pow(2, z)) * 360 - 180; }
 function tileYToLat(y, z) { const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z); return (Math.atan(Math.sinh(n)) * 180) / Math.PI; }
-function tileUrl(x, y, z) { const sub = ((x + y) % 4) + 1; return "https://webrd0" + sub + ".is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=" + x + "&y=" + y + "&z=" + z; }
+function tileUrl(x, y, z) {
+  if (baseTileStyle === "clean") {
+    const sub = (x + y) & 3;
+    const invY = Math.pow(2, z) - 1 - y;
+    const sid = document.documentElement.dataset.theme === "dark" ? 4 : 8;
+    return "https://rt" + sub + ".map.gtimg.com/tile?z=" + z + "&x=" + x + "&y=" + invY + "&type=vector&styleid=" + sid;
+  }
+  const sub = ((x + y) % 4) + 1;
+  return "https://webrd0" + sub + ".is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=" + x + "&y=" + y + "&z=" + z;
+}
+
+function syncTileStyleUI() {
+  if (mapShell) mapShell.classList.toggle("amapTiles", baseTileStyle === "amap");
+  if (tileStyleCleanBtn) tileStyleCleanBtn.classList.toggle("active", baseTileStyle === "clean");
+  if (tileStyleAmapBtn) tileStyleAmapBtn.classList.toggle("active", baseTileStyle === "amap");
+  if (tileAttributionEl) tileAttributionEl.textContent = baseTileStyle === "clean" ? "底图 © 腾讯地图" : "底图 © 高德地图";
+}
+
+function setBaseTileStyle(nextStyle, silent = false) {
+  if (nextStyle !== "clean" && nextStyle !== "amap") return;
+  baseTileStyle = nextStyle;
+  try { localStorage.setItem("atlas-tile-style", baseTileStyle); } catch (_) {}
+  syncTileStyleUI();
+  if (tilesVisible) {
+    lastTileKey = "";
+    pendingTileKey = "";
+    requestTileUpdate(true);
+  }
+  if (!silent) {
+    showToast(baseTileStyle === "clean" ? "底图风格：清爽素雅（中性配色，无偏红干扰）" : "底图风格：经典高德标准底图");
+  }
+}
 
 function clearTiles() {
   tileLoadToken += 1; lastTileKey = ""; pendingTileKey = "";
@@ -7079,7 +7153,8 @@ function updateTiles() {
   while ((x1 - x0 + 1 + padTiles * 2) * (y1 - y0 + 1 + padTiles * 2) > 144 && z > 4) { z -= 1; x0 = lonToTileX(west, z); x1 = lonToTileX(east, z); y0 = latToTileY(north, z); y1 = latToTileY(south, z); }
   const n = Math.pow(2, z);
   const xStart = Math.max(0, x0 - padTiles), xEnd = Math.min(n - 1, x1 + padTiles), yStart = Math.max(0, y0 - padTiles), yEnd = Math.min(n - 1, y1 + padTiles);
-  const tileKey = [z, xStart, xEnd, yStart, yEnd].join(":");
+  const styleTag = baseTileStyle === "clean" ? ("clean-" + (document.documentElement.dataset.theme || "light")) : "amap";
+  const tileKey = [styleTag, z, xStart, xEnd, yStart, yEnd].join(":");
   if (tileKey === lastTileKey || tileKey === pendingTileKey) return;
   pendingTileKey = tileKey;
   const token = ++tileLoadToken, tiles = [], urls = [];
@@ -7624,13 +7699,13 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
         : (isRentCap ? fmtRentShort(estMonthlyRentFromUnit(pl.p, effectiveRentYield(r))) : fmtWan(pl.p));
       const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 22, r.city) : pl.n;
       const txt = capVal ? `${cleanPlName} ${capVal}` : cleanPlName;
-      const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11, 780) : Math.ceil(txt.length * 10.5);
-      const capW = Math.ceil(15.5 + txtPx + 9);
+      const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 10.6, 760) : Math.ceil(txt.length * 10.2);
+      const capW = Math.ceil(14.6 + txtPx + 7.5);
       const isSelectedPlate = Boolean(selectedPlateInfo && selectedPlateInfo.distId === r.id && selectedPlateInfo.n === pl.n);
       const sMul = getLabelSMul("street", { isSelected: isSelectedPlate });
       const capScale = sMul / state.scale;
       const halfW = (capW * sMul) / 2 + pad;
-      const halfH = (20 * sMul) / 2 + pad;
+      const halfH = (18 * sMul) / 2 + pad;
       const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
       let collided = false;
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -7647,11 +7722,13 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       const labelHtml = capVal
         ? `${escapeHtml(cleanPlName)} <tspan class="plateValSpan">${escapeHtml(capVal)}</tspan>`
         : escapeHtml(cleanPlName);
+      const dx = -capW / 2 + 8;
+      const dPts = `${dx.toFixed(1)},-3.6 ${(dx + 3.6).toFixed(1)},0 ${dx.toFixed(1)},3.6 ${(dx - 3.6).toFixed(1)},0`;
       nodesHtml.push(
         '<g class="plateNode' + (isSelectedPlate ? " active" : "") + '" data-dist-id="' + r.id + '" data-plate-idx="' + k + '" data-official="' + (pl.isOfficialOnly ? "1" : "0") + '" transform="translate(' + px.toFixed(3) + " " + py.toFixed(3) + ") scale(" + capScale.toFixed(6) + ')">' +
-        '<rect class="plateBg" x="' + (-capW / 2).toFixed(1) + '" y="-10" width="' + capW + '" height="20" rx="6"></rect>' +
-        '<circle cx="' + (-capW / 2 + 8).toFixed(1) + '" cy="0" r="3.4" fill="' + dotColor + '"></circle>' +
-        '<text class="plateTxt" x="' + (-capW / 2 + 14.8).toFixed(1) + '" y="3.8">' + labelHtml + "</text></g>"
+        '<rect class="plateBg" x="' + (-capW / 2).toFixed(1) + '" y="-9" width="' + capW + '" height="18" rx="9"></rect>' +
+        '<polygon points="' + dPts + '" fill="' + dotColor + '" pointer-events="none"></polygon>' +
+        '<text class="plateTxt" x="' + (-capW / 2 + 14.4).toFixed(1) + '" y="3.7">' + labelHtml + "</text></g>"
       );
     }
   }
@@ -7677,9 +7754,9 @@ function updateVisibleLabels(sharedBoxes = null) {
   const inverse = 1 / state.scale;
   const showRegionLabels = isLabelCatVisible("region");
   cityLabels.style.display = (showRegionLabels && state.scale < 2.6) ? "" : "none";
-  const hideMacroDistLabels = !showRegionLabels || (fineModeEnabled && state.scale >= 36 && (
+  const hideMacroDistLabels = !showRegionLabels || (fineModeEnabled && state.scale >= 145 && (
     regionBgMode === "micro" ||
-    (regionBgMode === "auto" && (lastFocusMix >= 0.65 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 2)))
+    (regionBgMode === "auto" && (lastFocusMix >= 0.45 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 3)))
   ));
   const cityScale = getLabelSMul("city") / state.scale;
   const candidates = [];
@@ -9144,6 +9221,8 @@ if (bgFocusBtn) {
 if (bgModeAutoBtn) bgModeAutoBtn.onclick = () => setRegionBgMode("auto");
 if (bgModeMicroBtn) bgModeMicroBtn.onclick = () => setRegionBgMode("micro");
 if (bgModeMacroBtn) bgModeMacroBtn.onclick = () => setRegionBgMode("macro");
+if (tileStyleCleanBtn) tileStyleCleanBtn.onclick = () => setBaseTileStyle("clean");
+if (tileStyleAmapBtn) tileStyleAmapBtn.onclick = () => setBaseTileStyle("amap");
 if (toggleMetroButton) {
   toggleMetroButton.onclick = () => {
     if (typeof metroVisible !== "undefined") {
@@ -9555,7 +9634,10 @@ function setTheme(theme) {
   document.getElementById("themeIcon").innerHTML = theme === "dark"
     ? '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>'
     : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+  syncTileStyleUI();
   recolorMapOnly();
+  if (tilesVisible && baseTileStyle === "clean") requestTileUpdate(true);
+  scheduleLabelRefreshOnly();
 }
 document.getElementById("toggleTheme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 document.getElementById("toggleSidebar").onclick = () => {

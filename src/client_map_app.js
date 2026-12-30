@@ -116,6 +116,7 @@ const tooltip = document.getElementById("tooltip"), selected = document.getEleme
 const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter"), legendFilterTipEl = document.getElementById("legendFilterTip");
 const scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
 const bgFocusBtn = document.getElementById("bgFocusBtn"), bgModeAutoBtn = document.getElementById("bgModeAuto"), bgModeMicroBtn = document.getElementById("bgModeMicro"), bgModeMacroBtn = document.getElementById("bgModeMacro"), legendLineSampleEl = document.getElementById("legendLineSample");
+const tileStyleCleanBtn = document.getElementById("tileStyleClean"), tileStyleAmapBtn = document.getElementById("tileStyleAmap"), tileAttributionEl = document.getElementById("tileAttribution");
 const rangeMinSlider = document.getElementById("rangeMinSlider"), rangeMaxSlider = document.getElementById("rangeMaxSlider"), dualTrackFill = document.getElementById("dualTrackFill"), rangeMinValEl = document.getElementById("rangeMinVal"), rangeMaxValEl = document.getElementById("rangeMaxVal");
 const scaleBadge = document.getElementById("scaleBadge"), toastEl = document.getElementById("toast");
 const compareDock = document.getElementById("compareDock"), compareSheet = document.getElementById("compareSheet"), compareCountEl = document.getElementById("compareCount");
@@ -175,6 +176,11 @@ let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
 let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
 let regionBgMode = "auto"; // "auto" | "micro" | "macro"
 let customOpacityTouched = false, lastFocusMix = 0;
+let baseTileStyle = "clean"; // "clean" (Tencent neutral light / dark night) | "amap" (AMap classic)
+try {
+  const savedTs = localStorage.getItem("atlas-tile-style");
+  if (savedTs === "clean" || savedTs === "amap") baseTileStyle = savedTs;
+} catch (_) {}
 const LABEL_CFG_KEY = "atlas-label-cfg-v1";
 const LABEL_CFG_DEFAULTS = {
   master: 1.0,
@@ -1373,24 +1379,29 @@ function computeMicroFocusMix() {
   if (regionBgMode === "micro") return state.scale >= 14 ? 1 : 0;
   const compCnt = typeof renderedCompoundsByKey !== "undefined" ? renderedCompoundsByKey.size : 0;
   const pinCnt = typeof renderedCommPinsByKey !== "undefined" ? renderedCommPinsByKey.size : 0;
-  if (state.scale <= 22 || (compCnt < 2 && pinCnt < 4)) return 0;
-  const zoomT = Math.max(0, Math.min(1, (state.scale - 22) / 22));
-  const dataW = compCnt >= 4 ? 1 : compCnt >= 1 ? 0.85 : 0.45;
+  if (state.scale <= 155 || (compCnt < 3 && pinCnt < 5)) return 0;
+  const zoomT = smoothStep01(155, 330, state.scale);
+  const dataW = compCnt >= 6 ? 1 : compCnt >= 2 ? 0.85 : 0.45;
   return zoomT * dataW;
 }
 
 function updateEffectiveLayerOpacities() {
   const mix = computeMicroFocusMix();
   lastFocusMix = mix;
+  const isZero = overlayOpacity <= 0.005;
   const baseMacro = (tilesVisible || customOpacityTouched) ? overlayOpacity : Math.max(overlayOpacity, 0.86);
-  let effMacro = overlayOpacity <= 0.005 ? 0 : baseMacro * (1 - mix);
+  let effMacro = isZero ? 0 : baseMacro * (1 - mix);
   if (effMacro < 0.012) effMacro = 0;
   document.documentElement.style.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
   document.documentElement.style.setProperty("--effective-overlay-opacity", effMacro.toFixed(3));
-  const opMul = overlayOpacity <= 0.005 ? 0 : Math.max(0.35, Math.min(1.85, overlayOpacity / 0.30));
-  const baseComp = tilesVisible ? (0.24 + 0.28 * mix) : (0.30 + 0.34 * mix);
-  const effComp = opMul === 0 ? 0 : Math.min(0.85, baseComp * opMul);
+  const opMul = isZero ? 0 : Math.min(2.0, overlayOpacity / 0.30);
+  const baseComp = tilesVisible ? (0.24 + 0.26 * mix) : (0.30 + 0.32 * mix);
+  const effComp = isZero ? 0 : Math.min(0.85, baseComp * opMul);
+  const hoverComp = isZero ? 0 : Math.min(0.76, effComp + 0.22);
+  const strokeComp = isZero ? 0.20 : (0.58 + 0.18 * mix);
   document.documentElement.style.setProperty("--compound-fill-opacity", effComp.toFixed(3));
+  document.documentElement.style.setProperty("--compound-hover-opacity", hoverComp.toFixed(3));
+  document.documentElement.style.setProperty("--compound-stroke-opacity", strokeComp.toFixed(2));
   document.documentElement.style.setProperty("--street-border-opacity", (0.76 - 0.42 * mix).toFixed(2));
   if (mapShell) mapShell.classList.toggle("microFocusActive", mix >= 0.55);
 
@@ -1655,7 +1666,38 @@ function lonToTileX(lon, z) { return Math.floor(((lon + 180) / 360) * Math.pow(2
 function latToTileY(lat, z) { const rad = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * Math.pow(2, z)); }
 function tileXToLon(x, z) { return (x / Math.pow(2, z)) * 360 - 180; }
 function tileYToLat(y, z) { const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z); return (Math.atan(Math.sinh(n)) * 180) / Math.PI; }
-function tileUrl(x, y, z) { const sub = ((x + y) % 4) + 1; return "https://webrd0" + sub + ".is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=" + x + "&y=" + y + "&z=" + z; }
+function tileUrl(x, y, z) {
+  if (baseTileStyle === "clean") {
+    const sub = (x + y) & 3;
+    const invY = Math.pow(2, z) - 1 - y;
+    const sid = document.documentElement.dataset.theme === "dark" ? 4 : 8;
+    return "https://rt" + sub + ".map.gtimg.com/tile?z=" + z + "&x=" + x + "&y=" + invY + "&type=vector&styleid=" + sid;
+  }
+  const sub = ((x + y) % 4) + 1;
+  return "https://webrd0" + sub + ".is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=" + x + "&y=" + y + "&z=" + z;
+}
+
+function syncTileStyleUI() {
+  if (mapShell) mapShell.classList.toggle("amapTiles", baseTileStyle === "amap");
+  if (tileStyleCleanBtn) tileStyleCleanBtn.classList.toggle("active", baseTileStyle === "clean");
+  if (tileStyleAmapBtn) tileStyleAmapBtn.classList.toggle("active", baseTileStyle === "amap");
+  if (tileAttributionEl) tileAttributionEl.textContent = baseTileStyle === "clean" ? "底图 © 腾讯地图" : "底图 © 高德地图";
+}
+
+function setBaseTileStyle(nextStyle, silent = false) {
+  if (nextStyle !== "clean" && nextStyle !== "amap") return;
+  baseTileStyle = nextStyle;
+  try { localStorage.setItem("atlas-tile-style", baseTileStyle); } catch (_) {}
+  syncTileStyleUI();
+  if (tilesVisible) {
+    lastTileKey = "";
+    pendingTileKey = "";
+    requestTileUpdate(true);
+  }
+  if (!silent) {
+    showToast(baseTileStyle === "clean" ? "底图风格：清爽素雅（中性配色，无偏红干扰）" : "底图风格：经典高德标准底图");
+  }
+}
 
 function clearTiles() {
   tileLoadToken += 1; lastTileKey = ""; pendingTileKey = "";
@@ -1693,7 +1735,8 @@ function updateTiles() {
   while ((x1 - x0 + 1 + padTiles * 2) * (y1 - y0 + 1 + padTiles * 2) > 144 && z > 4) { z -= 1; x0 = lonToTileX(west, z); x1 = lonToTileX(east, z); y0 = latToTileY(north, z); y1 = latToTileY(south, z); }
   const n = Math.pow(2, z);
   const xStart = Math.max(0, x0 - padTiles), xEnd = Math.min(n - 1, x1 + padTiles), yStart = Math.max(0, y0 - padTiles), yEnd = Math.min(n - 1, y1 + padTiles);
-  const tileKey = [z, xStart, xEnd, yStart, yEnd].join(":");
+  const styleTag = baseTileStyle === "clean" ? ("clean-" + (document.documentElement.dataset.theme || "light")) : "amap";
+  const tileKey = [styleTag, z, xStart, xEnd, yStart, yEnd].join(":");
   if (tileKey === lastTileKey || tileKey === pendingTileKey) return;
   pendingTileKey = tileKey;
   const token = ++tileLoadToken, tiles = [], urls = [];
@@ -2238,13 +2281,13 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
         : (isRentCap ? fmtRentShort(estMonthlyRentFromUnit(pl.p, effectiveRentYield(r))) : fmtWan(pl.p));
       const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 22, r.city) : pl.n;
       const txt = capVal ? `${cleanPlName} ${capVal}` : cleanPlName;
-      const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11, 780) : Math.ceil(txt.length * 10.5);
-      const capW = Math.ceil(15.5 + txtPx + 9);
+      const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 10.6, 760) : Math.ceil(txt.length * 10.2);
+      const capW = Math.ceil(14.6 + txtPx + 7.5);
       const isSelectedPlate = Boolean(selectedPlateInfo && selectedPlateInfo.distId === r.id && selectedPlateInfo.n === pl.n);
       const sMul = getLabelSMul("street", { isSelected: isSelectedPlate });
       const capScale = sMul / state.scale;
       const halfW = (capW * sMul) / 2 + pad;
-      const halfH = (20 * sMul) / 2 + pad;
+      const halfH = (18 * sMul) / 2 + pad;
       const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
       let collided = false;
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -2261,11 +2304,13 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       const labelHtml = capVal
         ? `${escapeHtml(cleanPlName)} <tspan class="plateValSpan">${escapeHtml(capVal)}</tspan>`
         : escapeHtml(cleanPlName);
+      const dx = -capW / 2 + 8;
+      const dPts = `${dx.toFixed(1)},-3.6 ${(dx + 3.6).toFixed(1)},0 ${dx.toFixed(1)},3.6 ${(dx - 3.6).toFixed(1)},0`;
       nodesHtml.push(
         '<g class="plateNode' + (isSelectedPlate ? " active" : "") + '" data-dist-id="' + r.id + '" data-plate-idx="' + k + '" data-official="' + (pl.isOfficialOnly ? "1" : "0") + '" transform="translate(' + px.toFixed(3) + " " + py.toFixed(3) + ") scale(" + capScale.toFixed(6) + ')">' +
-        '<rect class="plateBg" x="' + (-capW / 2).toFixed(1) + '" y="-10" width="' + capW + '" height="20" rx="6"></rect>' +
-        '<circle cx="' + (-capW / 2 + 8).toFixed(1) + '" cy="0" r="3.4" fill="' + dotColor + '"></circle>' +
-        '<text class="plateTxt" x="' + (-capW / 2 + 14.8).toFixed(1) + '" y="3.8">' + labelHtml + "</text></g>"
+        '<rect class="plateBg" x="' + (-capW / 2).toFixed(1) + '" y="-9" width="' + capW + '" height="18" rx="9"></rect>' +
+        '<polygon points="' + dPts + '" fill="' + dotColor + '" pointer-events="none"></polygon>' +
+        '<text class="plateTxt" x="' + (-capW / 2 + 14.4).toFixed(1) + '" y="3.7">' + labelHtml + "</text></g>"
       );
     }
   }
@@ -2291,9 +2336,9 @@ function updateVisibleLabels(sharedBoxes = null) {
   const inverse = 1 / state.scale;
   const showRegionLabels = isLabelCatVisible("region");
   cityLabels.style.display = (showRegionLabels && state.scale < 2.6) ? "" : "none";
-  const hideMacroDistLabels = !showRegionLabels || (fineModeEnabled && state.scale >= 36 && (
+  const hideMacroDistLabels = !showRegionLabels || (fineModeEnabled && state.scale >= 145 && (
     regionBgMode === "micro" ||
-    (regionBgMode === "auto" && (lastFocusMix >= 0.65 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 2)))
+    (regionBgMode === "auto" && (lastFocusMix >= 0.45 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 3)))
   ));
   const cityScale = getLabelSMul("city") / state.scale;
   const candidates = [];
@@ -3758,6 +3803,8 @@ if (bgFocusBtn) {
 if (bgModeAutoBtn) bgModeAutoBtn.onclick = () => setRegionBgMode("auto");
 if (bgModeMicroBtn) bgModeMicroBtn.onclick = () => setRegionBgMode("micro");
 if (bgModeMacroBtn) bgModeMacroBtn.onclick = () => setRegionBgMode("macro");
+if (tileStyleCleanBtn) tileStyleCleanBtn.onclick = () => setBaseTileStyle("clean");
+if (tileStyleAmapBtn) tileStyleAmapBtn.onclick = () => setBaseTileStyle("amap");
 if (toggleMetroButton) {
   toggleMetroButton.onclick = () => {
     if (typeof metroVisible !== "undefined") {
@@ -4169,7 +4216,10 @@ function setTheme(theme) {
   document.getElementById("themeIcon").innerHTML = theme === "dark"
     ? '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>'
     : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+  syncTileStyleUI();
   recolorMapOnly();
+  if (tilesVisible && baseTileStyle === "clean") requestTileUpdate(true);
+  scheduleLabelRefreshOnly();
 }
 document.getElementById("toggleTheme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 document.getElementById("toggleSidebar").onclick = () => {
