@@ -44,13 +44,98 @@ let selectedMicroCompound = null;
 let loadingCommunityId = "";
 let microAreaFetchTimer = 0;
 let microHydrationTimer = 0;
+let microLayerRefreshTimer = 0;
 let microDetailQueueRunning = false;
 const microDetailQueue = [];
 const microDetailQueuedSet = new Set();
 let microDetailBlockCount = 0;
 let lastRevGeoNetTs = 0;
 let revGeoDwellTimer = 0;
+let lastRevGeoReqKey = "";
 const discoveredDistrictAttempted = new Set();
+const microCellCooldown = new Map();
+let microGlobalPauseUntil = 0;
+let microDataVersion = 1;
+const livingCircleMemo = new Map();
+const fangNormIndex = new Map();
+let fangNormVersion = 1;
+const svgTextPxCache = new Map();
+let svgTextMeasureCtx = null;
+
+function measureSvgTextPx(text, fontPx = 11, fontWeight = 750) {
+  const s = String(text || "");
+  if (!s) return 0;
+  const key = `${fontPx}:${fontWeight}:${s}`;
+  const hit = svgTextPxCache.get(key);
+  if (hit !== undefined) return hit;
+
+  let floorW = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    const code = s.charCodeAt(i);
+    if (code > 255 && ch !== "·" && ch !== "・") floorW += fontPx * 1.03;
+    else if (ch === " " || ch === "." || ch === "," || ch === "·" || ch === "・" || ch === "/") floorW += fontPx * 0.46;
+    else if (code >= 48 && code <= 57) floorW += fontPx * 0.62;
+    else floorW += fontPx * 0.68;
+  }
+
+  let canvasW = 0;
+  try {
+    if (!svgTextMeasureCtx && typeof document !== "undefined") {
+      const c = document.createElement("canvas");
+      svgTextMeasureCtx = c.getContext("2d");
+    }
+    if (svgTextMeasureCtx) {
+      svgTextMeasureCtx.font = `${fontWeight} ${fontPx}px "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif`;
+      canvasW = svgTextMeasureCtx.measureText(s).width * 1.04;
+    }
+  } catch (_) {}
+
+  const val = Math.ceil(Math.max(floorW, canvasW));
+  if (svgTextPxCache.size > 3000) svgTextPxCache.clear();
+  svgTextPxCache.set(key, val);
+  return val;
+}
+
+function formatSmartBadgeName(rawName, maxChars = 8, cityHint = "") {
+  let s = String(rawName || "").trim();
+  if (!s) return "";
+  // Preserve short subway exit label if present, otherwise drop verbose parenthetical notes
+  const exitM = s.match(/^([^()（）]+)[(（]([A-Z0-9]{1,3}出?口)[)）]$/i);
+  if (exitM) {
+    s = `${exitM[1].replace(/站$/, "")}·${exitM[2].replace(/出口/i, "口")}`;
+  } else {
+    s = s.replace(/\([^)]*\)|（[^）]*）/g, "").trim() || s;
+  }
+  if (s.length > 5) {
+    const noProv = s.replace(/^(?:广东省|江苏省|浙江省|四川省|湖北省|湖南省|福建省|山东省|河南省|河北省|陕西省|安徽省|江西省|辽宁省|吉林省|黑龙江省|山西省|云南省|贵州省|海南省|甘肃省|青海省|广西壮族自治区|新疆维吾尔自治区|内蒙古自治区|宁夏回族自治区|西藏自治区)/, "");
+    if (noProv.length >= 3) s = noProv;
+  }
+  if (s.length > 5) {
+    const hintPrefix = cityHint ? cityHint.replace(/市$/, "") : "";
+    if (hintPrefix && s.startsWith(hintPrefix + "市") && s.length - hintPrefix.length - 1 >= 3) {
+      s = s.slice(hintPrefix.length + 1);
+    } else {
+      const noCity = s.replace(/^(?:深圳市|广州市|东莞市|佛山市|惠州市|珠海市|中山市|江门市|肇庆市|北京市|上海市|天津市|重庆市|杭州市|南京市|苏州市|成都市|武汉市|长沙市|西安市|郑州市|济南市|青岛市|宁波市|无锡市|合肥市|福州市|厦门市|沈阳市|大连市)/, "");
+      if (noCity.length >= 3) s = noCity;
+    }
+  }
+  if (s.length > maxChars) {
+    const noDist = s.replace(/^(?:南山区|福田区|罗湖区|宝安区|龙岗区|龙华区|坪山区|光明区|盐田区|大鹏新区|天河区|海珠区|越秀区|荔湾区|白云区|番禺区|浦东新区|海淀区|朝阳区|西城区|东城区)/, "");
+    if (noDist.length >= 3) s = noDist;
+  }
+  if (s.length > maxChars) return s.slice(0, maxChars - 1) + "…";
+  return s;
+}
+
+function scheduleMicroLayerRefresh(delay = 220) {
+  if (microLayerRefreshTimer) return;
+  microLayerRefreshTimer = setTimeout(() => {
+    microLayerRefreshTimer = 0;
+    if (typeof scheduleTransform === "function") scheduleTransform({ forceLabels: true });
+    if (typeof refreshOpenTooltipIfAny === "function") refreshOpenTooltipIfAny();
+  }, delay);
+}
 
 function persistMicroCache() {
   try {
@@ -73,10 +158,11 @@ function persistXqBrowserCache() {
 }
 
 function gcj02ToWgs84Client(gLon, gLat) {
-  if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return [gLon, gLat];
-  if (typeof wgs84ToGcj02Client !== "function") return [gLon, gLat];
-  const [eLon, eLat] = wgs84ToGcj02Client(gLon, gLat);
-  return [Number((2 * gLon - eLon).toFixed(6)), Number((2 * gLat - eLat).toFixed(6))];
+  return typeof gcj02ToWgs84Coord === "function" ? gcj02ToWgs84Coord(gLon, gLat) : [gLon, gLat];
+}
+
+function stripTagsClient(s) {
+  return typeof cleanText === "function" ? cleanText(s) : String(s || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function normalizeCommName(name) {
@@ -88,178 +174,11 @@ function normalizeCommName(name) {
     .trim();
 }
 
-function bd09ToGcj02Client(bdLon, bdLat) {
-  const x = Number(bdLon) - 0.0065, y = Number(bdLat) - 0.006;
-  const z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin((y * Math.PI * 3000.0) / 180.0);
-  const theta = Math.atan2(y, x) - 0.000003 * Math.cos((x * Math.PI * 3000.0) / 180.0);
-  return [Number((z * Math.cos(theta)).toFixed(6)), Number((z * Math.sin(theta)).toFixed(6))];
-}
-
-function stripTagsClient(s) {
-  return String(s || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<i[^>]*icon-intro[^>]*>[\s\S]*?<\/i>/gi, " ")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function parsePlateHtmlInBrowser(html, sf = 1) {
-  const out = [], seen = new Set();
-  const re = /href=["']https?:\/\/m\.fang\.com\/(?:fangjia\/)?xiaoqu\/([a-z0-9]+)\/(\d+)\.html["'][^>]*>([\s\S]{1,600}?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html))) {
-    const c = m[1], id = m[2];
-    if (seen.has(id)) continue;
-    const nm = m[3].match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
-    const pm = m[3].match(/class=["']price["'][^>]*>[\s\S]*?([\d,]{3,7})/i) || m[3].match(/([\d,]{4,7})\s*元/);
-    if (!nm || !pm) continue;
-    const n = stripTagsClient(nm[1]);
-    const rp = Math.round(Number(String(pm[1]).replace(/,/g, "")));
-    if (!n || !rp || rp < 800) continue;
-    let mom = "--%";
-    const cm = m[3].match(/class=["']([^"']*(?:jt-up|jt-dn|up|down)[^"']*)["'][^>]*>([\s\S]*?)<\/span>/i);
-    if (cm) {
-      const v = Number(stripTagsClient(cm[2]).replace(/[^\d.+-]/g, ""));
-      if (Number.isFinite(v)) mom = (/dn|down/i.test(cm[1]) ? "-" : "+") + Math.abs(v).toFixed(2) + "%";
-    }
-    seen.add(id);
-    out.push({ id, c, n, p: Math.round(rp * sf), rp: sf !== 1 ? rp : undefined, m: mom });
-    if (out.length >= 20) break;
-  }
-  return out;
-}
-
-function parseDetailHtmlInBrowser(html, c, id, sf = 1) {
-  const info = {
-    schemaV: 2, id: String(id), c: String(c), name: "", rawPrice: null, price: null, mom: "", rating: null,
-    address: "", areaRegion: "", developer: "", propertyCompany: "", propertyFee: "", year: null, propType: "",
-    archType: "", households: null, buildings: null, buildingArea: "", greenRate: "", plotRatio: null, tenure: "",
-    water: "", power: "", heating: "", gas: "", parking: "", parkingCount: null, subScores: null, rankNote: "",
-    mainLayouts: "", lng: null, lat: null, saleSamples: [], rentSamples: [], dealSamples: [], nearbyComms: [], estRentYield: null,
-  };
-  const tm = html.match(/<title>([^<-_—]+)/i);
-  if (tm) info.name = stripTagsClient(tm[1]).replace(/(详情|二手房|房价|小区).*$/, "").trim();
-  const dm = html.match(/<meta\s+name=["']Description["']\s+content=["']([^"']+)["']/i);
-  if (dm) {
-    const dev = dm[1].match(/由([^，,。]+?)负责开发/); if (dev) info.developer = stripTagsClient(dev[1]);
-    const adr = dm[1].match(/小区地址是([^，,。]+?)(?:套|，|,|$)/); if (adr) info.address = stripTagsClient(adr[1]).replace(/^区/, "");
-    const yr = dm[1].match(/竣工时间(\d{4})年/); if (yr) info.year = Number(yr[1]);
-  }
-  const rm = html.match(/>(\d\.\d)\s*分</); if (rm) info.rating = Number(rm[1]);
-  const pm = html.match(/class=["']top-price["'][\s\S]{0,260}?<strong>([\d,]+)<\/strong>/i);
-  if (pm) { const rp = Number(pm[1].replace(/,/g, "")); if (rp >= 800) { info.rawPrice = rp; info.price = Math.round(rp * sf); } }
-  const mm = html.match(/markers=([\d.]+)\s*,\s*([\d.]+)/i) || html.match(/center=([\d.]+)\s*,\s*([\d.]+)/i);
-  if (mm) { const [gLon, gLat] = bd09ToGcj02Client(mm[1], mm[2]); info.lng = gLon; info.lat = gLat; }
-  const sr = /<li>\s*<span>\s*([^<]+?)\s*<\/span>\s*<p>([\s\S]*?)<\/p>\s*<\/li>/gi;
-  let sm;
-  while ((sm = sr.exec(html))) {
-    const k = stripTagsClient(sm[1]), v = stripTagsClient(sm[2]);
-    if (!k || !v || v === "暂无") continue;
-    if (k.includes("建筑年代") || k.includes("竣工")) { const y = Number((v.match(/(19\d{2}|20\d{2})/) || [])[1]); if (y) info.year = y; }
-    else if (k.includes("物业类型")) info.propType = v;
-    else if (k.includes("建筑类型")) info.archType = v;
-    else if (k.includes("房屋总数") || k.includes("总户数")) { const h = Number((v.match(/(\d+)/) || [])[1]); if (h) info.households = h; }
-    else if (k.includes("楼栋总数")) { const b = Number((v.match(/(\d+)/) || [])[1]); if (b) info.buildings = b; }
-    else if (k.includes("绿化率")) info.greenRate = v;
-    else if (k.includes("容积率")) { const pr = Number((v.match(/([\d.]+)/) || [])[1]); if (pr > 0 && pr < 25) info.plotRatio = Number(pr.toFixed(2)); }
-    else if (k.includes("物业费")) info.propertyFee = v;
-    else if (k.includes("物业公司")) info.propertyCompany = v;
-    else if (k.includes("开发商") && !info.developer) info.developer = v;
-    else if (k.includes("产权")) info.tenure = v.includes("70") ? "70年住宅" : v.slice(0, 14);
-    else if (k.includes("供水")) info.water = v.slice(0, 14);
-    else if (k.includes("供电")) info.power = v.slice(0, 14);
-    else if (k.includes("供暖")) info.heating = v.slice(0, 14);
-    else if (k.includes("供气")) info.gas = v.slice(0, 14);
-    else if (k.includes("停车位") || k.includes("车位")) {
-      info.parking = v.slice(0, 28);
-      const pc = Number((v.match(/(\d{1,6})/) || [])[1]);
-      if (pc > 0 && pc < 500000) info.parkingCount = pc;
-    } else if (k.includes("建筑面积")) info.buildingArea = v.slice(0, 20);
-    else if (k === "区域" || k.includes("所属区域")) info.areaRegion = v.slice(0, 24);
-  }
-  const plain = stripTagsClient(html);
-  const scoreMap = {};
-  const scoreDefs = [
-    ["quality", /小区品质\s*(\d+(?:\.\d+)?)/],
-    ["layout", /户型评分\s*(\d+(?:\.\d+)?)/],
-    ["traffic", /(?:区位交通|交通综合评分)\s*(\d+(?:\.\d+)?)/],
-    ["edu", /教育资源\s*(\d+(?:\.\d+)?)/],
-    ["life", /生活服务\s*(\d+(?:\.\d+)?)/],
-  ];
-  for (const [sk, reScore] of scoreDefs) {
-    const sm2 = plain.match(reScore);
-    if (sm2) {
-      const sv = Number(sm2[1]);
-      if (Number.isFinite(sv) && sv > 0 && sv <= 10) scoreMap[sk] = Number(sv.toFixed(1));
-    }
-  }
-  if (Object.keys(scoreMap).length >= 2) info.subScores = scoreMap;
-  const rankM = plain.match(/([^\s，,。]{2,12}人气小区榜第\d+名)/) || plain.match(/(\d+\s*\/\s*\d+\s*商圈排名)/);
-  if (rankM) info.rankNote = rankM[1].replace(/\s+/g, "");
-  const layM = plain.match(/户型主要有([^。]{6,90})。/);
-  if (layM) info.mainLayouts = layM[1].replace(/\s+/g, " ").trim().slice(0, 72);
-
-  const slRe = /建面[:：]?\s*([\d.]+)\s*㎡\s*(\d室\d厅)[\s\S]{0,60}?([\d.]+)\s*万\s*([\d,]+)\s*元\/㎡/g;
-  let slm;
-  while ((slm = slRe.exec(plain)) && info.saleSamples.length < 3) {
-    info.saleSamples.push({ area: Number(slm[1]), layout: slm[2], totalWan: Number(slm[3]), unitPrice: Number(slm[4].replace(/,/g, "")) });
-  }
-  const dealRe = /([\d.]+)\s*㎡\s*(\d室\d厅)[^签]{0,36}?签约时间[:：]\s*(\d{4}-\d{2}-\d{2})\s*([\d.]+)\s*万\s*([\d,]+)\s*元\/㎡/g;
-  let dlm;
-  while ((dlm = dealRe.exec(plain)) && info.dealSamples.length < 3) {
-    info.dealSamples.push({ area: Number(dlm[1]), layout: dlm[2], date: dlm[3], totalWan: Number(dlm[4]), unitPrice: Number(dlm[5].replace(/,/g, "")) });
-  }
-  const nearSeen = new Set();
-  const nearRe = /(?:看过\s+)?([^\s\d，,。]{2,14})\s+((?:19|20)\d{2})年建\s+([\d,]{3,7})\s*元\/[㎡平]/g;
-  let nrm;
-  while ((nrm = nearRe.exec(plain)) && info.nearbyComms.length < 5) {
-    const nm = nrm[1].trim(), yr = Number(nrm[2]), pr = Number(nrm[3].replace(/,/g, ""));
-    if (!nm || nm === info.name || nearSeen.has(nm) || !pr || pr < 800) continue;
-    nearSeen.add(nm);
-    info.nearbyComms.push({ name: nm, year: yr, price: Math.round(pr * sf) });
-  }
-  const rtRe = /(?:([\d.]+)\s*㎡\s*)?(\d室\d厅)\s*(?:整租|合租)[\s\S]{0,45}?([\d,]+)\s*元\/月/g;
-  let rtm;
-  while ((rtm = rtRe.exec(plain)) && info.rentSamples.length < 3) {
-    info.rentSamples.push({ area: rtm[1] ? Number(rtm[1]) : null, layout: rtm[2], monthly: Number(rtm[3].replace(/,/g, "")) });
-  }
-  const rArea = info.rentSamples.find(x => x.area >= 20);
-  const refU = info.rawPrice || info.saleSamples[0]?.unitPrice;
-  if (refU && rArea) {
-    const yld = ((rArea.monthly * 12) / (refU * rArea.area)) * 100;
-    if (yld >= 0.4 && yld <= 9.5) info.estRentYield = Number(yld.toFixed(2));
-  }
-  return info;
-}
-
 const PREWARMED_SHARD_CODES = new Set([
   "sz", "gz", "sh", "bj", "hz", "cd", "nanjing", "suzhou", "wuhan", "cq",
   "dg", "fs", "sjz", "tj", "xian", "zz", "jn", "cs", "sy",
 ]);
 const HAS_LOCAL_API = location.hostname === "localhost" || location.hostname === "127.0.0.1" || (!location.hostname.endsWith(".github.io") && location.protocol.startsWith("http"));
-
-function parseXfHtmlInBrowser(html) {
-  const out = [], seen = new Set();
-  const re = /href=["']https?:\/\/m\.fang\.com\/xf\/([a-z0-9]+)\/(\d+)\.html?["'][^>]*>([\s\S]{1,700}?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html))) {
-    const c = m[1], id = m[2];
-    if (seen.has(id)) continue;
-    const plain = stripTagsClient(m[3]);
-    const pm = plain.match(/([\d,]{3,6})\s*元\/[平㎡m]/i);
-    if (!pm) continue;
-    const rp = Math.round(Number(pm[1].replace(/,/g, "")));
-    const n = plain.split(/\s+/)[0]?.trim();
-    if (!n || n.length < 2 || !rp || rp < 800) continue;
-    seen.add(id);
-    out.push({ id, c, n, p: rp, rp, m: "在售楼盘", isXf: true });
-    if (out.length >= 20) break;
-  }
-  return out;
-}
 
 async function ensureCityShard(cityCode) {
   if (!cityCode || !PREWARMED_SHARD_CODES.has(cityCode)) return null;
@@ -285,7 +204,16 @@ async function fetchCorsHtml(url) {
 function rememberPlateCommunities(slug, items, sf = 1, meta = {}) {
   if (!slug || !Array.isArray(items) || !items.length) return;
   const prev = plateCommunitiesMemory.get(slug) || {};
-  plateCommunitiesMemory.set(slug, { ...prev, ...meta, items, sf, ts: Date.now() });
+  const merged = { ...prev, ...meta, items, sf, ts: Date.now() };
+  plateCommunitiesMemory.set(slug, merged);
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    const norm = it._norm || (it._norm = normalizeCommName(it.n));
+    if (norm.length >= 2) {
+      fangNormIndex.set(norm, { item: it, plateName: merged.plateName || "", pIdx: merged.pIdx ?? -1, sf });
+    }
+  }
+  fangNormVersion += 1;
 }
 
 function getKnownPlateCommunities(slug, sf = 1) {
@@ -359,18 +287,18 @@ async function loadPlateCommunitiesHybrid(slug, cityCode, scaleFactor = 1, meta 
     const workerUrl = new URLSearchParams(location.search).get("worker");
     const target = workerUrl ? `${workerUrl.replace(/\/$/, "")}/raw/plate?u=${encodeURIComponent(slug)}` : `https://m.fang.com/fangjia/${slug}/`;
     const html = await fetchCorsHtml(target);
-    let rawItems = parsePlateHtmlInBrowser(html, 1).map(x => ({ ...x, rp: x.p }));
+    let rawItems = parsePlateCommunitiesHtml(html, 1).map(x => ({ ...x, rp: x.p }));
     if (!rawItems.length && !workerUrl) {
       const cityPrefix = slug.split("_list_")[0];
       if (cityPrefix) {
         try {
           const rHtml = await fetchCorsHtml(`https://m.fang.com/fangjia/${cityPrefix}/`);
-          rawItems = parsePlateHtmlInBrowser(rHtml, 1).map(x => ({ ...x, rp: x.p }));
+          rawItems = parsePlateCommunitiesHtml(rHtml, 1).map(x => ({ ...x, rp: x.p }));
         } catch (_) {}
         if (!rawItems.length) {
           try {
             const xHtml = await fetchCorsHtml(`https://m.fang.com/xf/${cityPrefix}/`);
-            rawItems = parseXfHtmlInBrowser(xHtml);
+            rawItems = parseXfEstatesFallbackHtml(xHtml, 1);
           } catch (_) {}
         }
       }
@@ -434,8 +362,9 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
       ? `${workerUrl.replace(/\/$/, "")}/raw/community?c=${encodeURIComponent(cityCode)}&id=${encodeURIComponent(xqId)}`
       : (fallbackItem?.isXf ? `https://m.fang.com/xf/${cityCode}/${xqId}.html` : `https://m.fang.com/xiaoqu/${cityCode}/${xqId}.html`);
     const html = await fetchCorsHtml(target);
-    const det = parseDetailHtmlInBrowser(html, cityCode, xqId, 1);
+    const det = parseCommunityDetailHtml(html, cityCode, xqId, 1);
     xqBrowserCache.details[cacheKey] = { ts: Date.now(), detail: det };
+    fangNormVersion += 1;
     persistXqBrowserCache();
     return scaleDet(det);
   } catch (_) {}
@@ -448,29 +377,50 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
 // ============================================================================
 
 const MICRO_POI_STYLE = {
-  subway: { icon: "轨", label: "地铁/车站", color: "#0284c7", minScale: 22 },
-  hospital: { icon: "医", label: "医院医疗", color: "#dc2626", minScale: 28 },
-  school: { icon: "校", label: "学校教育", color: "#7c3aed", minScale: 32 },
-  shop: { icon: "商", label: "商超菜场", color: "#d97706", minScale: 32 },
-  park: { icon: "园", label: "公园绿地", color: "#059669", minScale: 34 },
+  subway: {
+    icon: "轨",
+    label: "地铁/车站",
+    color: "#0284c7",
+    minScale: 22,
+    svg: '<path d="M-2.7-3h5.4c.7 0 1.2.5 1.2 1.2v3c0 .7-.5 1.2-1.2 1.2h-5.4c-.7 0-1.2-.5-1.2-1.2v-3c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h4.8v-1.6h-4.8zm.4 3.4l-.8 1h.9l.6-.7h2.6l.6.7h.9l-.8-1" fill="#fff"/>',
+  },
+  hospital: {
+    icon: "医",
+    label: "医院医疗",
+    color: "#dc2626",
+    minScale: 28,
+    svg: '<path d="M-1.1-3.3h2.2v2.2h2.2v2.2H1.1v2.2h-2.2V1.1h-2.2v-2.2h2.2z" fill="#fff"/>',
+  },
+  school: {
+    icon: "校",
+    label: "学校教育",
+    color: "#7c3aed",
+    minScale: 32,
+    svg: '<path d="M0-3.1L-4-1 0 1.1 4-1 0-3.1zm-2.4 2.7v1.8c0 .6 1.1 1.2 2.4 1.2s2.4-.6 2.4-1.2v-1.8L0 1.9-2.4-.4z" fill="#fff"/>',
+  },
+  shop: {
+    icon: "商",
+    label: "商超菜场",
+    color: "#d97706",
+    minScale: 32,
+    svg: '<path d="M-2.8-1.3h5.6l.5 4.4h-6.6l.5-4.4zm1.3 0v-.8a1.5 1.5 0 0 1 3 0v.8h-.8v-.8a.7.7 0 0 0-1.4 0v.8h-.8z" fill="#fff"/>',
+  },
+  park: {
+    icon: "园",
+    label: "公园绿地",
+    color: "#059669",
+    minScale: 34,
+    svg: '<path d="M0-3.6L-3 0h1.3L-3.4 2.3h2.7v1.3h1.4V2.3h2.7L1.7 0H3z" fill="#fff"/>',
+  },
 };
-
-function classifyMicroPoiClient(tags) {
-  if (!tags || !tags.name) return "";
-  if (tags.station === "subway" || tags.railway === "station" || tags.railway === "subway_entrance") return "subway";
-  if (tags.amenity === "school" || tags.amenity === "kindergarten") return "school";
-  if (tags.amenity === "hospital" || tags.amenity === "clinic") return "hospital";
-  if (tags.shop === "mall" || tags.shop === "supermarket" || tags.shop === "department_store" || tags.amenity === "marketplace") return "shop";
-  if (tags.leisure === "park") return "park";
-  if (tags.place && /^(suburb|town|village|quarter|neighbourhood)$/.test(tags.place)) return "place";
-  return "";
-}
 
 async function fetchMicroCellData(s, w, n, e) {
   const key = `${s.toFixed(3)}:${w.toFixed(3)}:${n.toFixed(3)}:${e.toFixed(3)}`;
   const cached = microCellCache.get(key);
   if (cached && Date.now() - cached.ts < XQ_TTL_MS) return cached;
   if (microCellLoading.has(key)) return null;
+  const cd = microCellCooldown.get(key) || 0;
+  if (Date.now() < cd || Date.now() < microGlobalPauseUntil) return null;
   microCellLoading.add(key);
 
   try {
@@ -482,9 +432,13 @@ async function fetchMicroCellData(s, w, n, e) {
           if (json.ok && Array.isArray(json.res) && Array.isArray(json.pois)) {
             const payload = { ts: Date.now(), res: json.res, pois: json.pois };
             microCellCache.set(key, payload);
+            microDataVersion += 1;
             persistMicroCache();
             return payload;
           }
+          // Server explicitly returned transient/cooldown: back off cleanly instead of double-hammering Overpass from browser
+          microCellCooldown.set(key, Date.now() + 90000);
+          return null;
         }
       } catch (_) {}
     }
@@ -514,6 +468,10 @@ async function fetchMicroCellData(s, w, n, e) {
           signal: ctrl.signal,
         });
         clearTimeout(tm);
+        if (res.status === 429) {
+          microGlobalPauseUntil = Date.now() + 18000;
+          continue;
+        }
         if (!res.ok) continue;
         const raw = await res.json();
         const resList = [], poiList = [], seenRes = new Set(), seenPoi = new Set();
@@ -527,7 +485,7 @@ async function fetchMicroCellData(s, w, n, e) {
             for (let i = 0; i < el.geometry.length; i += step) {
               const g = el.geometry[i];
               if (!Number.isFinite(g.lon) || !Number.isFinite(g.lat)) continue;
-              const [gLon, gLat] = wgs84ToGcj02Client(g.lon, g.lat);
+              const [gLon, gLat] = wgs84ToGcj02Coord(g.lon, g.lat);
               pts.push([gLon, gLat]); sLon += gLon; sLat += gLat;
             }
             if (pts.length >= 3) {
@@ -537,11 +495,11 @@ async function fetchMicroCellData(s, w, n, e) {
             }
             continue;
           }
-          const kind = classifyMicroPoiClient(el.tags);
+          const kind = classifyMicroPoiTags(el.tags);
           if (!kind) continue;
           const pLat = Number(el.lat ?? el.center?.lat), pLon = Number(el.lon ?? el.center?.lon);
           if (!Number.isFinite(pLon) || !Number.isFinite(pLat)) continue;
-          const [gLon, gLat] = wgs84ToGcj02Client(pLon, pLat);
+          const [gLon, gLat] = wgs84ToGcj02Coord(pLon, pLat);
           const pk = `${kind}:${name}:${gLon.toFixed(3)}:${gLat.toFixed(3)}`;
           if (seenPoi.has(pk)) continue;
           seenPoi.add(pk);
@@ -549,12 +507,15 @@ async function fetchMicroCellData(s, w, n, e) {
         }
         const payload = { ts: Date.now(), res: resList, pois: poiList };
         microCellCache.set(key, payload);
+        microDataVersion += 1;
         persistMicroCache();
         return payload;
       } catch (_) {
         clearTimeout(tm);
       }
     }
+    microCellCooldown.set(key, Date.now() + 90000);
+    microGlobalPauseUntil = Math.max(microGlobalPauseUntil, Date.now() + 15000);
   } finally {
     microCellLoading.delete(key);
   }
@@ -602,24 +563,31 @@ function ensureViewportMicroArea(forceGcjLon = null, forceGcjLat = null) {
     targets.sort((a, b) => a.d - b.d);
   }
 
-  const toFetch = targets.slice(0, 2);
-  let anyFetched = false;
-  Promise.all(toFetch.map(t => {
-    const key = `${t.s.toFixed(3)}:${t.w.toFixed(3)}:${t.n.toFixed(3)}:${t.e.toFixed(3)}`;
-    if (microCellCache.has(key) || microCellLoading.has(key)) return null;
-    return fetchMicroCellData(t.s, t.w, t.n, t.e).then(res => { if (res) anyFetched = true; });
-  })).then(() => {
+  const pendingTargets = targets.filter(t => {
+    const k = `${t.s.toFixed(3)}:${t.w.toFixed(3)}:${t.n.toFixed(3)}:${t.e.toFixed(3)}`;
+    if (microCellCache.has(k) || microCellLoading.has(k)) return false;
+    return Date.now() >= (microCellCooldown.get(k) || 0);
+  }).slice(0, 2);
+  if (!pendingTargets.length || Date.now() < microGlobalPauseUntil) return;
+
+  // Polite serialized fetch (1 cell at a time) so Overpass never hits IP slot 429
+  (async () => {
+    let anyFetched = false;
+    for (let i = 0; i < pendingTargets.length; i += 1) {
+      const t = pendingTargets[i];
+      if (i > 0) await new Promise(r => setTimeout(r, 240));
+      const res = await fetchMicroCellData(t.s, t.w, t.n, t.e);
+      if (res) anyFetched = true;
+    }
     if (!anyFetched) return;
     if (typeof invalidateStreetSeedsForVisible === "function") invalidateStreetSeedsForVisible();
-    renderMicroFootprintsAndPois();
-    if (typeof renderStreetSubRegions === "function") renderStreetSubRegions();
-    if (typeof refreshOpenTooltipIfAny === "function") refreshOpenTooltipIfAny();
+    scheduleMicroLayerRefresh(60);
     if (activeId && (selectedCommunityDetail || selectedMicroCompound)) {
       const r = placeById.get(activeId);
       const dp = r?.sk ? streetPlatesCache?.platesByDistrict?.[r.sk] : null;
       if (r) renderXqSubPanel(r, dp);
     }
-  });
+  })();
 }
 
 function scheduleViewportMicroArea() {
@@ -628,12 +596,17 @@ function scheduleViewportMicroArea() {
   microAreaFetchTimer = setTimeout(() => {
     microAreaFetchTimer = 0;
     ensureViewportMicroArea();
-  }, 380);
+  }, 420);
 }
 
 function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
+  const empty = { hasData: false, subway: [], school: [], hospital: [], shop: [], park: [] };
+  if (!Number.isFinite(gLon) || !Number.isFinite(gLat) || !microCellCache.size) return empty;
+  const memoKey = `${Math.round(gLon * 500)}:${Math.round(gLat * 500)}:${radiusKm}:${microDataVersion}`;
+  const memoHit = livingCircleMemo.get(memoKey);
+  if (memoHit) return memoHit;
+
   const out = { hasData: false, subway: [], school: [], hospital: [], shop: [], park: [] };
-  if (!Number.isFinite(gLon) || !Number.isFinite(gLat) || !microCellCache.size) return out;
   const seen = { subway: new Set(), school: new Set(), hospital: new Set(), shop: new Set(), park: new Set() };
 
   for (const cell of microCellCache.values()) {
@@ -641,11 +614,13 @@ function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
     for (let i = 0; i < cell.pois.length; i += 1) {
       const p = cell.pois[i];
       if (!out[p.kind]) continue;
+      // Fast lat/lon bounding rejection before calling haversineKm trig
+      if (Math.abs(p.lat - gLat) > 0.025 || Math.abs(p.lon - gLon) > 0.030) continue;
       const dKm = haversineKm(gLon, gLat, p.lon, p.lat);
       const maxR = p.kind === "subway" ? Math.max(1.5, radiusKm) : radiusKm;
       if (dKm <= maxR) {
         out.hasData = true;
-        const cleanN = p.name.replace(/\(.*?\)|（.*?）/g, "").trim() || p.name;
+        const cleanN = p._short || (p._short = formatSmartBadgeName(p.name, 10));
         if (seen[p.kind].has(cleanN)) continue;
         seen[p.kind].add(cleanN);
         out[p.kind].push({ name: p.name, shortName: cleanN, distM: Math.round(dKm * 1000) });
@@ -655,6 +630,8 @@ function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
   for (const k of ["subway", "school", "hospital", "shop", "park"]) {
     out[k].sort((a, b) => a.distM - b.distM);
   }
+  if (livingCircleMemo.size > 400) livingCircleMemo.clear();
+  livingCircleMemo.set(memoKey, out);
   return out;
 }
 
@@ -684,7 +661,8 @@ function requestCursorRevGeo(gLon, gLat, onResolved) {
   const key = `${qLon.toFixed(4)}:${qLat.toFixed(4)}`;
   const cached = revGeoCache.get(key);
   if (cached) return cached;
-  if (state.scale < 13) return null;
+  if (state.scale < 13 || key === lastRevGeoReqKey) return null;
+  lastRevGeoReqKey = key;
 
   if (revGeoDwellTimer) clearTimeout(revGeoDwellTimer);
   revGeoDwellTimer = setTimeout(async () => {
@@ -763,12 +741,11 @@ function drainMicroDetailQueue() {
         const det = await loadCommunityDetailHybrid(task.item.c, task.item.id, task.sf, task.item);
         if (det?.lng && det?.lat) {
           microDetailBlockCount = 0;
+          fangNormVersion += 1;
           if (typeof invalidateStreetSeedsForDistrict === "function" && task.distId) {
             invalidateStreetSeedsForDistrict(task.distId);
           }
-          renderCommunityPins();
-          if (state.scale >= 24) renderMicroFootprintsAndPois();
-          if (typeof refreshOpenTooltipIfAny === "function") refreshOpenTooltipIfAny();
+          scheduleMicroLayerRefresh(220);
         }
       } catch (_) {
         microDetailBlockCount += 1;
@@ -838,35 +815,31 @@ function scheduleViewportCommunityHydration(priorityDist = null, priorityPlateId
         }
       }
     }
-    renderCommunityPins();
-    if (state.scale >= 24) renderMicroFootprintsAndPois();
-  }, 280);
+    scheduleMicroLayerRefresh(120);
+  }, 300);
 }
 
 function findMatchingFangCommunityForName(rawName, nearDist) {
+  if (!fangNormIndex.size && xqBrowserCache?.plates) {
+    for (const [slug, entry] of Object.entries(xqBrowserCache.plates)) {
+      if (Array.isArray(entry?.items) && entry.items.length) rememberPlateCommunities(slug, entry.items, 1);
+    }
+  }
   const normTarget = normalizeCommName(rawName);
   if (!normTarget || normTarget.length < 2) return null;
-  const searchSlugs = [];
-  if (nearDist?.sk && streetPlatesCache?.platesByDistrict?.[nearDist.sk]) {
-    const dp = streetPlatesCache.platesByDistrict[nearDist.sk];
-    if (dp.du) searchSlugs.push({ slug: dp.du, sf: dp.scaleFactor || 1, plateName: nearDist.name, pIdx: -1 });
-    (dp.plates || []).forEach((pl, pIdx) => {
-      if (pl.u) searchSlugs.push({ slug: pl.u, sf: dp.scaleFactor || 1, plateName: pl.n, pIdx });
-    });
+  // Fast O(1) exact normalized lookup first
+  const direct = fangNormIndex.get(normTarget);
+  if (direct) {
+    const it = direct.item;
+    const det = xqBrowserCache.details[`${it.c}:${it.id}`]?.detail || cityShardCache.get(it.c)?.details?.[it.id] || null;
+    return { item: it, detail: det, plateName: direct.plateName, pIdx: direct.pIdx, sf: direct.sf };
   }
-  const seenSlugs = new Set(searchSlugs.map(s => s.slug));
-  for (const [slug, rec] of plateCommunitiesMemory.entries()) {
-    if (!seenSlugs.has(slug)) searchSlugs.push({ slug, sf: rec.sf || 1, plateName: rec.plateName || "", pIdx: rec.plateIdx ?? -1 });
-  }
-  for (const s of searchSlugs) {
-    const items = getKnownPlateCommunities(s.slug, s.sf);
-    if (!items?.length) continue;
-    for (const it of items) {
-      const ni = normalizeCommName(it.n);
-      if (!ni || ni.length < 2) continue;
-      if (ni === normTarget || (ni.length >= 3 && (normTarget.includes(ni) || ni.includes(normTarget)))) {
+  if (normTarget.length >= 3) {
+    for (const [ni, entry] of fangNormIndex.entries()) {
+      if (ni.length >= 3 && (normTarget.includes(ni) || ni.includes(normTarget))) {
+        const it = entry.item;
         const det = xqBrowserCache.details[`${it.c}:${it.id}`]?.detail || cityShardCache.get(it.c)?.details?.[it.id] || null;
-        return { item: it, detail: det, plateName: s.plateName, pIdx: s.pIdx, sf: s.sf };
+        return { item: it, detail: det, plateName: entry.plateName, pIdx: entry.pIdx, sf: entry.sf };
       }
     }
   }
@@ -961,10 +934,11 @@ function renderCommunityPins(sharedBoxes = null) {
     const valStr = isRent && xq.price && typeof estMonthlyRentFromUnit === "function"
       ? fmtRentShort(estMonthlyRentFromUnit(xq.price, xq.estRentYield || effectiveRentYield(nearDist)))
       : (xq.price ? fmtWan(xq.price) : "");
-    const txt = `${xq.name.slice(0, 7)} ${valStr}`.trim();
-    const w = Math.round(txt.length * 8.6 + 18);
+    const cleanCommName = formatSmartBadgeName(xq.name, 8, nearDist?.city || "");
+    const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
-    const box = { minX: sx - w / 2 - 2, maxX: sx + w / 2 + 2, minY: sy - 24, maxY: sy + 5 };
+    const box = { minX: sx - w / 2 - 2, maxX: sx + w / 2 + 2, minY: sy - 25, maxY: sy + 5 };
     let collided = false;
     if (!xq.isSelected) {
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -975,11 +949,14 @@ function renderCommunityPins(sharedBoxes = null) {
     if (collided) continue;
     placedBoxes.push(box);
     renderedCommPinsByKey.set(xq.key, { ...xq, dist: nearDist });
+    const labelMarkup = valStr
+      ? `${escapeHtml(cleanCommName)} <tspan fill="${xq.isSelected ? "#fef08a" : "#7dd3fc"}">${escapeHtml(valStr)}</tspan>`
+      : escapeHtml(cleanCommName);
     htmlParts.push(
       '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
       '<polygon points="-5,-2 5,-2 0,5" fill="' + (xq.isSelected ? "var(--brand)" : "#0f222d") + '"></polygon>' +
-      '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-21" width="' + w + '" height="19" rx="5"></rect>' +
-      '<text class="xqPinTxt" x="0" y="-7.8" text-anchor="middle">' + escapeHtml(txt) + "</text></g>"
+      '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-22" width="' + w + '" height="20" rx="6"></rect>' +
+      '<text class="xqPinTxt" x="0" y="-8.2" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
   communityPinLayer.innerHTML = htmlParts.join("");
@@ -1001,29 +978,45 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   const inv = 1 / state.scale;
   const polyParts = [];
   const seenComp = new Set();
+  const distVer = (typeof loadedDetailSources !== "undefined" ? loadedDetailSources.size : 0) + ":" + (typeof coveredProvinces !== "undefined" ? coveredProvinces.size : 0);
 
   for (const cell of microCellCache.values()) {
     for (let i = 0; i < (cell.res?.length || 0); i += 1) {
       const comp = cell.res[i];
       if (!comp?.pts || comp.pts.length < 3 || !comp.center) continue;
-      const cPt = projectLonLat(comp.center[0], comp.center[1]);
+      // Compute & cache projected center + SVG polygon path ONCE per compound
+      const cPt = comp._cPt || (comp._cPt = projectLonLat(comp.center[0], comp.center[1]));
       if (cPt.x < vb.minX - 0.5 || cPt.x > vb.maxX + 0.5 || cPt.y < vb.minY - 0.5 || cPt.y > vb.maxY + 0.5) continue;
-      const cKey = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`;
+      const cKey = comp._key || (comp._key = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`);
       if (seenComp.has(cKey)) continue;
       seenComp.add(cKey);
 
-      const nearDist = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
-      const matched = findMatchingFangCommunityForName(comp.name, nearDist);
+      if (comp._distVer !== distVer) {
+        const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
+        comp._distId = nd?.id || "";
+        comp._distVer = distVer;
+      }
+      const nearDist = comp._distId ? placeById.get(comp._distId) : null;
+
+      if (comp._matchVer !== fangNormVersion) {
+        comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
+        comp._matchVer = fangNormVersion;
+      }
+      const matched = comp._match;
       const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
       const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
       const fillCol = unitPrice ? colorForResaleVal(unitPrice) : "#38bdf8";
 
-      let d = "";
-      for (let j = 0; j < comp.pts.length; j += 1) {
-        const pt = projectLonLat(comp.pts[j][0], comp.pts[j][1]);
-        d += (j === 0 ? "M" : "L") + pt.x.toFixed(4) + " " + pt.y.toFixed(4);
+      let d = comp._d;
+      if (!d) {
+        d = "";
+        for (let j = 0; j < comp.pts.length; j += 1) {
+          const pt = projectLonLat(comp.pts[j][0], comp.pts[j][1]);
+          d += (j === 0 ? "M" : "L") + pt.x.toFixed(4) + " " + pt.y.toFixed(4);
+        }
+        d += "Z";
+        comp._d = d;
       }
-      d += "Z";
 
       const isAct = Boolean(selectedMicroCompound && selectedMicroCompound.key === cKey);
       renderedCompoundsByKey.set(cKey, {
@@ -1046,13 +1039,13 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   microFootprintLayer.innerHTML = polyParts.join("");
   if (typeof applyMicroLayerFilterDimming === "function") applyMicroLayerFilterDimming();
 
-  // Render crisp, decluttered living amenity badges sharing the unified screen collision registry
+  // Render crisp, zero-overflow living amenity badges sharing the unified screen collision registry
   const poiParts = [];
   const placedPoiBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   if (!Array.isArray(sharedBoxes)) {
     for (const pin of renderedCommPinsByKey.values()) {
       const sx = state.x + pin.pt.x * state.scale, sy = state.y + pin.pt.y * state.scale;
-      placedPoiBoxes.push({ minX: sx - 52, maxX: sx + 52, minY: sy - 24, maxY: sy + 6 });
+      placedPoiBoxes.push({ minX: sx - 58, maxX: sx + 58, minY: sy - 25, maxY: sy + 6 });
     }
   }
   const poiCands = [];
@@ -1062,9 +1055,9 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       const p = cell.pois[i];
       const st = MICRO_POI_STYLE[p.kind];
       if (!st || state.scale < st.minScale) continue;
-      const pt = projectLonLat(p.lon, p.lat);
+      const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
       if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
-      const pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`;
+      const pk = p._pk || (p._pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`);
       if (seenPoi.has(pk)) continue;
       seenPoi.add(pk);
       const prio = p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : 1;
@@ -1075,10 +1068,11 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   const maxPois = state.scale >= 60 ? 34 : 20;
   for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
     const p = poiCands[i];
-    const shortN = p.name.replace(/\(.*?\)|（.*?）/g, "").trim().slice(0, 6) || p.name.slice(0, 6);
-    const w = Math.round(shortN.length * 8.2 + 22);
+    const shortN = p._badge || (p._badge = formatSmartBadgeName(p.name, 8));
+    const txtPx = measureSvgTextPx(shortN, 10, 750);
+    const w = Math.ceil(19 + txtPx + 9);
     const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
-    const box = { minX: sx - w / 2 - 3, maxX: sx + w / 2 + 3, minY: sy - 11, maxY: sy + 11 };
+    const box = { minX: sx - w / 2 - 3, maxX: sx + w / 2 + 3, minY: sy - 11.5, maxY: sy + 11.5 };
     let hit = false;
     for (let j = 0; j < placedPoiBoxes.length; j += 1) {
       const b = placedPoiBoxes[j];
@@ -1087,12 +1081,13 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     if (hit) continue;
     placedPoiBoxes.push(box);
     renderedPoisByKey.set(p.key, p);
+    const iconX = (-w / 2 + 9.2).toFixed(1);
     poiParts.push(
       '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
-      '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="8.5" stroke="' + p.st.color + '"></rect>' +
-      '<circle cx="' + (-w / 2 + 8.5).toFixed(1) + '" cy="0" r="5.5" fill="' + p.st.color + '"></circle>' +
-      '<text x="' + (-w / 2 + 8.5).toFixed(1) + '" y="3.1" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff" pointer-events="none">' + p.st.icon + '</text>' +
-      '<text class="microPoiTxt" x="' + (-w / 2 + 16.5).toFixed(1) + '" y="3.2">' + escapeHtml(shortN) + '</text></g>'
+      '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
+      '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
+      '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
+      '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
     );
   }
   microPoiLayer.innerHTML = poiParts.join("");
@@ -1160,12 +1155,13 @@ function onTapResidentialCompound(compKey) {
 
 if (communityPinLayer) {
   communityPinLayer.addEventListener("mousemove", event => {
+    if (dragging || mapShell.classList.contains("isMoving")) return;
     const node = event.target.closest ? event.target.closest(".xqPinNode") : null;
     if (!node) return;
     const xqKey = node.dataset.xqkey || `${node.dataset.xqc}:${node.dataset.xqid}`;
     const pin = renderedCommPinsByKey.get(xqKey);
-    if (pin && typeof showRichCommunityTooltip === "function") {
-      showRichCommunityTooltip(event, {
+    if (pin && typeof scheduleHoverRender === "function") {
+      scheduleHoverRender(event, () => showRichCommunityTooltip(event, {
         key: `xq:${xqKey}`,
         name: pin.name,
         price: pin.price,
@@ -1176,7 +1172,7 @@ if (communityPinLayer) {
         lng: pin.lng,
         lat: pin.lat,
         isMatched: true,
-      });
+      }));
     }
   });
   communityPinLayer.addEventListener("mouseleave", () => hideTip());
@@ -1184,23 +1180,26 @@ if (communityPinLayer) {
 
 if (microFootprintLayer) {
   microFootprintLayer.addEventListener("mousemove", event => {
+    if (dragging || mapShell.classList.contains("isMoving")) return;
     const node = event.target.closest ? event.target.closest(".resCompound") : null;
     if (!node) return;
     const comp = renderedCompoundsByKey.get(node.dataset.compkey);
     if (!comp) return;
-    if (typeof setSubHoverHighlight === "function") setSubHoverHighlight(comp.d, "");
-    if (typeof showRichCommunityTooltip === "function") {
-      showRichCommunityTooltip(event, {
-        key: `comp:${comp.key}`,
-        name: comp.name,
-        price: comp.unitPrice,
-        mom: comp.matchedItem?.m || comp.matchedDetail?.mom || "",
-        detail: comp.matchedDetail,
-        dist: comp.dist,
-        plateName: comp.plateName,
-        lng: comp.center[0],
-        lat: comp.center[1],
-        isMatched: comp.isMatched,
+    if (typeof scheduleHoverRender === "function") {
+      scheduleHoverRender(event, () => {
+        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight(comp.d, "");
+        showRichCommunityTooltip(event, {
+          key: `comp:${comp.key}`,
+          name: comp.name,
+          price: comp.unitPrice,
+          mom: comp.matchedItem?.m || comp.matchedDetail?.mom || "",
+          detail: comp.matchedDetail,
+          dist: comp.dist,
+          plateName: comp.plateName,
+          lng: comp.center[0],
+          lat: comp.center[1],
+          isMatched: comp.isMatched,
+        });
       });
     }
   });
@@ -1212,11 +1211,12 @@ if (microFootprintLayer) {
 
 if (microPoiLayer) {
   microPoiLayer.addEventListener("mousemove", event => {
+    if (dragging || mapShell.classList.contains("isMoving")) return;
     const node = event.target.closest ? event.target.closest(".microPoiNode") : null;
     if (!node) return;
     const poi = renderedPoisByKey.get(node.dataset.poikey);
-    if (poi && typeof showRichPoiTooltip === "function") {
-      showRichPoiTooltip(event, poi);
+    if (poi && typeof scheduleHoverRender === "function") {
+      scheduleHoverRender(event, () => showRichPoiTooltip(event, poi));
     }
   });
   microPoiLayer.addEventListener("mouseleave", () => hideTip());
@@ -1474,7 +1474,7 @@ async function discoverDistrictOnDemandHybrid(cityCode, r, altCountyCode = "") {
         const foundPl = plates[selectedPlateInfo.pIdx] || plates.find(x => x.n === selectedPlateInfo.n);
         if (foundPl?.u) selectedPlateInfo.u = foundPl.u;
       }
-      const rawItems = parsePlateHtmlInBrowser(dHtml, 1).map(x => ({ ...x, rp: x.p }));
+      const rawItems = parsePlateCommunitiesHtml(dHtml, 1).map(x => ({ ...x, rp: x.p }));
       if (rawItems.length) {
         xqBrowserCache.plates[du] = { ts: Date.now(), items: rawItems };
         persistXqBrowserCache();
@@ -1637,6 +1637,108 @@ function findCommuteAlternatives(r, maxKm = 28) {
   return alts.slice(0, 3);
 }
 
+const DIAG_ICONS = {
+  val: '<svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>',
+  spread: '<svg viewBox="0 0 24 24"><path d="M7 17L17 7"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>',
+  cash: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+  life: '<svg viewBox="0 0 24 24"><path d="M12 22s7-5.5 7-12a7 7 0 1 0-14 0c0 6.5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  commute: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg>',
+};
+
+function computeFiveDimAxes(r, sp, xq, isRent) {
+  if (xq?.subScores && Object.keys(xq.subScores).length >= 4) {
+    const ss = xq.subScores;
+    return [
+      { label: "品质", score: Math.round((ss.quality || 7) * 10) },
+      { label: "户型", score: Math.round((ss.layout || 7) * 10) },
+      { label: "交通", score: Math.round((ss.traffic || 7) * 10) },
+      { label: "教育", score: Math.round((ss.edu || 7) * 10) },
+      { label: "生活", score: Math.round((ss.life || 7) * 10) },
+    ];
+  }
+  const pti = Number.isFinite(r?.priceToIncome) ? r.priceToIncome : 12;
+  const yld = xq?.estRentYield || (typeof effectiveRentYield === "function" ? effectiveRentYield(r) : r?.rentYield) || 2.1;
+  const dd = Number.isFinite(r?.drawdownPct) ? r.drawdownPct : -18;
+  const refLon = xq?.lng ?? selectedMicroCompound?.center?.[0];
+  const refLat = xq?.lat ?? selectedMicroCompound?.center?.[1];
+  const lc = Number.isFinite(refLon) && Number.isFinite(refLat) ? queryNearbyLivingCircle(refLon, refLat, 1.2) : null;
+  const lifeScore = lc?.hasData
+    ? Math.min(96, 48 + (lc.subway.length ? 22 : 0) + Math.min(12, lc.school.length * 4) + Math.min(8, lc.shop.length * 3) + Math.min(8, (lc.hospital.length + lc.park.length) * 4))
+    : (xq?.rating ? Math.round(xq.rating * 10) : 68);
+  const qualScore = xq?.year
+    ? Math.max(35, Math.min(95, 86 - Math.max(0, 2026 - xq.year - 6) * 2 - (xq.plotRatio > 4.2 ? 12 : xq.plotRatio && xq.plotRatio <= 2.5 ? -8 : 0)))
+    : (r?.dataLevel === "district" ? 72 : 66);
+
+  if (isRent) {
+    const unitP = xq?.price || sp?.p || r?.price || 20000;
+    const mRent = typeof estMonthlyRentFromUnit === "function" ? estMonthlyRentFromUnit(unitP, yld, rentLayout) : 3000;
+    const eqSqm = (typeof RENT_LAYOUTS !== "undefined" && RENT_LAYOUTS[rentLayout]?.eqSqm) || 65;
+    const mort = calcMonthlyPayment(unitP * eqSqm * (1 - calcDown), calcRate, 30);
+    const ratio = mort / Math.max(1, mRent);
+    return [
+      { label: "租金亲民", score: Math.round(Math.max(20, Math.min(96, 102 - mRent / 95))) },
+      { label: "租买划算", score: Math.round(Math.max(25, Math.min(96, 35 + ratio * 22))) },
+      { label: "租售现金", score: Math.round(Math.max(22, Math.min(95, yld * 26))) },
+      { label: "生活配套", score: Math.round(lifeScore) },
+      { label: "居住品质", score: Math.round(qualScore) },
+    ];
+  }
+  const sAfford = Math.round(Math.max(18, Math.min(96, ((24 - pti) / 19) * 100)));
+  const sYield = Math.round(Math.max(20, Math.min(96, ((yld - 0.8) / 3.2) * 100)));
+  const sSafety = Math.round(Math.max(24, Math.min(96, ((-dd - 2) / 40) * 100)));
+  const relDiff = sp?.p && r?.price ? ((sp.p - r.price) / r.price) : 0;
+  const sPrice = Math.round(Math.max(28, Math.min(94, 70 - relDiff * 65)));
+  return [
+    { label: "负担友好", score: sAfford },
+    { label: "租金安全", score: sYield },
+    { label: "回撤空间", score: sSafety },
+    { label: "板块比价", score: sPrice },
+    { label: "配套品质", score: Math.round((lifeScore + qualScore) / 2) },
+  ];
+}
+
+function renderFiveDimRadarSvg(axes) {
+  if (!Array.isArray(axes) || axes.length !== 5) return "";
+  const cx = 63, cy = 60, R = 42;
+  const ptAt = (i, frac) => {
+    const ang = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+    return [cx + Math.cos(ang) * R * frac, cy + Math.sin(ang) * R * frac];
+  };
+  const ringPoly = f => axes.map((_, i) => ptAt(i, f).map(n => n.toFixed(1)).join(",")).join(" ");
+  const dataPoly = axes.map((a, i) => ptAt(i, Math.max(0.15, Math.min(1, a.score / 100))).map(n => n.toFixed(1)).join(",")).join(" ");
+  const spokes = axes.map((_, i) => {
+    const [x, y] = ptAt(i, 1);
+    return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line-strong)" stroke-width="0.8" opacity="0.7"/>`;
+  }).join("");
+  const dots = axes.map((a, i) => {
+    const [x, y] = ptAt(i, Math.max(0.15, Math.min(1, a.score / 100)));
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="var(--brand)"/>`;
+  }).join("");
+  const labels = axes.map((a, i) => {
+    const [x, y] = ptAt(i, 1.26);
+    const anc = Math.abs(x - cx) < 6 ? "middle" : x > cx ? "start" : "end";
+    return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${anc}" font-size="9.5" font-weight="750" fill="var(--ink-secondary)">${escapeHtml(a.label)}</text>`;
+  }).join("");
+
+  const bars = axes.map(a => {
+    const col = a.score >= 72 ? "#0c7b5e" : a.score >= 52 ? "#0c6e8c" : "#d97706";
+    return `<div class="radarBarRow"><span>${escapeHtml(a.label)}</span><div class="radarBarTrack"><div class="radarBarFill" style="width:${a.score}%;background:${col}"></div></div><b>${a.score}</b></div>`;
+  }).join("");
+
+  return '<div class="radarWrap">' +
+    `<svg class="radarSvg" viewBox="0 0 126 118" aria-label="五维评估雷达图">` +
+      `<polygon points="${ringPoly(1)}" fill="none" stroke="var(--line-strong)" stroke-width="0.9"/>` +
+      `<polygon points="${ringPoly(0.66)}" fill="none" stroke="var(--line)" stroke-width="0.8" stroke-dasharray="2 2"/>` +
+      `<polygon points="${ringPoly(0.33)}" fill="none" stroke="var(--line)" stroke-width="0.8"/>` +
+      spokes +
+      `<polygon points="${dataPoly}" fill="var(--brand)" fill-opacity="0.24" stroke="var(--brand)" stroke-width="1.8" stroke-linejoin="round"/>` +
+      dots + labels +
+    '</svg>' +
+    '<div class="radarBars">' + bars + '</div>' +
+  '</div>';
+}
+
 function generateQuantitativeAdvice(r) {
   if (!r || !r.price) return null;
   const sp = selectedPlateInfo && selectedPlateInfo.distId === r.id ? selectedPlateInfo : null;
@@ -1649,7 +1751,6 @@ function generateQuantitativeAdvice(r) {
   const pti = r.priceToIncome || null;
   const spread = r.newPrice && r.price ? Number((((r.newPrice - r.price) / r.price) * 100).toFixed(1)) : null;
 
-  // Determine overall quantitative verdict pill
   let verdict = "均衡自住片区";
   let verdictCls = "levelBadge district";
   if (xq?.year && xq.year < 2003 && (xq.plotRatio || 3) > 3.8) {
@@ -1669,92 +1770,118 @@ function generateQuantitativeAdvice(r) {
     verdictCls = "levelBadge district";
   }
 
-  const bullets = [];
+  const cards = [];
 
   // 1. Valuation & Cycle Position
   const valParts = [];
+  let valHeadline = "区间估值中性";
+  let valTone = "";
   if (xq && sp?.p) {
-    const diff = (((xq.price - sp.p) / sp.p) * 100).toFixed(1);
-    valParts.push(`小区均价较「${sp.n}」板块均价${diff >= 0 ? "溢价 +" + diff : "折价 " + diff}%`);
+    const diff = Number((((xq.price - sp.p) / sp.p) * 100).toFixed(1));
+    valHeadline = diff <= -6 ? `低于板块均价 ${Math.abs(diff)}%` : diff >= 10 ? `高于板块均价 +${diff}%` : "贴合板块主流价";
+    valTone = diff <= -6 ? "good" : diff >= 15 ? "warn" : "";
+    valParts.push(`小区相对「${sp.n}」${diff >= 0 ? "溢价 +" + diff : "折价 " + diff}%`);
   } else if (sp && r.price) {
-    const diff = (((sp.p - r.price) / r.price) * 100).toFixed(1);
-    valParts.push(`「${sp.n}」属${r.name}${diff >= 10 ? "核心溢价板块（+" + diff + "%）" : diff <= -10 ? "价格洼地板块（" + diff + "%）" : "中位主流价格带"}`);
+    const diff = Number((((sp.p - r.price) / r.price) * 100).toFixed(1));
+    valHeadline = diff <= -10 ? `区县洼地板块 (${diff}%)` : diff >= 10 ? `核心溢价板块 (+${diff}%)` : "区县主流价格带";
+    valTone = diff <= -10 ? "good" : "";
+    valParts.push(`「${sp.n}」较全区${diff >= 0 ? "高 +" + diff : "低 " + diff}%`);
   }
   if (dd !== null) {
-    valParts.push(`所属区域距近十年高点已调整 ${dd}%（${dd <= -30 ? "泡沫消化较充分，底部博弈区间" : dd <= -18 ? "处于中段回调水位" : "价格韧性较强、抗跌度高"}）`);
+    if (!valParts.length) valHeadline = dd <= -30 ? `距高点深跌 ${dd}%` : dd <= -18 ? `中段回调 ${dd}%` : `价格抗跌 (${dd}%)`;
+    if (dd <= -30) valTone = "good";
+    valParts.push(`近十年回撤 ${dd}%（${dd <= -30 ? "泡沫消化较充分" : dd <= -18 ? "中段回调水位" : "抗跌韧性较强"}）`);
   }
-  if (valParts.length) bullets.push(`<b>估值与水位：</b>${valParts.join("；")}。`);
+  if (valParts.length) cards.push({ icon: "val", tag: "估值水位", tone: valTone, title: valHeadline, detail: valParts.join("；") });
 
   // 2. New vs Resale Strategy
   if (spread !== null) {
-    if (spread <= -6) {
-      bullets.push(`<b>一二手策略：</b>本区存在约 ${spread}% 的一二手倒挂（或新盘集中于新兴片区），打新与次新二手可同步比价，重点核查新盘通勤距离与交付配套兑现期。`);
-    } else if (spread >= 15) {
-      bullets.push(`<b>一二手策略：</b>在售新盘改善溢价较高（+${spread}%），同地段 5～10 年楼龄次新二手房单价优势显著、即买即住无期房风险，建议优先淘选次新现房。`);
-    } else {
-      bullets.push(`<b>一二手策略：</b>一二手价差温和（${spread >= 0 ? "+" : ""}${spread}%），首套刚需优先看配套成熟的存量现房，改善置换可关注第四代住宅/高得房率新盘。`);
-    }
+    const isInv = spread <= -6, isPrem = spread >= 15;
+    cards.push({
+      icon: "spread",
+      tag: "一二手策略",
+      tone: isInv ? "good" : isPrem ? "warn" : "",
+      title: isInv ? `新房倒挂 ${spread}% · 可同步打新比价` : isPrem ? `新盘溢价 +${spread}% · 优先淘次新二手` : `价差温和 (${spread >= 0 ? "+" : ""}${spread}%) · 按需选现房`,
+      detail: isInv
+        ? "核查新盘通勤距离与交付配套兑现期，兼顾次新二手比价。"
+        : isPrem
+          ? "同地段 5～10 年次新二手单价优势大、即买即住无期房风险。"
+          : "首套刚需优选成熟存量现房，改善置换关注高得房率新盘。",
+    });
   }
 
   // 3. Cashflow & Rental Safety Cushion
   if (yld) {
     const gap = (yld - calcRate).toFixed(2);
-    const tone = yld >= calcRate
-      ? `年租金回报率（${yld}%）已高于或持平当前商贷利率（${calcRate}%），租金可覆盖贷款利息，持有安全垫扎实`
-      : yld >= 2.1
-        ? `年租售比 ${yld}% 处于二线主流稳健区间（利差 ${gap}%），建议首付 ≥20% 控制月供负担`
-        : `年租售比偏低（${yld}%），资产定价主要由核心产业、稀缺配套或学区预期支撑，纯投资收租性价比一般，自住建议留足现金流冗余`;
-    bullets.push(`<b>现金流安全垫：</b>${tone}。`);
+    const strong = yld >= calcRate, mid = yld >= 2.1;
+    cards.push({
+      icon: "cash",
+      tag: "租售现金流",
+      tone: strong ? "good" : mid ? "" : "warn",
+      title: strong ? `租售比 ${yld}% ≥ 房贷利率 · 持有安全` : mid ? `租售比 ${yld}% · 稳健平衡带` : `租售比 ${yld}% 偏低 · 重自住轻收租`,
+      detail: strong
+        ? `租金回报已覆盖 ${calcRate}% 贷款利率，下行安全垫扎实。`
+        : mid
+          ? `与商贷利差 ${gap}%，建议首付 ≥20% 控制月供压力。`
+          : "定价主要由核心产业/配套预期支撑，自住宜留足现金流冗余。",
+    });
   }
 
-  // 4. Physical Building Checkup (Xiaoqu-specific if selected, else plate/district guidance)
+  // 4. Physical Building Checkup
   if (xq && (xq.year || xq.plotRatio || xq.archType || xq.water || xq.power || xq.parkingCount)) {
     const checks = [];
     const age = xq.year ? 2026 - xq.year : null;
+    let tone = "";
     if (age !== null) {
-      if (age >= 22) checks.push(`楼龄约 ${age} 年，实地必查银行最高可贷年限、地下车位配比、外墙渗水与老旧管线改造计划`);
-      else if (age <= 10) checks.push(`${xq.year} 年次新盘，人车分流与公区维护通常较好，重点核对得房率与物业服务口碑`);
-      else checks.push(`${xq.year} 年成熟社区，园林与生活配套成熟，关注电梯维保与车位紧张度`);
+      if (age >= 22) { checks.push(`${age}年老龄盘（核查可贷年限与管线）`); tone = "warn"; }
+      else if (age <= 10) { checks.push(`${xq.year}年次新盘`); tone = "good"; }
+      else checks.push(`${xq.year}年成熟社区`);
     }
     if (xq.plotRatio) {
-      if (xq.plotRatio > 4.2) checks.push(`容积率 ${xq.plotRatio} 偏高，务必在早高峰（8:00-8:45）实测候梯时长及中低楼层采光遮挡`);
-      else if (xq.plotRatio <= 2.5) checks.push(`容积率仅 ${xq.plotRatio}，低密居住舒适度优于同城多数高层社区`);
+      if (xq.plotRatio > 4.2) { checks.push(`容积率${xq.plotRatio}偏高（测早高峰等梯）`); tone = "warn"; }
+      else if (xq.plotRatio <= 2.5) checks.push(`容积率${xq.plotRatio}低密舒适`);
     }
     if (xq.water || xq.power) {
       const utilTxt = [xq.water, xq.power].filter(Boolean).join("/");
-      if (/商/.test(utilTxt)) checks.push(`检测到「${utilTxt}」，务必核实土地性质（公寓/商办）与落户、学位、税费及水电单价限制`);
-      else checks.push(`已核实「${utilTxt}」住宅标准，日常持有与居住成本更友好`);
+      if (/商/.test(utilTxt)) { checks.push(`「${utilTxt}」需核查产权与落户税费`); tone = "warn"; }
+      else checks.push(`已核实「${utilTxt}」住宅标准`);
     }
     if (xq.parkingCount && xq.households) {
       const pr = xq.parkingCount / xq.households;
-      if (pr >= 1.0) checks.push(`车位配比约 1:${pr.toFixed(2)} 较充足，自驾停车便利`);
-      else if (pr < 0.7) checks.push(`车位配比仅 1:${pr.toFixed(2)} 偏紧张，晚归停车难度大，建议优先选购带固定/产权车位房源`);
+      checks.push(pr >= 1.0 ? `车位配比约 1:${pr.toFixed(2)} 较充足` : `车位配比仅 1:${pr.toFixed(2)} 偏紧`);
     }
-    if (xq.archType) checks.push(`建筑类型为「${xq.archType}」${xq.archType.includes("塔") ? "（留意户型通透性与厨卫明暗）" : "（南北通透性较佳）"}`);
-    bullets.push(`<b>看房实地核查：</b>${checks.join("；")}。`);
+    if (xq.archType) checks.push(xq.archType);
+    cards.push({ icon: "check", tag: "小区实勘", tone, title: checks[0] || "小区物理体检", detail: checks.join(" · ") });
   } else {
-    bullets.push(`<b>选盘实操建议：</b>同板块内建议优先筛选「2012年后竣工、容积率 ≤3.5、品牌物业、民水民电、近地铁800m内」的次新三房，流动性与未来置换保值率显著优于老龄塔楼与超高密大盘。`);
+    cards.push({
+      icon: "check",
+      tag: "挑房避坑",
+      tone: "",
+      title: "优先「2012年后 · 容积率≤3.5 · 民水民电」次新盘",
+      detail: "近地铁 800m 内品牌物业三房流动性显著优于老龄高密塔楼。",
+    });
   }
 
-  // 4.5 15-Minute Living Circle Real-World Amenities (when coordinates available)
+  // 4.5 15-Minute Living Circle
   const refLon = xq?.lng ?? selectedMicroCompound?.center?.[0];
   const refLat = xq?.lat ?? selectedMicroCompound?.center?.[1];
   if (Number.isFinite(refLon) && Number.isFinite(refLat)) {
     const lc = queryNearbyLivingCircle(refLon, refLat, 1.2);
     if (lc.hasData) {
-      const parts = [];
-      if (lc.subway.length) parts.push(`最近地铁/车站「${lc.subway[0].shortName}」约 ${lc.subway[0].distM}m（步行约 ${Math.max(2, Math.round(lc.subway[0].distM / 75))} 分钟）`);
-      else parts.push("周边 1.5km 暂无轨道交通站点，更适合自驾或公交接驳人群");
-      if (lc.school.length) parts.push(`1.2km 内有 ${lc.school.length} 所学校（最近 ${lc.school[0].shortName} ${lc.school[0].distM}m）`);
-      if (lc.hospital.length) parts.push(`医疗最近「${lc.hospital[0].shortName}」${lc.hospital[0].distM}m`);
-      if (lc.shop.length || lc.park.length) parts.push(`商超/公园配套 ${lc.shop.length + lc.park.length} 处`);
-      bullets.push(`<b>15分钟生活圈实测：</b>${parts.join("；")}。`);
+      const walkMin = lc.subway.length ? Math.max(2, Math.round(lc.subway[0].distM / 75)) : null;
+      const head = lc.subway.length ? `近地铁「${lc.subway[0].shortName}」${lc.subway[0].distM}m（步行${walkMin}分）` : "1.5km 内暂无地铁 · 宜自驾/公交";
+      const sub = [
+        lc.school.length ? `学校 ${lc.school.length} 所（最近 ${lc.school[0].shortName} ${lc.school[0].distM}m）` : "",
+        lc.hospital.length ? `医疗 ${lc.hospital[0].shortName}(${lc.hospital[0].distM}m)` : "",
+        lc.shop.length + lc.park.length ? `商超/公园 ${lc.shop.length + lc.park.length} 处` : "",
+      ].filter(Boolean).join(" · ");
+      cards.push({ icon: "life", tag: "15分生活圈", tone: lc.subway.length ? "good" : "", title: head, detail: sub || "周边生活配套已实测标注在地图上。" });
     }
   }
 
-  // 5. 25km Commute Arbitrage Alternatives
   const alts = findCommuteAlternatives(r, 28);
-  return { targetName, targetPrice, verdict, verdictCls, bullets, alts };
+  const axes = computeFiveDimAxes(r, sp, xq, false);
+  return { targetName, targetPrice, verdict, verdictCls, axes, cards, alts };
 }
 
 function renderBuyingAdviceUI(r) {
@@ -1770,16 +1897,33 @@ function renderBuyingAdviceUI(r) {
     if (raw) savedAi = { ...savedAi, ...raw };
   } catch (_) {}
 
-  const altHtml = diag.alts.length
-    ? '<li><b>25km通勤省钱平替：</b>若想进一步降低成本，周边可重点对比 ' +
-      diag.alts.map(a => {
-        const costTag = isRent && a.altRent ? `约¥${fmt(a.altRent)}/月` : fmtWan(a.cand.price);
-        return `<button type="button" class="linkBtn advAltBtn" data-id="${a.cand.id}">${escapeHtml(a.cand.city.replace(/市$/, "") + "·" + a.cand.name)}（${a.dKm.toFixed(0)}km · ${costTag} · 省${a.savePct}%）</button>`;
-      }).join("、") +
-      "。</li>"
+  const cardsHtml = (diag.cards || []).map(c =>
+    '<div class="diagCard">' +
+      '<span class="diagIcon ' + (c.tone || "") + '">' + (DIAG_ICONS[c.icon] || DIAG_ICONS.check) + '</span>' +
+      '<div class="diagBody">' +
+        '<div class="diagHead"><span class="diagTag">' + escapeHtml(c.tag) + '</span><span>' + escapeHtml(c.title) + '</span></div>' +
+        '<div class="diagDetail">' + escapeHtml(c.detail) + '</div>' +
+      '</div>' +
+    '</div>'
+  ).join("");
+
+  const altHtml = diag.alts?.length
+    ? '<div class="diagCard">' +
+        '<span class="diagIcon good">' + DIAG_ICONS.commute + '</span>' +
+        '<div class="diagBody">' +
+          '<div class="diagHead"><span class="diagTag">25km通勤省钱平替</span><span>周边低价替换参考</span></div>' +
+          '<div class="diagDetail">' +
+            diag.alts.map(a => {
+              const costTag = isRent && a.altRent ? `约¥${fmt(a.altRent)}/月` : fmtWan(a.cand.price);
+              return `<button type="button" class="linkBtn advAltBtn" data-id="${a.cand.id}">${escapeHtml(a.cand.city.replace(/市$/, "") + "·" + a.cand.name)}（${a.dKm.toFixed(0)}km · ${costTag} · 省${a.savePct}%）</button>`;
+            }).join(" · ") +
+          '</div>' +
+        '</div>' +
+      '</div>'
     : "";
 
-  const boxTitle = isRent ? `局部租住与租买建议 · ${diag.targetName}` : `局部置业诊断 · ${diag.targetName}`;
+  const radarHtml = diag.axes?.length ? renderFiveDimRadarSvg(diag.axes) : "";
+  const boxTitle = isRent ? `局部租住诊断 · ${diag.targetName}` : `局部置业诊断 · ${diag.targetName}`;
   const aiPlaceholder = isRent
     ? "输入您的租房需求：如 月租预算2500元、南山科技园上班、独居注重安静安全"
     : "输入您的买房需求：如 总预算300万、海淀通勤、首套三房兼顾学区";
@@ -1790,10 +1934,8 @@ function renderBuyingAdviceUI(r) {
         '<span class="adviceTitle">' + escapeHtml(boxTitle) + '</span>' +
         '<span class="' + diag.verdictCls + '">' + escapeHtml(diag.verdict) + '</span>' +
       '</div>' +
-      '<ul class="adviceList">' +
-        diag.bullets.map(b => `<li>${b}</li>`).join("") +
-        altHtml +
-      '</ul>' +
+      radarHtml +
+      '<div class="diagCardList">' + cardsHtml + altHtml + '</div>' +
       '<details class="calcBox" style="padding:8px 10px">' +
         '<summary><span>AI 定制' + (isRent ? "租房" : "看房") + '顾问（结合个人需求与实测数据深度推演）</span><span>展开 ▾</span></summary>' +
         '<div class="aiForm">' +

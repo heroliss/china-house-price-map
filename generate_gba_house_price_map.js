@@ -786,7 +786,7 @@ const interactiveHtml = `<!doctype html>
     --line: #dbe6e3;
     --brand: #2f89a6;
     --bg: #f5faf8;
-    --overlay-opacity: .20;
+    --overlay-opacity: .30;
     --label-scale: 1.12;
   }
   * { box-sizing: border-box; }
@@ -836,7 +836,6 @@ const interactiveHtml = `<!doctype html>
   button.active, .mapNav.active { border-color: #2f89a6; background: #edf7f6; color: #1f6677; font-weight: 800; }
   svg { width: 100%; height: calc(100vh - 48px); display: block; cursor: grab; touch-action: none; user-select: none; }
   svg.dragging { cursor: grabbing; }
-  #viewport { will-change: transform; }
   .regionSeal { stroke-width: 2.8; pointer-events: none; opacity: .98; }
   #priceOverlay { transition: opacity .15s; }
   .mapTilesOn #priceOverlay { opacity: var(--overlay-opacity); }
@@ -867,13 +866,8 @@ const interactiveHtml = `<!doctype html>
   }
   #selectedPulse {
     stroke: #0ba99d;
-    stroke-width: 8;
-    opacity: .22;
-    animation: selectedPulse 1.8s ease-in-out infinite;
-  }
-  @keyframes selectedPulse {
-    0%, 100% { opacity: .12; stroke-width: 5; }
-    50% { opacity: .30; stroke-width: 8; }
+    stroke-width: 7;
+    opacity: .24;
   }
   .townPoint { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: pointer; filter: drop-shadow(0 3px 5px rgba(25,55,65,.25)); }
   .townPoint:hover { stroke: #ffd15c; stroke-width: 3; }
@@ -1094,8 +1088,8 @@ const interactiveHtml = `<!doctype html>
     </div>
     <div class="overlayControl" id="overlayControl">
       <label for="overlayOpacity">房价图层</label>
-      <input id="overlayOpacity" type="range" min="0" max="100" value="20">
-      <span id="overlayOpacityValue">20%</span>
+      <input id="overlayOpacity" type="range" min="0" max="100" value="30">
+      <span id="overlayOpacityValue">30%</span>
     </div>
     <svg id="map" viewBox="${mapViewBox.x.toFixed(2)} ${mapViewBox.y.toFixed(2)} ${mapViewBox.w.toFixed(2)} ${mapViewBox.h.toFixed(2)}" preserveAspectRatio="xMidYMid meet" aria-label="粤港澳大湾区房价地图">
       <g id="viewport">

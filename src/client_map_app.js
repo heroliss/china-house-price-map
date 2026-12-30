@@ -162,6 +162,8 @@ let dragging = false, last = null, activePointers = new Map(), pinch = null, tap
 let lastTileKey = "", pendingTileKey = "", tileLoadToken = 0, activeTileBuffer = 0;
 let renderFrame = 0, renderForceLabels = false, renderImmediateTiles = false, renderDeferHeavy = false;
 let tileUpdateTimer = 0, labelSettleTimer = 0, viewportSettleTimer = 0, searchDebounce = 0, tooltipPlaceId = "", lastTooltipRenderCtx = null, viewMetricCache = null, moveAnimationToken = 0;
+let hoverRafId = 0, pendingHoverJob = null, currentHoverId = "", currentSubHoverKey = "", tipBoxSize = { w: 330, h: 210 };
+let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowFiltered = [];
 const mountedDistrictClips = new Set();
 let lastStreetZoneKey = "";
 let detailDatasetEls = [], rowEls = [], underlaySealItems = [], coveredProvinces = new Set();
@@ -368,6 +370,17 @@ function refreshLegendUI() {
     };
   });
   updateLegendDistBar();
+}
+
+function recolorMapOnly() {
+  lastStreetZoneKey = "";
+  places.forEach(r => {
+    if (r.el) r.el.setAttribute("fill", fillForPlace(r));
+  });
+  underlaySealItems.forEach(u => {
+    if (u.el) u.el.setAttribute("fill", fillForPlace(u.place));
+  });
+  scheduleTransform({ forceLabels: true });
 }
 
 function recolorAndFilterAll() {
@@ -783,6 +796,21 @@ function renderDossier(r) {
       "</div>";
   }
 
+  let cashBarHtml = "";
+  if (r.price && estMonthlyRent && monthlyPay) {
+    const maxM = Math.max(monthlyPay, estMonthlyRent, 1);
+    const payPct = Math.max(12, Math.round((monthlyPay / maxM) * 100));
+    const rentPct = Math.max(10, Math.round((estMonthlyRent / maxM) * 100));
+    const mRatio = (monthlyPay / estMonthlyRent).toFixed(2);
+    const diffMonth = monthlyPay - estMonthlyRent;
+    cashBarHtml =
+      '<div class="cashCompareBox">' +
+        '<div class="cashHead"><span>月度现金流直观对比（' + calcArea + '㎡）</span><b>月供/月租 ' + mRatio + 'x' + (diffMonth > 100 ? ' · 租月省 ¥' + fmt(diffMonth) : '') + '</b></div>' +
+        '<div class="cashBarRow"><span>买房月供</span><div class="cashBarTrack"><div class="cashBarFill" style="width:' + payPct + '%;background:linear-gradient(90deg,#0c6e8c,#38bdf8)"></div></div><b>¥' + fmt(monthlyPay) + '/月</b></div>' +
+        '<div class="cashBarRow"><span>同款月租</span><div class="cashBarTrack"><div class="cashBarFill" style="width:' + rentPct + '%;background:linear-gradient(90deg,#0c7b5e,#34d399)"></div></div><b>¥' + fmt(estMonthlyRent) + '/月</b></div>' +
+      '</div>';
+  }
+
   selected.innerHTML =
     '<div class="dossierHead">' +
       '<div><div class="dossierCrumb">' + escapeHtml(crumb || r.city) + '</div>' +
@@ -795,6 +823,7 @@ function renderDossier(r) {
     "</div>" +
     (r.price ? (
       heroAndMetricsHtml +
+      cashBarHtml +
       rangeHtml +
       '<div id="plateMount"></div>' +
       '<div id="adviceMount"></div>' +
@@ -963,6 +992,8 @@ function copyShareLink(r) {
 
 function applyOverlayOpacity() {
   document.documentElement.style.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
+  const compFill = overlayOpacity <= 0.01 ? 0 : Math.min(0.52, 0.10 + overlayOpacity * 0.40);
+  document.documentElement.style.setProperty("--compound-fill-opacity", compFill.toFixed(3));
   overlayOpacityValue.textContent = Math.round(overlayOpacity * 100) + "%";
 }
 function applyLabelScale() {
@@ -1478,6 +1509,7 @@ function renderStreetSubRegions(vbOverride = null) {
 
   const vb = vbOverride || visibleContentBounds();
   const cPt = svgToContent(svgCenterPoint());
+  const pxScale = (viewMetrics().scale || 1) * state.scale;
   const visibleSubDists = [];
 
   for (let i = 0; i < places.length; i += 1) {
@@ -1485,6 +1517,8 @@ function renderStreetSubRegions(vbOverride = null) {
     if (!r.sk || r.dataLevel === "city" || !r.el || r.el.closest(".hidden")) continue;
     const geo = getDistrictGeoCache(r);
     if (!geo || !intersects(vb, geo.bbox)) continue;
+    const screenSpan = Math.max(geo.bbox.maxX - geo.bbox.minX, geo.bbox.maxY - geo.bbox.minY) * pxScale;
+    if (screenSpan < 90 && r.id !== activeId) continue;
     const subInfo = getDistrictSubItems(r);
     if (!subInfo || subInfo.items.length < 2) continue;
     const dist2 = (r.cx - cPt.x) ** 2 + (r.cy - cPt.y) ** 2;
@@ -1499,7 +1533,7 @@ function renderStreetSubRegions(vbOverride = null) {
   }
 
   visibleSubDists.sort((a, b) => (a.r.id === activeId ? -1 : b.r.id === activeId ? 1 : a.dist2 - b.dist2));
-  const limit = state.scale >= 12 ? visibleSubDists.length : Math.min(16, visibleSubDists.length);
+  const limit = state.scale >= 12 ? Math.min(24, visibleSubDists.length) : Math.min(16, visibleSubDists.length);
   const chosen = visibleSubDists.slice(0, limit);
 
   const zoneKey = chosen.map(x => `${x.r.id}:${x.r._seedVer || 0}:${x.subInfo.items.length}`).join("|")
@@ -1521,17 +1555,17 @@ function renderStreetSubRegions(vbOverride = null) {
       newClips.push('<clipPath id="' + clipId + '"><path d="' + geo.d + '" clip-rule="evenodd"></path></clipPath>');
     }
     const zonePaths = [];
-    const borderPaths = [];
+    const mergedBorderD = [];
     for (let k = 0; k < cells.length; k += 1) {
       if (!cells[k].d) continue;
       const pl = subInfo.items[k];
       const fCol = fillForStreetPlate(r, pl);
       zonePaths.push('<path class="streetZone" data-dist-id="' + r.id + '" data-plate-idx="' + k + '" data-official="' + (pl.isOfficialOnly ? "1" : "0") + '" d="' + cells[k].d + '" fill="' + fCol + '"></path>');
-      borderPaths.push('<path class="streetZoneBorder" d="' + cells[k].d + '"></path>');
+      mergedBorderD.push(cells[k].d);
     }
     if (zonePaths.length) {
       fillGroups.push('<g clip-path="url(#' + clipId + ')">' + zonePaths.join("") + "</g>");
-      borderGroups.push('<g clip-path="url(#' + clipId + ')">' + borderPaths.join("") + "</g>");
+      borderGroups.push('<g clip-path="url(#' + clipId + ')"><path class="streetZoneBorder" d="' + mergedBorderD.join("") + '"></path></g>');
     }
   }
 
@@ -1593,10 +1627,12 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       const capVal = pl.isOfficialOnly
         ? ""
         : (isRentCap ? fmtRentShort(estMonthlyRentFromUnit(pl.p, effectiveRentYield(r))) : fmtWan(pl.p));
-      const txt = capVal ? `${pl.n} ${capVal}` : pl.n;
-      const capW = Math.round(txt.length * 8.4 + 18);
+      const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 8, r.city) : pl.n;
+      const txt = capVal ? `${cleanPlName} ${capVal}` : cleanPlName;
+      const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11, 780) : Math.ceil(txt.length * 10.5);
+      const capW = Math.ceil(15.5 + txtPx + 9);
       const halfW = (capW * (capScale * state.scale)) / 2 + 2;
-      const halfH = (19 * (capScale * state.scale)) / 2 + 2;
+      const halfH = (20 * (capScale * state.scale)) / 2 + 2;
       const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
 
       const isSelectedPlate = Boolean(selectedPlateInfo && selectedPlateInfo.distId === r.id && selectedPlateInfo.n === pl.n);
@@ -1612,11 +1648,14 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       placedBoxes.push(box);
 
       const dotColor = pl.isOfficialOnly ? "#64748b" : colorForResaleVal(pl.p);
+      const labelHtml = capVal
+        ? `${escapeHtml(cleanPlName)} <tspan class="plateValSpan">${escapeHtml(capVal)}</tspan>`
+        : escapeHtml(cleanPlName);
       nodesHtml.push(
         '<g class="plateNode' + (isSelectedPlate ? " active" : "") + '" data-dist-id="' + r.id + '" data-plate-idx="' + k + '" data-official="' + (pl.isOfficialOnly ? "1" : "0") + '" transform="translate(' + px.toFixed(3) + " " + py.toFixed(3) + ") scale(" + capScale.toFixed(6) + ')">' +
-        '<rect class="plateBg" x="' + (-capW / 2).toFixed(1) + '" y="-9.5" width="' + capW + '" height="19" rx="5"></rect>' +
-        '<circle cx="' + (-capW / 2 + 7.5).toFixed(1) + '" cy="0" r="3.2" fill="' + dotColor + '"></circle>' +
-        '<text class="plateTxt" x="' + (-capW / 2 + 13.5).toFixed(1) + '" y="3.8">' + escapeHtml(txt) + "</text></g>"
+        '<rect class="plateBg" x="' + (-capW / 2).toFixed(1) + '" y="-10" width="' + capW + '" height="20" rx="6"></rect>' +
+        '<circle cx="' + (-capW / 2 + 8).toFixed(1) + '" cy="0" r="3.4" fill="' + dotColor + '"></circle>' +
+        '<text class="plateTxt" x="' + (-capW / 2 + 14.8).toFixed(1) + '" y="3.8">' + labelHtml + "</text></g>"
       );
     }
   }
@@ -1660,8 +1699,9 @@ function updateVisibleLabels(sharedBoxes = null) {
     candidates.push(item);
   }
 
-  // At street zoom (>=14x), place street capsules BEFORE district labels so street plates aren't crowded out
+  // At street zoom (>=14x), place street capsules BEFORE district labels & soften background district labels
   const streetFirst = fineModeEnabled && state.scale >= 14;
+  mapShell.classList.toggle("streetModeOn", streetFirst);
   if (streetFirst) renderStreetPlateCapsules(vb, inverse, placedBoxes);
 
   candidates.sort((a, b) => b.priority - a.priority);
@@ -1752,7 +1792,7 @@ function renderCommuteOverlay(hoverSvgPt = null) {
     if (distKm >= 0.03 && distKm <= 1200) {
       const mx = (x + hoverSvgPt.x) / 2, my = (y + hoverSvgPt.y) / 2;
       const txt = distKm < 1 ? `${Math.round(distKm * 1000)} m` : (distKm < 10 ? `${distKm.toFixed(2)} km` : `${distKm.toFixed(1)} km`);
-      const bw = Math.round(txt.length * 7.4 + 16);
+      const bw = Math.ceil((typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11.5, 800) : txt.length * 8) + 16);
       html += '<line class="rulerLine" x1="' + x.toFixed(3) + '" y1="' + y.toFixed(3) + '" x2="' + hoverSvgPt.x.toFixed(3) + '" y2="' + hoverSvgPt.y.toFixed(3) + '"></line>' +
         '<g transform="translate(' + mx.toFixed(3) + " " + my.toFixed(3) + ") scale(" + inv.toFixed(6) + ')"><rect x="' + (-bw / 2).toFixed(1) + '" y="-9.5" width="' + bw + '" height="19" rx="9.5" fill="var(--ink)" opacity="0.92"></rect><text class="rulerBadge" x="0" y="4" text-anchor="middle">' + txt + "</text></g>";
     }
@@ -1762,7 +1802,7 @@ function renderCommuteOverlay(hoverSvgPt = null) {
   if (commuteOriginLayer) {
     const shortOrigin = String(name || "起点").slice(0, 8);
     const tagTxt = `起点·${shortOrigin} (可拖)`;
-    const tagW = Math.round(tagTxt.length * 8.4 + 16);
+    const tagW = Math.ceil((typeof measureSvgTextPx === "function" ? measureSvgTextPx(tagTxt, 11, 800) : tagTxt.length * 10) + 18);
     commuteOriginLayer.innerHTML =
       '<g class="commuteOriginPin" transform="translate(' + x.toFixed(3) + " " + y.toFixed(3) + ") scale(" + inv.toFixed(6) + ')">' +
         '<circle cx="0" cy="0" r="14" fill="var(--brand)" opacity="0.22"></circle>' +
@@ -1864,9 +1904,17 @@ function focusLonLat(lon, lat, scale, animate = true) {
 
 function pathDataOf(r) { return r ? (r.d || r.el?.getAttribute("d") || "") : ""; }
 function setHighlightPath(el, r) { const d = pathDataOf(r); if (d) el.setAttribute("d", d); else el.removeAttribute("d"); }
-function setHoverHighlight(r) { if (!r || r.id === activeId) { setHighlightPath(hoverHighlight, null); return; } setHighlightPath(hoverHighlight, r); }
+function setHoverHighlight(r) {
+  const nextId = (!r || r.id === activeId) ? "" : r.id;
+  if (nextId === currentHoverId) return;
+  currentHoverId = nextId;
+  setHighlightPath(hoverHighlight, nextId ? r : null);
+}
 function setSubHoverHighlight(pathD, clipId = "") {
   if (!hoverSubHighlight || !hoverSubHighlightGroup) return;
+  const nextKey = pathD ? `${clipId}:${pathD.slice(0, 48)}:${pathD.length}` : "";
+  if (nextKey === currentSubHoverKey) return;
+  currentSubHoverKey = nextKey;
   if (!pathD) {
     hoverSubHighlight.removeAttribute("d");
     hoverSubHighlightGroup.removeAttribute("clip-path");
@@ -1878,10 +1926,24 @@ function setSubHoverHighlight(pathD, clipId = "") {
 }
 function setSelectedHighlight(r) { setHighlightPath(selectedHighlight, r); setHighlightPath(selectedPulse, r); }
 
+function scheduleHoverRender(event, jobFn) {
+  if (lastPointerType === "touch" || dragging || mapShell.classList.contains("isMoving")) return;
+  pendingHoverJob = jobFn;
+  if (hoverRafId) return;
+  hoverRafId = requestAnimationFrame(() => {
+    hoverRafId = 0;
+    const fn = pendingHoverJob;
+    pendingHoverJob = null;
+    if (fn && !dragging && !mapShell.classList.contains("isMoving")) fn();
+  });
+}
+
 function bindRegionElement(el) {
   const r = placeById.get(el.id);
   if (!r) return;
-  el.addEventListener("mousemove", event => { setHoverHighlight(r); showTip(event, r); });
+  el.addEventListener("mousemove", event => {
+    scheduleHoverRender(event, () => { setHoverHighlight(r); showTip(event, r); });
+  });
   el.addEventListener("mouseleave", () => { setHoverHighlight(null); hideTip(); });
 }
 
@@ -2062,7 +2124,10 @@ function selectRegion(id, center = false, preservePlate = false) {
   }
   activeId = id;
   hideTip();
-  rowEls.forEach(el => el.classList.toggle("active", el.dataset.id === id));
+  const prevRow = rows.querySelector(".row.active");
+  if (prevRow && prevRow.dataset.id !== id) prevRow.classList.remove("active");
+  const nextRow = id ? rows.querySelector(`.row[data-id="${id}"]`) : null;
+  if (nextRow) nextRow.classList.add("active");
   const r = placeById.get(id);
   if (!r) { renderEmptyDossier(); return; }
   setSelectedHighlight(r);
@@ -2114,11 +2179,13 @@ function locateRegion(id) {
   selectRegion(id, true);
 }
 
-function positionTooltip(clientX, clientY) {
+function positionTooltip(clientX, clientY, measureNow = false) {
   const pad = 16;
-  const w = tooltip.offsetWidth || 320;
-  const h = tooltip.offsetHeight || 190;
-  const shellRect = mapShell ? mapShell.getBoundingClientRect() : { right: window.innerWidth };
+  if (measureNow || !tipBoxSize.w) {
+    tipBoxSize = { w: tooltip.offsetWidth || 330, h: tooltip.offsetHeight || 200 };
+  }
+  const w = tipBoxSize.w, h = tipBoxSize.h;
+  const shellRect = viewMetrics().rect || { right: window.innerWidth };
   const maxRight = Math.min(window.innerWidth - 10, Math.max(shellRect.right - 8, window.innerWidth - 450));
   let x = clientX + pad;
   if (x + w > maxRight) x = Math.max(10, clientX - w - pad);
@@ -2126,8 +2193,7 @@ function positionTooltip(clientX, clientY) {
   let y = clientY + pad;
   if (y + h > window.innerHeight - 10) y = Math.max(10, clientY - h - 14);
   if (y + h > window.innerHeight - 10) y = Math.max(10, window.innerHeight - h - 10);
-  tooltip.style.left = Math.round(x) + "px";
-  tooltip.style.top = Math.round(y) + "px";
+  tooltip.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
 }
 
 function commuteDistBadgeHtml(gLon, gLat) {
@@ -2139,43 +2205,84 @@ function commuteDistBadgeHtml(gLon, gLat) {
   return `<span class="tipBadge">距起点 ${dStr} · 约${estMin}分</span>`;
 }
 
+function renderLivingChipsHtml(lc) {
+  if (!lc || !lc.hasData) return "";
+  const fmtD = m => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
+  const chips = [];
+  if (lc.subway.length) chips.push(`🚇 ${lc.subway[0].shortName} ${fmtD(lc.subway[0].distM)}`);
+  if (lc.school.length) chips.push(`🏫 ${lc.school[0].shortName} ${fmtD(lc.school[0].distM)}${lc.school.length > 1 ? ` +${lc.school.length - 1}` : ""}`);
+  if (lc.hospital.length) chips.push(`🏥 ${lc.hospital[0].shortName} ${fmtD(lc.hospital[0].distM)}`);
+  if (lc.shop.length) chips.push(`🛒 ${lc.shop[0].shortName} ${fmtD(lc.shop[0].distM)}`);
+  if (lc.park.length) chips.push(`🌳 ${lc.park[0].shortName} ${fmtD(lc.park[0].distM)}`);
+  if (!chips.length) return "";
+  return '<div class="tipSec"><b>15分钟生活圈：</b><div class="tipAmenityRow">' +
+    chips.slice(0, 4).map(c => '<span class="tipAmenityChip">' + escapeHtml(c) + '</span>').join("") +
+    '</div></div>';
+}
+
 function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
   if (!unitPrice || unitPrice <= 0) return "";
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const yld = opts.rentYield || (typeof effectiveRentYield === "function" ? effectiveRentYield(r) : r?.rentYield) || 2.15;
-  const lCfg = typeof RENT_LAYOUTS !== "undefined" ? (RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two) : { label: "整租两居", eqSqm: 65 };
+  const lCfg = typeof RENT_LAYOUTS !== "undefined" ? (RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two) : { label: "整租两居", short: "两居", eqSqm: 65 };
   const mRent = typeof estMonthlyRentFromUnit === "function" ? estMonthlyRentFromUnit(unitPrice, yld) : Math.round((unitPrice * 65 * (yld / 100)) / 12);
   const totWan = ((unitPrice * calcArea) / 10000).toFixed(1);
   const downWan = ((unitPrice * calcArea * calcDown) / 10000).toFixed(1);
   const mp = Math.round(calcMonthlyPayment(unitPrice * calcArea * (1 - calcDown), calcRate, 30));
   const safeSal = mRent ? Math.round((mRent / 0.3) / 100) * 100 : null;
   const eqMort = Math.round(calcMonthlyPayment(unitPrice * (lCfg.eqSqm || 65) * (1 - calcDown), calcRate, 30));
-  const mToR = mRent ? (eqMort / mRent).toFixed(2) : null;
+  const mToR = mRent ? (eqMort / mRent).toFixed(1) : null;
   const newP = opts.newPrice ?? (r?.newPrice && r?.price ? Math.round(unitPrice * (r.newPrice / r.price)) : r?.newPrice);
   const spreadTxt = newP && unitPrice ? (newP < unitPrice * 0.98 ? `倒挂 ${(((newP - unitPrice) / unitPrice) * 100).toFixed(0)}%` : `新房 ${fmtWan(newP)}`) : "";
 
+  // Visual horizontal meter: either relative position to district price, or 10-year peak-trough water level
+  let meterHtml = "";
+  if (r?.price && opts.showRelMeter && Math.abs(unitPrice - r.price) / r.price > 0.02) {
+    const pct = Math.max(4, Math.min(96, 50 + ((unitPrice - r.price) / r.price) * 85));
+    const diff = (((unitPrice - r.price) / r.price) * 100).toFixed(0);
+    meterHtml = '<div class="tipMeterWrap"><div class="tipMeterHead"><span>相对全区均价</span><b>' + (diff >= 0 ? `偏高 +${diff}%` : `洼地 ${diff}%`) + '</b></div>' +
+      '<div class="tipMeterTrack"><span class="tipMeterPin" style="left:' + pct.toFixed(1) + '%"></span></div></div>';
+  } else if (r?.peakPrice && r?.troughPrice && r.peakPrice > r.troughPrice && r.price) {
+    const pos = Math.max(4, Math.min(96, ((r.price - r.troughPrice) / (r.peakPrice - r.troughPrice)) * 100));
+    const dd = r.drawdownPct ?? Number((((r.price - r.peakPrice) / r.peakPrice) * 100).toFixed(0));
+    meterHtml = '<div class="tipMeterWrap"><div class="tipMeterHead"><span>十年房价水位</span><b>距峰值 ' + dd + '%</b></div>' +
+      '<div class="tipMeterTrack"><span class="tipMeterPin" style="left:' + pos.toFixed(1) + '%"></span></div></div>';
+  }
+
   if (isRent) {
-    return '<div class="tipGrid">' +
-      '<div>' + escapeHtml(lCfg.label) + '预估月租<b>¥' + fmt(mRent) + '/月</b></div>' +
-      '<div>押一付三 · 舒适月薪<b>¥' + fmt(mRent * 4) + ' · ≥¥' + fmt(safeSal || 0) + '</b></div>' +
-      '<div>二手参考 · 年租售比<b>' + fmt(unitPrice) + '元/㎡ · ' + Number(yld).toFixed(2) + '%</b></div>' +
-      '<div>买同款月供 · 租买比<b>¥' + fmt(eqMort) + ' · ' + (mToR ? mToR + "x" : "--") + '</b></div>' +
-    '</div>';
+    return '<div class="tipHeroBox">' +
+        '<div class="tipHeroPrice">¥' + fmt(mRent) + '<small>/月 · ' + escapeHtml(lCfg.short || "两居") + '</small></div>' +
+        '<div class="tipHeroSub"><b>押一付三 ¥' + fmt(mRent * 4) + '</b>舒适月薪 ≥¥' + fmt(safeSal || 0) + '</div>' +
+      '</div>' +
+      meterHtml +
+      '<div class="tipGrid">' +
+        '<div>二手参考 · 年租售比<b>' + fmt(unitPrice) + '元/㎡ · ' + Number(yld).toFixed(2) + '%</b></div>' +
+        '<div>买同款月供 · 租买比<b>¥' + fmt(eqMort) + ' · ' + (mToR ? mToR + "x" : "--") + '</b></div>' +
+      '</div>';
   }
   const ptiTxt = r?.priceToIncome ? `收入比 ${r.priceToIncome.toFixed(1)}年` : "";
-  const ddTxt = Number.isFinite(r?.drawdownPct) ? `距峰值 ${r.drawdownPct}%` : "";
-  const cell4Sub = [ptiTxt, ddTxt].filter(Boolean).join(" · ") || (mToR ? `月供/月租 ${mToR}x` : "年租售比");
-  return '<div class="tipGrid">' +
-    '<div>二手均价' + (opts.chgStr ? ' (' + escapeHtml(opts.chgStr) + ')' : '') + '<b>' + fmt(unitPrice) + ' 元/㎡</b></div>' +
-    '<div>' + calcArea + '㎡总价 · 首付' + Math.round(calcDown * 100) + '%<b>' + totWan + '万 · 首付' + downWan + '万</b></div>' +
-    '<div>30年月供 · ' + escapeHtml(lCfg.short || "两居") + '月租<b>¥' + fmt(mp) + ' · 租¥' + fmt(mRent) + '</b></div>' +
-    '<div>' + escapeHtml(spreadTxt || `租售比 ${Number(yld).toFixed(2)}%`) + '<b>' + escapeHtml(cell4Sub) + '</b></div>' +
-  '</div>';
+  const chgSub = opts.chgStr ? ` · ${escapeHtml(opts.chgStr)}` : "";
+  return '<div class="tipHeroBox">' +
+      '<div class="tipHeroPrice">' + fmt(unitPrice) + '<small>元/㎡' + chgSub + '</small></div>' +
+      '<div class="tipHeroSub"><b>' + calcArea + '㎡ ' + totWan + '万</b>首付' + Math.round(calcDown * 100) + '% ' + downWan + '万</div>' +
+    '</div>' +
+    meterHtml +
+    '<div class="tipGrid">' +
+      '<div>30年月供 · ' + escapeHtml(lCfg.short || "两居") + '月租<b>¥' + fmt(mp) + ' · 租¥' + fmt(mRent) + '</b></div>' +
+      '<div>' + escapeHtml(spreadTxt || `租售比 ${Number(yld).toFixed(2)}%`) + '<b>' + escapeHtml(ptiTxt || `租售比 ${Number(yld).toFixed(2)}%`) + '</b></div>' +
+    '</div>';
 }
 
 function showRichCommunityTooltip(event, ctx) {
   if (!ctx || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "comm", clientX: event.clientX, clientY: event.clientY, ctx };
+  const qCell = Number.isFinite(ctx.lng) ? `${Math.round(ctx.lng * 500)}:${Math.round(ctx.lat * 500)}` : "";
+  const tipKey = `comm:${ctx.key}:${qCell}:${ctx.detail?.schemaV || 0}:${typeof microDataVersion !== "undefined" ? microDataVersion : 0}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
+    positionTooltip(event.clientX, event.clientY, false);
+    return;
+  }
+
   const r = ctx.dist;
   const det = ctx.detail;
   const unitPrice = ctx.price || det?.price || r?.price || null;
@@ -2184,7 +2291,7 @@ function showRichCommunityTooltip(event, ctx) {
   const plateDiff = unitPrice && r?.price ? (((unitPrice - r.price) / r.price) * 100) : null;
   const rightTag = det?.rating
     ? `${det.rating}分 · ${ctx.isMatched ? "实测小区" : "板块参考"}`
-    : (ctx.isMatched ? "实测小区" : "小区地块 · 板块均价");
+    : (ctx.isMatched ? "实测小区" : "小区地块");
 
   const specTags = [];
   if (det?.year) specTags.push(`${det.year}年 (${Math.max(0, 2026 - det.year)}年楼龄)`);
@@ -2199,47 +2306,42 @@ function showRichCommunityTooltip(event, ctx) {
   const lc = Number.isFinite(ctx.lng) && Number.isFinite(ctx.lat) && typeof queryNearbyLivingCircle === "function"
     ? queryNearbyLivingCircle(ctx.lng, ctx.lat, 1.2)
     : null;
-  const lcTxt = typeof formatLivingCircleSnippet === "function" ? formatLivingCircleSnippet(lc, 4) : "";
 
   const samples = [];
-  if (det?.saleSamples?.[0]) {
-    const s = det.saleSamples[0];
-    samples.push(`在售 ${s.layout} ${s.area}㎡ ${s.totalWan}万`);
-  }
-  if (det?.rentSamples?.[0]) {
-    const rt = det.rentSamples[0];
-    samples.push(`整租 ${rt.layout} ¥${fmt(rt.monthly)}/月`);
-  }
-  if (det?.dealSamples?.[0]) {
-    const dl = det.dealSamples[0];
-    samples.push(`近成交 ${dl.date.slice(2)} ${dl.layout} ${dl.totalWan}万`);
-  }
+  if (det?.saleSamples?.[0]) { const s = det.saleSamples[0]; samples.push(`在售 ${s.layout} ${s.area}㎡ ${s.totalWan}万`); }
+  if (det?.rentSamples?.[0]) { const rt = det.rentSamples[0]; samples.push(`整租 ${rt.layout} ¥${fmt(rt.monthly)}/月`); }
+  if (det?.dealSamples?.[0]) { const dl = det.dealSamples[0]; samples.push(`近成交 ${dl.date.slice(2)} ${dl.layout} ${dl.totalWan}万`); }
 
   tooltip.style.display = "block";
-  tooltipPlaceId = ctx.key;
+  tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(crumbParts.join(" › ") || "小区详情") + '</span>' + badgeHtml + '</div>' +
-    '<div class="tipTitleRow"><strong>' + escapeHtml(ctx.name) + '</strong><span class="tipBadge">' + escapeHtml(rightTag) + '</span></div>' +
-    (det?.address ? '<div style="font-size:11px;color:#9eb9ca;margin-bottom:3px">📍 ' + escapeHtml(det.address) + '</div>' : '') +
-    buildBuyRentGridHtml(unitPrice, r, { chgStr: ctx.mom || (plateDiff !== null ? `较区${plateDiff >= 0 ? "+" : ""}${plateDiff.toFixed(0)}%` : ""), rentYield: det?.estRentYield }) +
-    (specTags.length ? '<div class="tipTags">' + specTags.slice(0, 7).map(t => '<span class="tipTag">' + escapeHtml(t) + '</span>').join("") + '</div>' : '') +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(ctx.name) + '</strong><span class="tipBadge ' + (det?.rating >= 8.5 ? "good" : "") + '">' + escapeHtml(rightTag) + '</span></div>' +
+    (det?.address ? '<div style="font-size:11px;color:#9eb9ca;margin-bottom:4px">📍 ' + escapeHtml(det.address) + '</div>' : '') +
+    buildBuyRentGridHtml(unitPrice, r, { showRelMeter: true, chgStr: ctx.mom || (plateDiff !== null ? `较区${plateDiff >= 0 ? "+" : ""}${plateDiff.toFixed(0)}%` : ""), rentYield: det?.estRentYield }) +
+    (specTags.length ? '<div class="tipTags">' + specTags.slice(0, 6).map(t => '<span class="tipTag">' + escapeHtml(t) + '</span>').join("") + '</div>' : '') +
     (samples.length ? '<div class="tipSec"><b>挂牌/成交：</b>' + escapeHtml(samples.join(" · ")) + '</div>' : '') +
-    (lcTxt ? '<div class="tipSec"><b>15分钟生活圈：</b>' + escapeHtml(lcTxt) + '</div>' : '') +
-    '<div class="tipFoot"><span>点击锁定右侧完整体检与置业/租住诊断</span><span>GCJ-02 实测</span></div>';
-  positionTooltip(event.clientX, event.clientY);
+    renderLivingChipsHtml(lc) +
+    '<div class="tipFoot"><span>点击锁定右侧完整五维雷达与体检报告</span><span>GCJ-02 实测</span></div>';
+  positionTooltip(event.clientX, event.clientY, true);
 }
 
 function showRichPoiTooltip(event, poi) {
   if (!poi || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "poi", clientX: event.clientX, clientY: event.clientY, poi };
-  const pt = projectLonLat(poi.lon, poi.lat);
+  const tipKey = `poi:${poi.key}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
+    positionTooltip(event.clientX, event.clientY, false);
+    return;
+  }
+
+  const pt = poi._pt || projectLonLat(poi.lon, poi.lat);
   const nearDist = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(pt.x, pt.y) : null;
   const zoneHit = nearDist ? resolveStreetZoneAtContentPt(nearDist, pt.x, pt.y) : null;
   const refPrice = zoneHit?.plate?.p || nearDist?.price || null;
   const st = (typeof MICRO_POI_STYLE !== "undefined" && MICRO_POI_STYLE[poi.kind]) || { icon: "点", label: "周边配套" };
   const badgeHtml = commuteDistBadgeHtml(poi.lon, poi.lat);
 
-  // Find up to 3 nearest plotted residential compounds / community pins
   const nearComms = [];
   if (typeof renderedCommPinsByKey !== "undefined") {
     for (const pin of renderedCommPinsByKey.values()) {
@@ -2259,7 +2361,7 @@ function showRichPoiTooltip(event, poi) {
 
   const crumb = [nearDist?.city?.replace(/市$/, ""), nearDist?.name !== nearDist?.city ? nearDist?.name : "", zoneHit?.plate?.n].filter(Boolean).join(" › ");
   tooltip.style.display = "block";
-  tooltipPlaceId = `poi:${poi.key}`;
+  tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(crumb || "生活配套") + '</span>' + badgeHtml + '</div>' +
     '<div class="tipTitleRow"><strong>' + escapeHtml(poi.name) + '</strong><span class="tipBadge">' + escapeHtml(st.label) + '</span></div>' +
@@ -2270,7 +2372,7 @@ function showRichPoiTooltip(event, poi) {
         ).join("") + '</div>'
       : '') +
     '<div class="tipFoot"><span>周边1km住房与租住参考</span><span>' + poi.lon.toFixed(4) + '°, ' + poi.lat.toFixed(4) + '°</span></div>';
-  positionTooltip(event.clientX, event.clientY);
+  positionTooltip(event.clientX, event.clientY, true);
 }
 
 function showRichStreetTooltip(event, r, plateIdx, cursorContentPt = null) {
@@ -2283,10 +2385,20 @@ function showRichStreetTooltip(event, r, plateIdx, cursorContentPt = null) {
   const [gLon, gLat] = svgToLonLat(cpt.x, cpt.y);
   lastTooltipRenderCtx = { type: "street", clientX: event.clientX, clientY: event.clientY, distId: r.id, plateIdx, gLon, gLat };
 
+  const revGeo = typeof lookupRevGeoSync === "function" ? lookupRevGeoSync(gLon, gLat) : null;
+  const revParts = revGeo ? [revGeo.street, revGeo.community, revGeo.road].filter(Boolean) : [];
+  const revLine = revParts.length ? `📍 ${[...new Set(revParts)].join(" · ")}` : "";
+  const qCell = `${Math.round(gLon * 500)}:${Math.round(gLat * 500)}`;
+  const tipKey = `street:${r.id}:${plateIdx}:${qCell}:${revLine}:${typeof fangNormVersion !== "undefined" ? fangNormVersion : 0}:${typeof microDataVersion !== "undefined" ? microDataVersion : 0}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+
+  if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
+    positionTooltip(event.clientX, event.clientY, false);
+    return;
+  }
+
   if (typeof scheduleViewportCommunityHydration === "function" && state.scale >= 9.5) {
     scheduleViewportCommunityHydration(r, plateIdx);
   }
-  const revGeo = typeof lookupRevGeoSync === "function" ? lookupRevGeoSync(gLon, gLat) : null;
   if (!revGeo && typeof requestCursorRevGeo === "function" && state.scale >= 13) {
     requestCursorRevGeo(gLon, gLat, () => refreshOpenTooltipIfAny());
   }
@@ -2295,35 +2407,32 @@ function showRichStreetTooltip(event, r, plateIdx, cursorContentPt = null) {
   const diffPct = unitPrice && r.price && !pl.isOfficialOnly ? (((unitPrice - r.price) / r.price) * 100) : null;
   const posTag = pl.isOfficialOnly
     ? "行政街道/乡镇"
-    : (diffPct !== null ? (diffPct >= 8 ? `核心板块 +${diffPct.toFixed(0)}%` : diffPct <= -8 ? `低价洼地 ${diffPct.toFixed(0)}%` : "板块主流带") : "街道板块");
+    : (diffPct !== null ? (diffPct >= 8 ? `核心溢价 +${diffPct.toFixed(0)}%` : diffPct <= -8 ? `低价洼地 ${diffPct.toFixed(0)}%` : "板块主流带") : "街道板块");
+  const posCls = diffPct !== null ? (diffPct <= -8 ? "good" : diffPct >= 12 ? "warn" : "") : "";
   const badgeHtml = commuteDistBadgeHtml(gLon, gLat);
 
   const crumbBase = [r.province !== r.city ? r.province : "", r.city?.replace(/市$/, ""), r.name !== r.city ? r.name : ""].filter(Boolean).join(" · ");
-  const revParts = revGeo ? [revGeo.street, revGeo.community, revGeo.road].filter(Boolean) : [];
-  const revLine = revParts.length ? `📍 指针位置：${[...new Set(revParts)].join(" · ")}` : "";
-
   const comms = pl.u && typeof getKnownPlateCommunities === "function"
     ? getKnownPlateCommunities(pl.u, subInfo.dp?.scaleFactor || 1)
     : (subInfo.dp?.du && typeof getKnownPlateCommunities === "function" ? getKnownPlateCommunities(subInfo.dp.du, subInfo.dp?.scaleFactor || 1) : null);
   const lc = typeof queryNearbyLivingCircle === "function" ? queryNearbyLivingCircle(gLon, gLat, 1.2) : null;
-  const lcTxt = typeof formatLivingCircleSnippet === "function" ? formatLivingCircleSnippet(lc, 4) : "";
 
   tooltip.style.display = "block";
-  tooltipPlaceId = `street:${r.id}:${plateIdx}:${revLine}`;
+  tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(crumbBase || r.city) + '</span>' + badgeHtml + '</div>' +
-    '<div class="tipTitleRow"><strong>' + escapeHtml(`${r.name} · ${pl.n}`) + '</strong><span class="tipBadge">' + escapeHtml(posTag) + '</span></div>' +
-    (revLine ? '<div style="font-size:11px;color:#9ed4f0;margin-bottom:3px">' + escapeHtml(revLine) + '</div>' : '') +
-    buildBuyRentGridHtml(unitPrice, r, { chgStr: pl.m || r.mom || "" }) +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(`${r.name} · ${pl.n}`) + '</strong><span class="tipBadge ' + posCls + '">' + escapeHtml(posTag) + '</span></div>' +
+    (revLine ? '<div style="font-size:11px;color:#9ed4f0;margin-bottom:4px">' + escapeHtml(revLine) + '</div>' : '') +
+    buildBuyRentGridHtml(unitPrice, r, { showRelMeter: true, chgStr: pl.m || r.mom || "" }) +
     (comms?.length
       ? '<div class="tipSec"><b>本街道代表小区（Top ' + Math.min(4, comms.length) + '）：</b>' +
         comms.slice(0, 4).map((c, idx) =>
           `<div class="tipRow"><span>${idx + 1}. ${escapeHtml(c.n)}</span><b>${fmtWan(c.p)}/㎡ · ${calcArea}㎡约${((c.p * calcArea) / 10000).toFixed(0)}万</b></div>`
         ).join("") + '</div>'
       : (pl.u ? '<div class="tipSec" style="color:#93b6ca">正在后台载入该街道代表小区与坐标...</div>' : '')) +
-    (lcTxt ? '<div class="tipSec"><b>周边1.2km生活圈：</b>' + escapeHtml(lcTxt) + '</div>' : '') +
-    '<div class="tipFoot"><span>点击查看街道全部小区、走势与买房/租房建议</span><span>' + (pl.isOfficialOnly ? "行政区划" : "标尺校准") + '</span></div>';
-  positionTooltip(event.clientX, event.clientY);
+    renderLivingChipsHtml(lc) +
+    '<div class="tipFoot"><span>点击右侧展开五维雷达、走势与买房/租房诊断</span><span>' + (pl.isOfficialOnly ? "行政区划" : "标尺校准") + '</span></div>';
+  positionTooltip(event.clientX, event.clientY, true);
 }
 
 function refreshOpenTooltipIfAny() {
@@ -2375,22 +2484,24 @@ function showTip(event, r, forceMacro = false) {
 
   tooltip.style.display = "block";
   const tipKey = `macro:${r.id}:${metricMode}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  let changed = false;
   if (tooltipPlaceId !== tipKey) {
+    changed = true;
     tooltipPlaceId = tipKey;
     tooltip.innerHTML =
       '<div class="tipCrumb"><span>' + escapeHtml(crumb || r.city) + '</span>' + badgeHtml + '</div>' +
       '<div class="tipTitleRow"><strong>' + escapeHtml(title) + '</strong><span class="tipBadge">' + escapeHtml(levelText(r)) + '</span></div>' +
       (r.price ? (
-        '<div class="tipMain">' + cfg.short + "：" + (mVal !== null ? cfg.fmtRow(mVal) : "暂无") +
-          (r.yoy ? ' <span style="font-size:11.5px;color:#cbdce7;font-weight:600">(同比 ' + escapeHtml(r.yoy) + ')</span>' : '') + '</div>' +
-        buildBuyRentGridHtml(r.price, r, { chgStr: r.mom || "" }) +
+        (metricMode !== "resale" && metricMode !== "estRent" ? '<div class="tipMain">' + cfg.short + "：" + (mVal !== null ? cfg.fmtRow(mVal) : "暂无") + '</div>' : '') +
+        buildBuyRentGridHtml(r.price, r, { chgStr: r.yoy || r.mom || "" }) +
         hotPlatesHtml +
         '<div class="tipFoot"><span>放大地图自动展开街道分片与小区</span><span>' + escapeHtml((r.source || "").slice(0, 16)) + '</span></div>'
       ) : "<span>暂无公开均价样本</span>");
   }
-  positionTooltip(event.clientX, event.clientY);
+  positionTooltip(event.clientX, event.clientY, changed);
 }
 function hideTip() {
+  if (hoverRafId) { cancelAnimationFrame(hoverRafId); hoverRafId = 0; pendingHoverJob = null; }
   tooltip.style.display = "none";
   tooltipPlaceId = "";
   lastTooltipRenderCtx = null;
@@ -2497,7 +2608,8 @@ async function flyToCommunitySearchHit(hit) {
 }
 
 let searchShardsWarmed = false;
-function renderRows(filterText = "") {
+function renderRows(filterText = "", keepLimit = false) {
+  if (!keepLimit) rowsRenderLimit = 120;
   searchClear.style.display = filterText ? "block" : "none";
   const q = filterText.trim().toLowerCase();
   if (q.length >= 2 && !streetPlatesCache && !streetPlatesLoading) {
@@ -2533,9 +2645,9 @@ function renderRows(filterText = "") {
 
   const cfg = activeColorConfig();
   const matched = currentFilteredList(filterText);
+  lastRowFiltered = matched;
   updateKPIs(matched);
-  const limit = q || provFilter.value ? 600 : 280;
-  const visibleRows = matched.slice(0, limit);
+  const visibleRows = matched.slice(0, rowsRenderLimit);
 
   let plateHits = [];
   if (q.length >= 2 && plateSearchIndex.length) {
@@ -2545,6 +2657,8 @@ function renderRows(filterText = "") {
       .slice(0, 8);
   }
   const commHits = q.length >= 2 ? searchLoadedCommunities(q) : [];
+  lastRowCommHits = commHits;
+  lastRowPlateHits = plateHits;
 
   document.getElementById("listSummary").textContent = `匹配 ${fmt(matched.length)} 个区域` +
     (plateHits.length ? ` + ${plateHits.length} 个街道` : "") +
@@ -2570,6 +2684,11 @@ function renderRows(filterText = "") {
     '<span class="rowBtns"><button type="button" class="iconAct" data-plate-hit="' + idx + '">定位</button></span></div>'
   ).join("");
 
+  const remaining = matched.length - visibleRows.length;
+  const loadMoreHtml = remaining > 0
+    ? '<button type="button" class="loadMoreBtn" data-load-more="1">展开更多区域（剩余 ' + fmt(remaining) + ' 个）</button>'
+    : "";
+
   rows.innerHTML = commRowsHtml + plateRowsHtml + visibleRows.map((r, idx) => {
     const val = effectiveMetricValue(r);
     const chgRaw = smartActive && smartProfile ? (`${computeSmartScore(r, smartProfile)}分`) : (metricMode === "yoy" ? (r.mom || "--%") : (r.yoy || r.mom || "--%"));
@@ -2587,25 +2706,24 @@ function renderRows(filterText = "") {
         '<button type="button" class="iconAct cmpBtn' + (inCmp ? " inCompare" : "") + '" data-id="' + r.id + '" title="加入或移出对比">PK</button>' +
         '<button type="button" class="iconAct locBtn" data-id="' + r.id + '" title="地图飞往该区域">定位</button>' +
       "</span></div>";
-  }).join("");
-
-  rows.querySelectorAll(".commHitRow").forEach(el => {
-    el.onclick = () => flyToCommunitySearchHit(commHits[Number(el.dataset.commHit)]);
-  });
-  rows.querySelectorAll(".plateHitRow").forEach(el => {
-    el.onclick = () => flyToPlateHit(plateHits[Number(el.dataset.plateHit)]);
-  });
-
-  rowEls = Array.from(rows.querySelectorAll(".row[data-id]"));
-  rowEls.forEach(row => {
-    row.onclick = e => {
-      if (e.target.closest(".iconAct")) return;
-      selectRegion(row.dataset.id, false);
-    };
-    row.querySelector(".locBtn").onclick = e => { e.stopPropagation(); locateRegion(row.dataset.id); };
-    row.querySelector(".cmpBtn").onclick = e => { e.stopPropagation(); toggleCompare(row.dataset.id); };
-  });
+  }).join("") + loadMoreHtml;
 }
+
+// Single delegated click listener on #rows (eliminates 1,800 per-row closures & querySelectors)
+rows.addEventListener("click", e => {
+  const moreBtn = e.target.closest("[data-load-more]");
+  if (moreBtn) { rowsRenderLimit += 200; renderRows(search.value, true); return; }
+  const commEl = e.target.closest("[data-comm-hit]");
+  if (commEl) { flyToCommunitySearchHit(lastRowCommHits[Number(commEl.dataset.commHit)]); return; }
+  const plateEl = e.target.closest("[data-plate-hit]");
+  if (plateEl) { flyToPlateHit(lastRowPlateHits[Number(plateEl.dataset.plateHit)]); return; }
+  const locBtn = e.target.closest(".locBtn");
+  if (locBtn) { locateRegion(locBtn.dataset.id); return; }
+  const cmpBtn = e.target.closest(".cmpBtn");
+  if (cmpBtn) { toggleCompare(cmpBtn.dataset.id); return; }
+  const rowEl = e.target.closest(".row[data-id]");
+  if (rowEl) selectRegion(rowEl.dataset.id, false);
+});
 
 function exportCsv() {
   const list = currentFilteredList(search.value);
@@ -2746,9 +2864,12 @@ if (streetZoneLayer) {
     const r = placeById.get(zone.dataset.distId);
     if (!r) return;
     const pIdx = Number(zone.dataset.plateIdx);
-    setHoverHighlight(r);
-    setSubHoverHighlight(zone.getAttribute("d") || "", `dclip-${r.id}`);
-    showRichStreetTooltip(event, r, pIdx, svgToContent(clientToSvg(event.clientX, event.clientY)));
+    const zD = zone.getAttribute("d") || "";
+    scheduleHoverRender(event, () => {
+      setHoverHighlight(r);
+      setSubHoverHighlight(zD, `dclip-${r.id}`);
+      showRichStreetTooltip(event, r, pIdx, svgToContent(clientToSvg(event.clientX, event.clientY)));
+    });
   });
   streetZoneLayer.addEventListener("mouseleave", () => {
     setHoverHighlight(null);
@@ -2763,10 +2884,12 @@ if (streetPlateLayer) {
     const r = placeById.get(node.dataset.distId);
     const pIdx = Number(node.dataset.plateIdx);
     if (!r) return;
-    const subInfo = getDistrictSubItems(r);
-    const cells = subInfo ? computeStreetSeedsForDistrict(r, subInfo) : null;
-    if (cells?.[pIdx]?.d) setSubHoverHighlight(cells[pIdx].d, `dclip-${r.id}`);
-    showRichStreetTooltip(event, r, pIdx, cells?.[pIdx] ? { x: cells[pIdx].lx, y: cells[pIdx].ly } : null);
+    scheduleHoverRender(event, () => {
+      const subInfo = getDistrictSubItems(r);
+      const cells = subInfo ? computeStreetSeedsForDistrict(r, subInfo) : null;
+      if (cells?.[pIdx]?.d) setSubHoverHighlight(cells[pIdx].d, `dclip-${r.id}`);
+      showRichStreetTooltip(event, r, pIdx, cells?.[pIdx] ? { x: cells[pIdx].lx, y: cells[pIdx].ly } : null);
+    });
   });
   streetPlateLayer.addEventListener("mouseleave", () => {
     setSubHoverHighlight("", "");
@@ -3115,7 +3238,11 @@ document.querySelectorAll(".metricTab").forEach(tab => {
 });
 
 document.querySelectorAll(".presetButton").forEach(btn => btn.addEventListener("click", () => applyPreset(btn.dataset.preset)));
-overlayOpacityInput.addEventListener("input", () => { overlayOpacity = Number(overlayOpacityInput.value) / 100; applyOverlayOpacity(); });
+overlayOpacityInput.addEventListener("input", () => {
+  overlayOpacity = Number(overlayOpacityInput.value) / 100;
+  mapShell.classList.add("customOpacityOn");
+  applyOverlayOpacity();
+});
 labelScaleInput.addEventListener("input", () => { labelScale = (Number(labelScaleInput.value) / 100) * labelScaleBase; applyLabelScale(); updateVisibleLabels(); });
 
 // Theme Toggle
@@ -3125,7 +3252,7 @@ function setTheme(theme) {
   document.getElementById("themeIcon").innerHTML = theme === "dark"
     ? '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>'
     : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
-  recolorAndFilterAll();
+  recolorMapOnly();
 }
 document.getElementById("toggleTheme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 document.getElementById("toggleSidebar").onclick = () => {

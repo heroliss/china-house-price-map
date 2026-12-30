@@ -316,50 +316,71 @@ function generateRentalAdvice(r) {
     verdictCls = "levelBadge district";
   }
 
-  const bullets = [];
+  const cards = [];
 
   // 1. Rent burden & safe salary rule
-  bullets.push(
-    `<b>房租与月薪安全线：</b>${layoutCfg.label}（${layoutCfg.desc}）预估月租约 <b>¥${fmt(monthlyRent)}/月</b>，押一付三首期需准备约 ¥${fmt(firstOutlay)}；按国际通用的「房租不超过税后收入 30%」舒适线，适合月收入 <b>≥ ¥${fmt(safeSalary)}</b> 的人群。`
-  );
+  cards.push({
+    icon: "cash",
+    tag: "月租与收入线",
+    tone: monthlyRent <= 2500 ? "good" : "",
+    title: `${layoutCfg.label} 约 ¥${fmt(monthlyRent)}/月 · 舒适月薪 ≥¥${fmt(safeSalary)}`,
+    detail: `${layoutCfg.desc}，押一付三首期约 ¥${fmt(firstOutlay)}（按房租占税后收入 ≤30% 估算）。`,
+  });
 
   // 2. Rent vs Buy 5-year cashflow decision
   if (mortToRent >= 2.2) {
     const saveYearWan = (((monthlyMortgage - monthlyRent) * 12) / 10000).toFixed(1);
-    bullets.push(
-      `<b>该租还是该买：</b>买同面积房源 30 年月供约 ¥${fmt(monthlyMortgage)}（是月租的 ${mortToRent.toFixed(1)} 倍）。当前在此租房每年可比买房少支出约 <b>${saveYearWan} 万</b> 现金流，无资产跌价风险，现阶段租住性价比远高于勉强上车。`
-    );
+    cards.push({
+      icon: "val",
+      tag: "租买对比",
+      tone: "good",
+      title: `租房更划算 · 年省现金流约 ${saveYearWan} 万`,
+      detail: `买同面积 30 年月供约 ¥${fmt(monthlyMortgage)}（月租的 ${mortToRent.toFixed(1)} 倍），无资产跌价风险。`,
+    });
   } else if (mortToRent <= 1.3) {
-    bullets.push(
-      `<b>该租还是该买：</b>同面积 30 年月供约 ¥${fmt(monthlyMortgage)}，仅为月租的 ${mortToRent.toFixed(2)} 倍（每月差额仅 ¥${fmt(Math.abs(monthlyMortgage - monthlyRent))}）。若工作稳定且打算在此居住 5 年以上，攒够首付转租为买更划算。`
-    );
+    cards.push({
+      icon: "val",
+      tag: "租买对比",
+      tone: "warn",
+      title: `月供接近房租 (${mortToRent.toFixed(2)}x) · 长住可考虑转买`,
+      detail: `同面积月供约 ¥${fmt(monthlyMortgage)}（月差仅 ¥${fmt(Math.abs(monthlyMortgage - monthlyRent))}），定居 5 年以上购房更划算。`,
+    });
   } else {
-    bullets.push(
-      `<b>该租还是该买：</b>同面积月供约 ¥${fmt(monthlyMortgage)}（月租的 ${mortToRent.toFixed(1)} 倍）。处于工作变动期或首付尚紧时建议安心租住，待定居规划明确后再择机购入次新盘。`
-    );
+    cards.push({
+      icon: "val",
+      tag: "租买对比",
+      tone: "",
+      title: `月供为月租的 ${mortToRent.toFixed(1)} 倍 · 先租后买更稳妥`,
+      detail: `同面积月供约 ¥${fmt(monthlyMortgage)}，工作变动期或首付尚紧时安心租住更从容。`,
+    });
   }
 
   // 3. On-site rental inspection checklist tailored to community specs
   if (xq && (xq.year || xq.plotRatio || xq.propertyFee || xq.water || xq.power)) {
     const checks = [];
+    let tone = "";
     const age = xq.year ? 2026 - xq.year : null;
-    if (age !== null && age >= 20) checks.push(`小区楼龄约 ${age} 年，签约前必查空调是否为一级能效（老旧三级空调夏季电费翻倍）、下水管道反味及门窗隔音`);
-    else if (age !== null) checks.push(`${xq.year} 年社区，公区较新，看房重点确认宽带光纤入户与快递外卖上楼便利度`);
+    if (age !== null && age >= 20) { checks.push(`${age}年老社区必查空调能效、下水反味与隔音`); tone = "warn"; }
+    else if (age !== null) checks.push(`${xq.year}年社区，确认光纤宽带与快递上楼便利度`);
     if (xq.water || xq.power) {
       const utilStr = [xq.water, xq.power].filter(Boolean).join("/");
-      if (/商/.test(utilStr)) checks.push(`注意该小区标注「${utilStr}」，夏季空调电费可能高达 1.2-1.5元/度，签约前务必索看往期水电账单`);
-      else checks.push(`已核实「${utilStr}」标准，水电费按民用阶梯计价更省心`);
+      if (/商/.test(utilStr)) { checks.push(`「${utilStr}」电费可达 1.2-1.5元/度，签约前核对往期账单`); tone = "warn"; }
+      else { checks.push(`已核实「${utilStr}」民用阶梯计价`); tone = tone || "good"; }
     } else if (xq.plotRatio && xq.plotRatio > 4.0) {
-      checks.push(`容积率 ${xq.plotRatio} 偏高，务必早高峰实测等电梯时间，并确认水电是否为「民水民电」（避开商水商电高溢价公寓）`);
+      checks.push(`容积率 ${xq.plotRatio} 偏高，早高峰测等梯并确认民水民电`);
     } else {
-      checks.push(`务必核实「民水民电」账单单价，并查验房东房产证与身份证原件（谨防高收低租二房东跑路）`);
+      checks.push("核实民水民电账单与房东房产证原件（防二房东）");
     }
-    if (xq.propertyFee) checks.push(`物业费参考 ${xq.propertyFee}，签约时明确约定物业费与取暖费由房东还是租客承担`);
-    bullets.push(`<b>实地看租避坑：</b>${checks.join("；")}。`);
+    if (xq.propertyFee) checks.push(`物业费 ${xq.propertyFee} 写明承担方`);
+    cards.push({ icon: "check", tag: "看租避坑", tone, title: checks[0] || "看租实地核查", detail: checks.join(" · ") });
   } else {
-    bullets.push(
-      `<b>看租签约必查：</b>① 确认民水民电（电费约0.5-0.6元/度，避开1.2-1.5元/度的商改住）；② 手机实测卧室与卫生间信号及夜间临街噪音；③ 查验房东不动产权证原件，押金条款写明自然老化免责。`
-    );
+    cards.push({
+      icon: "check",
+      tag: "签约必查",
+      tone: "",
+      title: "确认民水民电 · 查房东原件 · 测夜间噪音",
+      detail: "民电约 0.5-0.6 元/度（避开 1.2-1.5 元商改住）；合同写明自然老化免责。",
+    });
   }
 
   // 3.5 Real-world 15-minute living circle transit & grocery check for renters
@@ -368,12 +389,13 @@ function generateRentalAdvice(r) {
   if (Number.isFinite(rLon) && Number.isFinite(rLat) && typeof queryNearbyLivingCircle === "function") {
     const lc = queryNearbyLivingCircle(rLon, rLat, 1.2);
     if (lc.hasData) {
-      const lcParts = [];
-      if (lc.subway.length) lcParts.push(`距最近地铁「${lc.subway[0].shortName}」仅 ${lc.subway[0].distM}m（步行约 ${Math.max(2, Math.round(lc.subway[0].distM / 75))} 分钟）`);
-      else lcParts.push("1.5km 内无地铁站，通勤需依赖公交/骑行/自驾");
-      if (lc.shop.length) lcParts.push(`1.2km 内有 ${lc.shop.length} 处商超/菜场（最近 ${lc.shop[0].shortName} ${lc.shop[0].distM}m）`);
-      if (lc.park.length || lc.hospital.length) lcParts.push(`医院/公园配套 ${lc.hospital.length + lc.park.length} 处`);
-      bullets.push(`<b>租住生活圈实测：</b>${lcParts.join("；")}。`);
+      const walkMin = lc.subway.length ? Math.max(2, Math.round(lc.subway[0].distM / 75)) : null;
+      const head = lc.subway.length ? `近地铁「${lc.subway[0].shortName}」${lc.subway[0].distM}m（步行${walkMin}分）` : "1.5km 内暂无地铁 · 公交/骑行通勤";
+      const sub = [
+        lc.shop.length ? `商超/菜场 ${lc.shop.length} 处（最近 ${lc.shop[0].shortName} ${lc.shop[0].distM}m）` : "",
+        lc.park.length + lc.hospital.length ? `医院/公园 ${lc.hospital.length + lc.park.length} 处` : "",
+      ].filter(Boolean).join(" · ");
+      cards.push({ icon: "life", tag: "租住生活圈", tone: lc.subway.length ? "good" : "", title: head, detail: sub || "周边生活配套已实测标注。" });
     }
   }
 
@@ -383,7 +405,8 @@ function generateRentalAdvice(r) {
     altRent: estPlaceMonthlyRent(a.cand, rentLayout),
   })).filter(a => a.altRent && a.altRent < monthlyRent * 0.82);
 
-  return { targetName, monthlyRent, verdict, verdictCls, bullets, alts };
+  const axes = typeof computeFiveDimAxes === "function" ? computeFiveDimAxes(r, sp, xq, true) : [];
+  return { targetName, monthlyRent, verdict, verdictCls, axes, cards, alts };
 }
 
 // ============================================================================
@@ -896,26 +919,7 @@ function syncCommuteTitleBadge(tier) {
 }
 
 function wgs84ToGcj02Client(lon, lat) {
-  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return [lon, lat];
-  if (lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271) return [lon, lat];
-  if (lon >= 119.8 && lon <= 122.3 && lat >= 21.7 && lat <= 25.5) return [lon, lat]; // Taiwan uses WGS84
-  const a = 6378245.0, ee = 0.00669342162296594323;
-  const x = lon - 105.0, y = lat - 35.0;
-  let dLat = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
-  dLat += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
-  dLat += ((20 * Math.sin(y * Math.PI) + 40 * Math.sin((y / 3) * Math.PI)) * 2) / 3;
-  dLat += ((160 * Math.sin((y / 12) * Math.PI) + 320 * Math.sin((y * Math.PI) / 30)) * 2) / 3;
-  let dLon = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
-  dLon += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
-  dLon += ((20 * Math.sin(x * Math.PI) + 40 * Math.sin((x / 3) * Math.PI)) * 2) / 3;
-  dLon += ((150 * Math.sin((x / 12) * Math.PI) + 300 * Math.sin((x / 30) * Math.PI)) * 2) / 3;
-  const radLat = (lat / 180.0) * Math.PI;
-  let magic = Math.sin(radLat);
-  magic = 1 - ee * magic * magic;
-  const sqrtMagic = Math.sqrt(magic);
-  dLat = (dLat * 180.0) / (((a * (1 - ee)) / (magic * sqrtMagic)) * Math.PI);
-  dLon = (dLon * 180.0) / ((a / sqrtMagic) * Math.cos(radLat) * Math.PI);
-  return [Number((lon + dLon).toFixed(6)), Number((lat + dLat).toFixed(6))];
+  return typeof wgs84ToGcj02Coord === "function" ? wgs84ToGcj02Coord(lon, lat) : [lon, lat];
 }
 
 function getActiveCommuteTier() {
@@ -951,8 +955,48 @@ function getActiveCommuteTier() {
   return COMMUTE_RING_TIERS.national;
 }
 
+const PLACE_GRID_STEP = 20;
+let placeSpatialGrid = null;
+let placeSpatialGridVer = "";
+
+function ensurePlaceSpatialGrid() {
+  const ver = `${places.length}:${coveredProvinces.size}`;
+  if (placeSpatialGrid && placeSpatialGridVer === ver) return placeSpatialGrid;
+  const grid = new Map();
+  const preferDist = coveredProvinces.size > 0;
+  for (let i = 0; i < places.length; i += 1) {
+    const r = places[i];
+    if (!r.price) continue;
+    if (preferDist && r.dataLevel === "city" && coveredProvinces.has(r.province)) continue;
+    const gx = Math.floor(r.cx / PLACE_GRID_STEP);
+    const gy = Math.floor(r.cy / PLACE_GRID_STEP);
+    const k = `${gx}:${gy}`;
+    let arr = grid.get(k);
+    if (!arr) { arr = []; grid.set(k, arr); }
+    arr.push(r);
+  }
+  placeSpatialGrid = grid;
+  placeSpatialGridVer = ver;
+  return grid;
+}
+
 function nearestRegionAtContentPt(x, y) {
+  const grid = ensurePlaceSpatialGrid();
+  const gx = Math.floor(x / PLACE_GRID_STEP);
+  const gy = Math.floor(y / PLACE_GRID_STEP);
   let best = null, bestD2 = Infinity;
+  for (let dx = -1; dx <= 1; dx += 1) {
+    for (let dy = -1; dy <= 1; dy += 1) {
+      const bucket = grid.get(`${gx + dx}:${gy + dy}`);
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i += 1) {
+        const r = bucket[i];
+        const d2 = (r.cx - x) ** 2 + (r.cy - y) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; best = r; }
+      }
+    }
+  }
+  if (best) return best;
   const preferDist = coveredProvinces.size > 0;
   for (let i = 0; i < places.length; i += 1) {
     const r = places[i];

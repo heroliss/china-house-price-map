@@ -13,6 +13,47 @@ function bd09ToGcj02(bdLon, bdLat) {
   return [Number(gcjLon.toFixed(6)), Number(gcjLat.toFixed(6))];
 }
 
+function wgs84ToGcj02Coord(lon, lat) {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return [lon, lat];
+  if (lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271) return [lon, lat];
+  if (lon >= 119.8 && lon <= 122.3 && lat >= 21.7 && lat <= 25.5) return [Number(lon.toFixed(6)), Number(lat.toFixed(6))];
+  const a = 6378245.0, ee = 0.00669342162296594323;
+  const x = lon - 105.0, y = lat - 35.0;
+  let dLat = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+  dLat += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
+  dLat += ((20 * Math.sin(y * Math.PI) + 40 * Math.sin((y / 3) * Math.PI)) * 2) / 3;
+  dLat += ((160 * Math.sin((y / 12) * Math.PI) + 320 * Math.sin((y * Math.PI) / 30)) * 2) / 3;
+  let dLon = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+  dLon += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
+  dLon += ((20 * Math.sin(x * Math.PI) + 40 * Math.sin((x / 3) * Math.PI)) * 2) / 3;
+  dLon += ((150 * Math.sin((x / 12) * Math.PI) + 300 * Math.sin((x / 30) * Math.PI)) * 2) / 3;
+  const radLat = (lat / 180.0) * Math.PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - ee * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / (((a * (1 - ee)) / (magic * sqrtMagic)) * Math.PI);
+  dLon = (dLon * 180.0) / ((a / sqrtMagic) * Math.cos(radLat) * Math.PI);
+  return [Number((lon + dLon).toFixed(6)), Number((lat + dLat).toFixed(6))];
+}
+
+function gcj02ToWgs84Coord(gLon, gLat) {
+  if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return [gLon, gLat];
+  if (gLon >= 119.8 && gLon <= 122.3 && gLat >= 21.7 && gLat <= 25.5) return [Number(gLon.toFixed(6)), Number(gLat.toFixed(6))];
+  const [eLon, eLat] = wgs84ToGcj02Coord(gLon, gLat);
+  return [Number((2 * gLon - eLon).toFixed(6)), Number((2 * gLat - eLat).toFixed(6))];
+}
+
+function classifyMicroPoiTags(tags) {
+  if (!tags || !tags.name) return "";
+  if (tags.station === "subway" || tags.railway === "station" || tags.railway === "subway_entrance") return "subway";
+  if (tags.amenity === "school" || tags.amenity === "kindergarten") return "school";
+  if (tags.amenity === "hospital" || tags.amenity === "clinic") return "hospital";
+  if (tags.shop === "mall" || tags.shop === "supermarket" || tags.shop === "department_store" || tags.amenity === "marketplace") return "shop";
+  if (tags.leisure === "park") return "park";
+  if (tags.place && /^(suburb|town|village|quarter|neighbourhood)$/.test(tags.place)) return "place";
+  return "";
+}
+
 function cleanText(raw) {
   return String(raw || "")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -309,9 +350,14 @@ function parseXfEstatesFallbackHtml(html, scaleFactor = 1) {
   return list;
 }
 
-module.exports = {
-  bd09ToGcj02,
-  parsePlateCommunitiesHtml,
-  parseXfEstatesFallbackHtml,
-  parseCommunityDetailHtml,
-};
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    bd09ToGcj02,
+    wgs84ToGcj02Coord,
+    gcj02ToWgs84Coord,
+    classifyMicroPoiTags,
+    parsePlateCommunitiesHtml,
+    parseXfEstatesFallbackHtml,
+    parseCommunityDetailHtml,
+  };
+}

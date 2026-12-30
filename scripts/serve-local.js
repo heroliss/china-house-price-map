@@ -4,8 +4,14 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { TextDecoder } = require("util");
-const { parsePlateCommunitiesHtml, parseXfEstatesFallbackHtml, parseCommunityDetailHtml } = require("../src/xiaoqu_parser");
-const { wgs84ToGcj02 } = require("../src/china_map_shared");
+const {
+  wgs84ToGcj02Coord,
+  gcj02ToWgs84Coord,
+  classifyMicroPoiTags,
+  parsePlateCommunitiesHtml,
+  parseXfEstatesFallbackHtml,
+  parseCommunityDetailHtml,
+} = require("../src/xiaoqu_parser");
 
 const ROOT = path.resolve(__dirname, "..");
 const PORT = Number(process.env.PORT || process.argv[2] || 8788);
@@ -31,31 +37,23 @@ try {
   }
 } catch (_) {}
 
-function gcj02ToWgs84(gLon, gLat) {
-  if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return [gLon, gLat];
-  if (gLon >= 119.8 && gLon <= 122.3 && gLat >= 21.7 && gLat <= 25.5) return [gLon, gLat];
-  const [eLon, eLat] = wgs84ToGcj02([gLon, gLat]);
-  return [Number((2 * gLon - eLon).toFixed(6)), Number((2 * gLat - eLat).toFixed(6))];
-}
+const inFlightMicro = new Map();
+const microFailCooldown = new Map();
+let overpassTail = Promise.resolve();
+let overpassGlobalPauseUntil = 0;
 
-function wgs84ToMapGcj(wLon, wLat) {
-  if (wLon >= 119.8 && wLon <= 122.3 && wLat >= 21.7 && wLat <= 25.5) return [Number(wLon.toFixed(6)), Number(wLat.toFixed(6))];
-  const [gLon, gLat] = wgs84ToGcj02([wLon, wLat]);
-  return [Number(gLon.toFixed(6)), Number(gLat.toFixed(6))];
-}
-
-function classifyMicroPoi(tags) {
-  if (!tags || !tags.name) return "";
-  if (tags.station === "subway" || tags.railway === "station" || tags.railway === "subway_entrance") return "subway";
-  if (tags.amenity === "school" || tags.amenity === "kindergarten") return "school";
-  if (tags.amenity === "hospital" || tags.amenity === "clinic") return "hospital";
-  if (tags.shop === "mall" || tags.shop === "supermarket" || tags.shop === "department_store" || tags.amenity === "marketplace") return "shop";
-  if (tags.leisure === "park") return "park";
-  if (tags.place && /^(suburb|town|village|quarter|neighbourhood)$/.test(tags.place)) return "place";
-  return "";
+function enqueueOverpass(fn) {
+  const next = overpassTail.then(async () => {
+    const wait = overpassGlobalPauseUntil - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, Math.min(wait, 1200)));
+    return fn();
+  });
+  overpassTail = next.catch(() => {}).then(() => new Promise(r => setTimeout(r, 220)));
+  return next;
 }
 
 async function fetchOverpassJson(query) {
+  if (Date.now() < overpassGlobalPauseUntil) throw new Error("OVERPASS_COOLDOWN");
   const endpoints = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -64,17 +62,21 @@ async function fetchOverpassJson(query) {
   let lastErr = null;
   for (const ep of endpoints) {
     const ctrl = new AbortController();
-    const tm = setTimeout(() => ctrl.abort(), 7500);
+    const tm = setTimeout(() => ctrl.abort(), 7000);
     try {
       const r = await fetch(ep, {
         method: "POST",
         body: "data=" + encodeURIComponent(query),
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": "ChinaHousePriceAtlas/2.1 (local-research)",
+          "User-Agent": "ChinaHousePriceAtlas/2.2 (local-research)",
         },
         signal: ctrl.signal,
       });
+      if (r.status === 429) {
+        overpassGlobalPauseUntil = Date.now() + 18000;
+        throw new Error("OVERPASS_429");
+      }
       if (!r.ok) throw new Error(`OVERPASS_${r.status}`);
       return await r.json();
     } catch (e) {
@@ -83,6 +85,7 @@ async function fetchOverpassJson(query) {
       clearTimeout(tm);
     }
   }
+  overpassGlobalPauseUntil = Date.now() + 15000;
   throw lastErr || new Error("overpass_failed");
 }
 
@@ -116,12 +119,12 @@ async function fetchFangHtml(url) {
   }
 }
 
-function sendJson(res, status, obj) {
+function sendJson(res, status, obj, cacheControl = "public, max-age=3600") {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
-    "Cache-Control": "public, max-age=3600",
+    "Cache-Control": cacheControl,
   });
   res.end(body);
 }
@@ -135,71 +138,87 @@ const server = http.createServer(async (req, res) => {
       const s = Number(u.searchParams.get("s")), w = Number(u.searchParams.get("w"));
       const n = Number(u.searchParams.get("n")), e = Number(u.searchParams.get("e"));
       if (![s, w, n, e].every(Number.isFinite) || n <= s || e <= w || (n - s) > 0.08 || (e - w) > 0.08) {
-        return sendJson(res, 400, { ok: false, error: "invalid_bbox" });
+        return sendJson(res, 400, { ok: false, error: "invalid_bbox" }, "no-store");
       }
       const key = `${s.toFixed(3)}:${w.toFixed(3)}:${n.toFixed(3)}:${e.toFixed(3)}`;
       const cached = diskCache.microAreas?.[key];
       if (cached && Date.now() - cached.ts < TTL_MS) {
         return sendJson(res, 200, { ok: true, cached: true, res: cached.res, pois: cached.pois });
       }
-      const q = `[out:json][timeout:6];
-        way["landuse"="residential"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})->.res;
-        .res out body geom qt 95;
-        (
-          node["place"~"suburb|town|village|quarter|neighbourhood"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-          node["station"="subway"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-          node["railway"~"station|subway_entrance"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-          nwr["amenity"~"school|kindergarten|hospital|clinic|marketplace"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-          nwr["shop"~"mall|supermarket|department_store"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-          nwr["leisure"="park"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-        )->.pois;
-        .pois out center qt 130;`;
-      const raw = await fetchOverpassJson(q);
-      const resList = [];
-      const poiList = [];
-      const seenRes = new Set();
-      const seenPoi = new Set();
-      for (const el of raw.elements || []) {
-        const name = String(el.tags?.name || "").trim();
-        if (!name) continue;
-        if (el.tags?.landuse === "residential" && Array.isArray(el.geometry) && el.geometry.length >= 3) {
-          const pts = [];
-          let sumLon = 0, sumLat = 0;
-          const step = el.geometry.length > 28 ? Math.ceil(el.geometry.length / 28) : 1;
-          for (let i = 0; i < el.geometry.length; i += step) {
-            const g = el.geometry[i];
-            if (!Number.isFinite(g.lon) || !Number.isFinite(g.lat)) continue;
-            const [gLon, gLat] = wgs84ToMapGcj(g.lon, g.lat);
-            pts.push([gLon, gLat]);
-            sumLon += gLon; sumLat += gLat;
-          }
-          if (pts.length >= 3) {
-            const cLon = Number((sumLon / pts.length).toFixed(6));
-            const cLat = Number((sumLat / pts.length).toFixed(6));
-            const rk = `${name}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
-            if (!seenRes.has(rk)) {
-              seenRes.add(rk);
-              resList.push({ name, pts, center: [cLon, cLat] });
-            }
-          }
-          continue;
-        }
-        const kind = classifyMicroPoi(el.tags);
-        if (!kind) continue;
-        const pLat = Number(el.lat ?? el.center?.lat), pLon = Number(el.lon ?? el.center?.lon);
-        if (!Number.isFinite(pLon) || !Number.isFinite(pLat)) continue;
-        const [gLon, gLat] = wgs84ToMapGcj(pLon, pLat);
-        const pk = `${kind}:${name}:${gLon.toFixed(3)}:${gLat.toFixed(3)}`;
-        if (seenPoi.has(pk)) continue;
-        seenPoi.add(pk);
-        poiList.push({ kind, name, lon: gLon, lat: gLat });
+      const failUntil = microFailCooldown.get(key) || 0;
+      if (Date.now() < failUntil || Date.now() < overpassGlobalPauseUntil) {
+        return sendJson(res, 200, { ok: false, transient: true, res: [], pois: [] }, "no-store");
       }
-      if (!diskCache.microAreas) diskCache.microAreas = {};
-      const mKeys = Object.keys(diskCache.microAreas);
-      if (mKeys.length > 160) delete diskCache.microAreas[mKeys[0]];
-      diskCache.microAreas[key] = { ts: Date.now(), res: resList, pois: poiList };
-      scheduleSaveCache();
-      return sendJson(res, 200, { ok: true, cached: false, res: resList, pois: poiList });
+
+      let task = inFlightMicro.get(key);
+      if (!task) {
+        const q = `[out:json][timeout:6];
+          way["landuse"="residential"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})->.res;
+          .res out body geom qt 95;
+          (
+            node["place"~"suburb|town|village|quarter|neighbourhood"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+            node["station"="subway"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+            node["railway"~"station|subway_entrance"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+            nwr["amenity"~"school|kindergarten|hospital|clinic|marketplace"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+            nwr["shop"~"mall|supermarket|department_store"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+            nwr["leisure"="park"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
+          )->.pois;
+          .pois out center qt 130;`;
+        task = enqueueOverpass(async () => {
+          const raw = await fetchOverpassJson(q);
+          const resList = [], poiList = [], seenRes = new Set(), seenPoi = new Set();
+          for (const el of raw.elements || []) {
+            const name = String(el.tags?.name || "").trim();
+            if (!name) continue;
+            if (el.tags?.landuse === "residential" && Array.isArray(el.geometry) && el.geometry.length >= 3) {
+              const pts = [];
+              let sumLon = 0, sumLat = 0;
+              const step = el.geometry.length > 28 ? Math.ceil(el.geometry.length / 28) : 1;
+              for (let i = 0; i < el.geometry.length; i += step) {
+                const g = el.geometry[i];
+                if (!Number.isFinite(g.lon) || !Number.isFinite(g.lat)) continue;
+                const [gLon, gLat] = wgs84ToGcj02Coord(g.lon, g.lat);
+                pts.push([gLon, gLat]);
+                sumLon += gLon; sumLat += gLat;
+              }
+              if (pts.length >= 3) {
+                const cLon = Number((sumLon / pts.length).toFixed(6));
+                const cLat = Number((sumLat / pts.length).toFixed(6));
+                const rk = `${name}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
+                if (!seenRes.has(rk)) {
+                  seenRes.add(rk);
+                  resList.push({ name, pts, center: [cLon, cLat] });
+                }
+              }
+              continue;
+            }
+            const kind = classifyMicroPoiTags(el.tags);
+            if (!kind) continue;
+            const pLat = Number(el.lat ?? el.center?.lat), pLon = Number(el.lon ?? el.center?.lon);
+            if (!Number.isFinite(pLon) || !Number.isFinite(pLat)) continue;
+            const [gLon, gLat] = wgs84ToGcj02Coord(pLon, pLat);
+            const pk = `${kind}:${name}:${gLon.toFixed(3)}:${gLat.toFixed(3)}`;
+            if (seenPoi.has(pk)) continue;
+            seenPoi.add(pk);
+            poiList.push({ kind, name, lon: gLon, lat: gLat });
+          }
+          if (!diskCache.microAreas) diskCache.microAreas = {};
+          const mKeys = Object.keys(diskCache.microAreas);
+          if (mKeys.length > 160) delete diskCache.microAreas[mKeys[0]];
+          diskCache.microAreas[key] = { ts: Date.now(), res: resList, pois: poiList };
+          scheduleSaveCache();
+          return { res: resList, pois: poiList };
+        }).finally(() => inFlightMicro.delete(key));
+        inFlightMicro.set(key, task);
+      }
+
+      try {
+        const result = await task;
+        return sendJson(res, 200, { ok: true, cached: false, res: result.res, pois: result.pois });
+      } catch (_) {
+        microFailCooldown.set(key, Date.now() + 60000);
+        return sendJson(res, 200, { ok: false, transient: true, res: [], pois: [] }, "no-store");
+      }
     }
 
     // On-demand API -1.5: Reverse Geocoding for Cursor Dwell (GCJ02 -> WGS84 -> Street/Community/Road)
@@ -213,7 +232,7 @@ const server = http.createServer(async (req, res) => {
       if (cached && Date.now() - cached.ts < TTL_MS) {
         return sendJson(res, 200, { ok: true, cached: true, info: cached.info });
       }
-      const [wLon, wLat] = gcj02ToWgs84(gLon, gLat);
+      const [wLon, wLat] = gcj02ToWgs84Coord(gLon, gLat);
       const ctrl = new AbortController();
       const tm = setTimeout(() => ctrl.abort(), 6500);
       try {
@@ -284,8 +303,7 @@ const server = http.createServer(async (req, res) => {
         const arr = nomRes.ok ? await nomRes.json() : [];
         const results = (Array.isArray(arr) ? arr : []).map(it => {
           const wLon = Number(it.lon), wLat = Number(it.lat);
-          const isTw = wLon >= 119.8 && wLon <= 122.3 && wLat >= 21.7 && wLat <= 25.5;
-          const [gLon, gLat] = isTw ? [wLon, wLat] : wgs84ToGcj02([wLon, wLat]);
+          const [gLon, gLat] = wgs84ToGcj02Coord(wLon, wLat);
           const parts = String(it.display_name || "").split(",").map(s => s.trim()).filter(Boolean);
           return {
             name: parts[0] || q,

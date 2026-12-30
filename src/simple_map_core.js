@@ -490,7 +490,7 @@ function createInteractiveMap(config) {
     --bg-panel: #ffffff;
     --bg-subtle: #f3f7fa;
     --bg-hover: #e9f2f7;
-    --bg-hud: rgba(255, 255, 255, 0.90);
+    --bg-hud: rgba(255, 255, 255, 0.96);
     --ink: #0f222d;
     --ink-secondary: #37505e;
     --ink-muted: #466170;
@@ -508,8 +508,9 @@ function createInteractiveMap(config) {
     --region-stroke: #f4f8fb;
     --label-fill: #132936;
     --label-halo: rgba(255, 255, 255, 0.94);
-    --hud-shadow: 0 8px 24px rgba(15, 34, 45, 0.09);
-    --overlay-opacity: 0.72;
+    --hud-shadow: 0 8px 24px rgba(15, 34, 45, 0.11);
+    --overlay-opacity: 0.30;
+    --compound-fill-opacity: 0.22;
     --label-scale: 1.38;
     --inv-scale: 1;
   }
@@ -519,7 +520,7 @@ function createInteractiveMap(config) {
     --bg-panel: #0f1d2a;
     --bg-subtle: #152738;
     --bg-hover: #1b3247;
-    --bg-hud: rgba(15, 29, 42, 0.90);
+    --bg-hud: rgba(13, 25, 37, 0.95);
     --ink: #e7f1f7;
     --ink-secondary: #b0c7d6;
     --ink-muted: #93afc2;
@@ -556,10 +557,9 @@ function createInteractiveMap(config) {
   .mapShell { position: relative; min-width: 0; height: 100dvh; overflow: hidden; overscroll-behavior: contain; background: radial-gradient(circle at 52% 44%, var(--bg-ocean) 0%, var(--bg-ocean-accent) 100%); }
   svg#map { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
   svg#map.dragging { cursor: grabbing; }
-  #viewport { will-change: transform; }
 
-  /* HUD Overlays */
-  .hudCard { background: var(--bg-hud); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--line); box-shadow: var(--hud-shadow); border-radius: 12px; }
+  /* HUD Overlays (Zero backdrop-filter readbacks for 60fps SVG pan/zoom) */
+  .hudCard { background: var(--bg-hud); border: 1px solid var(--line); box-shadow: var(--hud-shadow); border-radius: 12px; }
   .hudTopStack { position: absolute; z-index: 6; left: 16px; right: 16px; top: 14px; display: flex; flex-direction: column; gap: 7px; pointer-events: none; }
   .hudTopBar { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; pointer-events: none; }
   .hudSubStack { display: flex; flex-direction: column; gap: 7px; pointer-events: none; }
@@ -585,7 +585,7 @@ function createInteractiveMap(config) {
 
   .presetBar { display: flex; gap: 5px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; padding-bottom: 2px; }
   .presetBar::-webkit-scrollbar { display: none; }
-  .presetButton { border: 1px solid var(--line); background: var(--bg-hud); backdrop-filter: blur(8px); color: var(--ink-secondary); height: 27px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s; white-space: nowrap; flex-shrink: 0; }
+  .presetButton { border: 1px solid var(--line); background: var(--bg-hud); color: var(--ink-secondary); height: 27px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s; white-space: nowrap; flex-shrink: 0; }
   .presetButton:hover { border-color: var(--brand); color: var(--ink); }
   .presetButton.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 800; }
 
@@ -661,7 +661,7 @@ function createInteractiveMap(config) {
   .detailDataset { transition: opacity 0.16s; }
   .detailDataset.hidden { display: none; }
   #priceOverlay { transition: opacity 0.15s; }
-  .mapTilesOn #priceOverlay { opacity: var(--overlay-opacity); }
+  .mapTilesOn #priceOverlay, .customOpacityOn #priceOverlay { opacity: var(--overlay-opacity); }
   .region { stroke: var(--region-stroke); stroke-width: 0.85; vector-effect: non-scaling-stroke; paint-order: fill stroke; stroke-linejoin: round; stroke-linecap: round; fill-rule: evenodd; cursor: pointer; transition: opacity 0.14s; }
   svg.dragging .region, .mapShell.isMoving .region { transition: none; pointer-events: none; }
   .coveredByDetail { visibility: hidden; pointer-events: none; }
@@ -671,35 +671,36 @@ function createInteractiveMap(config) {
   #hoverHighlight { stroke: #fbbf24; stroke-width: 2.8; opacity: 0.96; }
   #hoverSubHighlight { fill: rgba(251, 191, 36, 0.14); stroke: #fbbf24; stroke-width: 2.3; stroke-dasharray: 4 2.5; opacity: 0.96; }
   #selectedHighlight { fill: rgba(14, 165, 233, 0.16); stroke: #0ea5e9; stroke-width: 3.4; opacity: 1; }
-  #selectedPulse { stroke: #0ea5e9; stroke-width: 7; opacity: 0.22; animation: selectedPulse 2s ease-in-out infinite; }
+  #selectedPulse { stroke: #0ea5e9; stroke-width: 6.5; opacity: 0.24; }
   .inheritedRegion { stroke-dasharray: 2.6 2; }
-  @keyframes selectedPulse { 0%, 100% { opacity: 0.10; stroke-width: 4.5; } 50% { opacity: 0.28; stroke-width: 7.5; } }
   .dimmed { opacity: 0.14 !important; }
 
   .streetZone { cursor: pointer; stroke: none; fill-opacity: 0.88; transition: fill-opacity 0.14s; }
   svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none; transition: none; }
-  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: 0.78; vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; }
-  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.56); stroke-opacity: 0.82; }
-  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.62); stroke-opacity: 0.82; }
+  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: 0.72; vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; }
+  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: 0.78; }
+  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: 0.78; }
 
-  .resCompound { cursor: pointer; fill-opacity: 0.34; stroke: #0284c7; stroke-width: 1.25; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.12s, stroke-width 0.12s; }
-  [data-theme="dark"] .resCompound { stroke: #38bdf8; fill-opacity: 0.38; }
-  .resCompound:hover, .resCompound.active { fill-opacity: 0.56; stroke: #fbbf24; stroke-width: 2.1; }
+  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: #0284c7; stroke-width: 1.15; stroke-opacity: 0.78; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.12s, stroke-width 0.12s; }
+  [data-theme="dark"] .resCompound { stroke: #38bdf8; }
+  .resCompound:hover, .resCompound.active { fill-opacity: 0.44; stroke: #fbbf24; stroke-width: 2.1; stroke-opacity: 1; }
   svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
 
   .microPoiNode { cursor: pointer; }
   svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
-  .microPoiBg { fill: rgba(15, 34, 45, 0.88); stroke-width: 1.1; }
-  .microPoiNode:hover .microPoiBg { stroke: #fbbf24 !important; stroke-width: 1.7; }
-  .microPoiTxt { font-size: 9.8px; font-weight: 750; fill: #f1f7fb; pointer-events: none; }
+  .microPoiBg { fill: rgba(12, 26, 38, 0.90); stroke-width: 1.15; }
+  .microPoiNode:hover .microPoiBg { stroke: #fbbf24 !important; stroke-width: 1.75; }
+  .microPoiTxt { font-size: 10px; font-weight: 700; fill: #eef6fb; pointer-events: none; }
 
   .cityLabel { font-size: calc(15px * var(--label-scale)); font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
   .detailLabel { display: none; font-size: calc(8.2px * var(--label-scale)); font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
+  .streetModeOn .detailLabel { opacity: 0.50; }
   .plateNode { cursor: pointer; }
   svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
-  .plateBg { fill: var(--bg-panel); fill-opacity: 0.94; stroke: var(--line-strong); stroke-width: 1; }
+  .plateBg { fill: var(--bg-panel); fill-opacity: 0.95; stroke: var(--line-strong); stroke-width: 1; }
   .plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-width: 1.65; fill: var(--brand-soft); }
   .plateTxt { font-size: 11px; font-weight: 750; fill: var(--ink); pointer-events: none; }
+  .plateValSpan { fill: var(--brand-ink); font-weight: 800; }
 
   .tileBuffer { opacity: 0; transition: opacity 0.16s ease; isolation: isolate; }
   .tileBuffer.active { opacity: 0.92; }
@@ -845,12 +846,39 @@ function createInteractiveMap(config) {
   .xqMiniRow { display: flex; justify-content: space-between; gap: 6px; }
   .xqMiniRow b { color: var(--ink); font-weight: 750; white-space: nowrap; }
 
-  /* 5-Dimension Local Home-Buying Advisor & Optional BYOK AI */
-  .adviceBox { background: var(--bg-panel); border: 1px solid var(--line-strong); border-radius: 9px; padding: 10px 11px; display: flex; flex-direction: column; gap: 8px; }
+  /* 5-Dimension Local Home-Buying Advisor, Radar Graphics & Cashflow Bars */
+  .adviceBox { background: var(--bg-panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; }
   .adviceHead { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .adviceTitle { font-size: 12.5px; font-weight: 800; color: var(--ink); }
-  .adviceList { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--ink-secondary); line-height: 1.52; }
-  .adviceList li b { color: var(--ink); }
+  .adviceTitle { font-size: 13px; font-weight: 800; color: var(--ink); }
+  .radarWrap { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 10px; align-items: center; background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
+  .radarSvg { width: 126px; height: 118px; display: block; overflow: visible; }
+  .radarBars { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .radarBarRow { display: grid; grid-template-columns: 48px minmax(0, 1fr) 26px; align-items: center; gap: 6px; font-size: 11px; }
+  .radarBarRow span { color: var(--ink-secondary); font-weight: 700; white-space: nowrap; }
+  .radarBarRow b { text-align: right; color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .radarBarTrack { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .radarBarFill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+  .cashCompareBox { background: var(--bg-panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .cashHead { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 750; color: var(--ink-secondary); }
+  .cashHead b { color: var(--brand-ink); font-weight: 800; }
+  .cashBarRow { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 7px; font-size: 11.5px; }
+  .cashBarRow span { color: var(--ink-muted); font-weight: 700; white-space: nowrap; }
+  .cashBarRow b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cashBarTrack { height: 7px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
+  .cashBarFill { height: 100%; border-radius: 999px; }
+  .diagCardList { display: flex; flex-direction: column; gap: 6px; }
+  .diagCard { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; align-items: flex-start; padding: 7px 9px; border-radius: 8px; background: var(--bg-subtle); border: 1px solid var(--line); }
+  .diagIcon { width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; background: var(--brand-soft); color: var(--brand-ink); flex-shrink: 0; margin-top: 1px; }
+  .diagIcon.good { background: var(--down-bg); color: var(--down); }
+  .diagIcon.warn { background: #fef3c7; color: #b45309; }
+  [data-theme="dark"] .diagIcon.warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+  .diagIcon svg { width: 13.5px; height: 13.5px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .diagBody { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .diagHead { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 12.2px; font-weight: 800; color: var(--ink); line-height: 1.35; }
+  .diagTag { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: var(--bg-panel); border: 1px solid var(--line); color: var(--ink-secondary); }
+  .diagDetail { font-size: 11.5px; color: var(--ink-secondary); line-height: 1.48; }
+  .loadMoreBtn { width: 100%; height: 32px; margin-top: 6px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--bg-subtle); color: var(--brand-ink); font-size: 12px; font-weight: 800; cursor: pointer; }
+  .loadMoreBtn:hover { border-color: var(--brand); background: var(--brand-soft); }
   .aiForm { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
   .aiInput { width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg-subtle); font-size: 12px; }
   .aiGrid2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 6px; }
@@ -983,26 +1011,39 @@ function createInteractiveMap(config) {
   .cmpTable th { color: var(--ink-muted); font-weight: 700; width: 110px; }
   .cmpHeadCell { font-weight: 800; font-size: 13.5px; color: var(--ink); }
 
-  /* Tooltip & Toast */
-  .tooltip { position: fixed; z-index: 20; min-width: 240px; max-width: min(368px, calc(100vw - 20px)); padding: 11px 13px; background: rgba(11, 24, 35, 0.96); color: #f1f7fb; border: 1px solid rgba(125, 211, 252, 0.22); border-radius: 11px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.36); pointer-events: none; display: none; font-size: 12px; line-height: 1.48; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  .tooltip strong { display: block; font-size: 14.5px; margin-bottom: 2px; color: #fff; }
-  .tooltip .tipCrumb { font-size: 11px; color: #94b8cc; font-weight: 650; margin-bottom: 2px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .tooltip .tipTitleRow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+  /* Tooltip & Toast (GPU translate3d positioning, clear visual hierarchy) */
+  .tooltip { position: fixed; z-index: 20; left: 0; top: 0; will-change: transform; min-width: 260px; max-width: min(376px, calc(100vw - 20px)); padding: 11px 13px; background: rgba(11, 23, 34, 0.97); color: #f1f7fb; border: 1px solid rgba(125, 211, 252, 0.28); border-radius: 12px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.40); pointer-events: none; display: none; font-size: 12px; line-height: 1.45; }
+  .tooltip strong { display: block; font-size: 15px; font-weight: 850; margin-bottom: 1px; color: #ffffff; letter-spacing: -0.01em; }
+  .tooltip .tipCrumb { font-size: 11px; color: #8fb1c7; font-weight: 650; margin-bottom: 2px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tooltip .tipTitleRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
   .tooltip .tipTitleRow strong { margin-bottom: 0; }
-  .tooltip .tipBadge { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); white-space: nowrap; flex-shrink: 0; }
-  .tooltip .tipMain { font-size: 13.5px; font-weight: 800; color: #7dd3fc; margin-bottom: 3px; }
-  .tooltip .tipGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 5px 0; padding: 6px 8px; background: rgba(255, 255, 255, 0.06); border-radius: 7px; font-size: 11.4px; }
-  .tooltip .tipGrid > div { min-width: 0; color: #bcd2df; }
-  .tooltip .tipGrid b { display: block; color: #ffffff; font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tooltip .tipSec { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.10); font-size: 11.3px; color: #d3e3ed; line-height: 1.48; }
+  .tooltip .tipBadge { font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); white-space: nowrap; flex-shrink: 0; }
+  .tooltip .tipBadge.good { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.40); }
+  .tooltip .tipBadge.warn { background: rgba(251, 191, 36, 0.18); color: #fcd34d; border-color: rgba(251, 191, 36, 0.40); }
+  .tooltip .tipHeroBox { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 9px; border-radius: 8px; background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(14, 165, 233, 0.05)); border: 1px solid rgba(125, 211, 252, 0.22); margin-bottom: 6px; }
+  .tooltip .tipHeroPrice { font-size: 19px; font-weight: 850; color: #ffffff; letter-spacing: -0.02em; white-space: nowrap; }
+  .tooltip .tipHeroPrice small { font-size: 11px; font-weight: 650; color: #9ec5dc; margin-left: 2px; }
+  .tooltip .tipHeroSub { text-align: right; font-size: 11.2px; color: #cbdce7; line-height: 1.35; }
+  .tooltip .tipHeroSub b { display: block; color: #7dd3fc; font-size: 12.2px; font-weight: 800; }
+  .tooltip .tipMeterWrap { margin-bottom: 6px; }
+  .tooltip .tipMeterHead { display: flex; justify-content: space-between; font-size: 10.5px; color: #98b8cc; margin-bottom: 3px; }
+  .tooltip .tipMeterHead b { color: #e2f1fa; font-weight: 750; }
+  .tooltip .tipMeterTrack { position: relative; height: 5px; border-radius: 999px; background: linear-gradient(90deg, #34d399 0%, #6bc0c4 35%, #f5cf86 68%, #ef4444 100%); }
+  .tooltip .tipMeterPin { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: #ffffff; border: 2px solid #0b1722; box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.55); transform: translate(-50%, -50%); }
+  .tooltip .tipMain { font-size: 13px; font-weight: 800; color: #7dd3fc; margin-bottom: 4px; }
+  .tooltip .tipGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 5px 0; padding: 6px 8px; background: rgba(255, 255, 255, 0.055); border-radius: 7px; font-size: 11px; }
+  .tooltip .tipGrid > div { min-width: 0; color: #9ab8cc; }
+  .tooltip .tipGrid b { display: block; color: #f8fafc; font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .tooltip .tipSec { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.10); font-size: 11.2px; color: #d3e3ed; line-height: 1.45; }
   .tooltip .tipSec b { color: #f8fafc; font-weight: 750; }
-  .tooltip .tipTags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-  .tooltip .tipTag { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.09); color: #e2eff7; }
+  .tooltip .tipTags, .tooltip .tipAmenityRow { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .tooltip .tipTag { display: inline-block; font-size: 10.5px; padding: 1.5px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.09); color: #e2eff7; }
+  .tooltip .tipAmenityChip { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; padding: 2px 6.5px; border-radius: 999px; background: rgba(56, 189, 248, 0.13); border: 1px solid rgba(125, 211, 252, 0.22); color: #e6f4fc; white-space: nowrap; }
   .tooltip .tipRow { display: flex; justify-content: space-between; gap: 8px; font-size: 11.2px; color: #d3e3ed; }
   .tooltip .tipRow b { color: #ffffff; font-weight: 750; white-space: nowrap; }
-  .tooltip .tipFoot { margin-top: 5px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, 0.10); font-size: 10.8px; color: #8fb0c4; display: flex; justify-content: space-between; gap: 6px; }
+  .tooltip .tipFoot { margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, 0.10); font-size: 10.5px; color: #7fa2b8; display: flex; justify-content: space-between; gap: 6px; }
   .tooltip span { display: block; color: #cbdce7; }
-  .tooltip .tipCrumb span, .tooltip .tipTitleRow span, .tooltip .tipTags span, .tooltip .tipRow span, .tooltip .tipFoot span, .tooltip .tipSec span { display: inline; }
+  .tooltip .tipCrumb span, .tooltip .tipTitleRow span, .tooltip .tipTags span, .tooltip .tipAmenityRow span, .tooltip .tipRow span, .tooltip .tipFoot span, .tooltip .tipSec span, .tooltip .tipHeroBox span, .tooltip .tipMeterHead span { display: inline; }
   .toast { position: fixed; z-index: 30; top: 18px; left: 50%; transform: translateX(-50%) translateY(-16px); opacity: 0; pointer-events: none; background: #0f222d; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.22); transition: opacity 0.2s, transform 0.2s; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -1082,7 +1123,7 @@ function createInteractiveMap(config) {
 
       <div id="displayPopover" class="popoverPanel hudCard">
         <div class="popRow"><label for="labelScale">标注字号</label><input id="labelScale" type="range" min="60" max="190" value="100"><span id="labelScaleValue">100%</span></div>
-        <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="15" max="100" value="${config.overlayOpacity ?? 75}"><span id="overlayOpacityValue">${config.overlayOpacity ?? 75}%</span></div>
+        <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="${config.overlayOpacity ?? 30}"><span id="overlayOpacityValue">${config.overlayOpacity ?? 30}%</span></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleLabels" title="显示或隐藏地图文字标注" aria-label="切换标注">标注显示</button>
@@ -1313,6 +1354,7 @@ const projection = ${JSON.stringify({ minX: projection.minX, minY: projection.mi
 const mapBounds = ${JSON.stringify(projection.projectedMapBounds)};
 const minScale = 0.72, maxScale = ${Number(config.maxScale || 2400)}, maxDetailLoadsPerPass = ${Number(config.maxDetailLoadsPerPass || 4)};
 
+${fs.readFileSync(path.join(__dirname, "xiaoqu_parser.js"), "utf8")}
 ${fs.readFileSync(path.join(__dirname, "client_xiaoqu_advisor.js"), "utf8")}
 ${fs.readFileSync(path.join(__dirname, "client_matchmaker_ux.js"), "utf8")}
 ${fs.readFileSync(path.join(__dirname, "client_map_app.js"), "utf8")}
