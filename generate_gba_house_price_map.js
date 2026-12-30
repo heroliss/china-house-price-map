@@ -1300,28 +1300,12 @@ function clampPan() {
   const viewH = view.maxY - view.minY;
   const padX = Math.min(90, viewW * 0.16);
   const padY = Math.min(90, viewH * 0.16);
-  const mapW = (mapBounds.maxX - mapBounds.minX) * state.scale;
-  const mapH = (mapBounds.maxY - mapBounds.minY) * state.scale;
-  const centerX = (view.minX + view.maxX - (mapBounds.minX + mapBounds.maxX) * state.scale) / 2;
-  const centerY = (view.minY + view.maxY - (mapBounds.minY + mapBounds.maxY) * state.scale) / 2;
-  if (mapW <= viewW - padX * 2) {
-    state.x = centerX;
-  } else {
-    state.x = clampValue(
-      state.x,
-      view.maxX - padX - mapBounds.maxX * state.scale,
-      view.minX + padX - mapBounds.minX * state.scale
-    );
-  }
-  if (mapH <= viewH - padY * 2) {
-    state.y = centerY;
-  } else {
-    state.y = clampValue(
-      state.y,
-      view.maxY - padY - mapBounds.maxY * state.scale,
-      view.minY + padY - mapBounds.minY * state.scale
-    );
-  }
+  const limX1 = view.maxX - padX - mapBounds.maxX * state.scale;
+  const limX2 = view.minX + padX - mapBounds.minX * state.scale;
+  const limY1 = view.maxY - padY - mapBounds.maxY * state.scale;
+  const limY2 = view.minY + padY - mapBounds.minY * state.scale;
+  state.x = clampValue(state.x, Math.min(limX1, limX2), Math.max(limX1, limX2));
+  state.y = clampValue(state.y, Math.min(limY1, limY2), Math.max(limY1, limY2));
 }
 function mercatorToLat(y) {
   return (Math.atan(Math.exp(y * Math.PI / 180)) * 2 - Math.PI / 2) * 180 / Math.PI;
@@ -1461,9 +1445,12 @@ function updateTiles() {
       const lat2 = tileYToLat(y + 1, z);
       const p1 = projectLonLat(lon1, lat1);
       const p2 = projectLonLat(lon2, lat2);
+      const tw = p2.x - p1.x;
+      const th = p2.y - p1.y;
+      const seamPad = Math.min(tw * 0.0025, 0.4 / Math.max(1, state.scale));
       const url = tileUrl(x, y, z);
       urls.push(url);
-      tiles.push('<image class="tileImage" href="' + url + '" x="' + p1.x + '" y="' + p1.y + '" width="' + (p2.x - p1.x) + '" height="' + (p2.y - p1.y) + '" preserveAspectRatio="none"></image>');
+      tiles.push('<image class="tileImage" href="' + url + '" x="' + p1.x.toFixed(6) + '" y="' + p1.y.toFixed(6) + '" width="' + (tw + seamPad).toFixed(6) + '" height="' + (th + seamPad).toFixed(6) + '" preserveAspectRatio="none"></image>');
     }
   }
   const markup = tiles.join('');

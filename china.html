@@ -810,7 +810,7 @@
       <b>多源融合与同源标尺校准：</b>城市与区县二手挂牌均价以禧泰数据/中国房价行情为主标尺，深度融合聚汇数据（368 城 + <b>1027 个核心区县</b>独立实测在售新房均价、同比、租售比、房价收入比、十年峰值回撤及 1380 条月度走势）与房天下核心街道/商圈样本（3783 个街道板块均经同城配对中位系数校准）。<br>
       <b>港澳台细分折算：</b>香港 18 区按差估署（RVD）与中原指数（CCL）折算人民币/㎡；澳门 8 堂区按统计暨普查局（DSEC）折算；台湾细化至 366 个乡镇市区，按内政部实价登录折算。<br>
       <b>空间决策工具箱：</b>支持 <b>八维着色切换</b>（含四户型实时月租参考、十年峰值回撤与一二手价差）、<b>买房/租房双视角与3步新手智能找房</b>、<b>任意起点+随缩放13档自适应通勤圈（800km至100m）</b>、<b>近12个月时光机动态回放</b> 及 <b>多区域走势同图指数对比</b>。<br>
-      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 05:37 北京时间。
+      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 11:39 北京时间。
     </div>
     </div>
   </aside>
@@ -5076,12 +5076,25 @@ function viewMetrics() {
   const rect = svg.getBoundingClientRect(), box = svg.viewBox.baseVal;
   const scale = Math.min(rect.width / box.width, rect.height / box.height) || 1;
   const drawnW = box.width * scale, drawnH = box.height * scale;
-  return (viewMetricCache = { box, scale, offsetX: rect.left + (rect.width - drawnW) / 2, offsetY: rect.top + (rect.height - drawnH) / 2 });
+  return (viewMetricCache = { rect, box, scale, offsetX: rect.left + (rect.width - drawnW) / 2, offsetY: rect.top + (rect.height - drawnH) / 2 });
 }
 function clientToSvg(clientX, clientY) { const m = viewMetrics(); return { x: m.box.x + (clientX - m.offsetX) / m.scale, y: m.box.y + (clientY - m.offsetY) / m.scale }; }
 function clientDeltaToSvg(dx, dy) { const m = viewMetrics(); return { x: dx / m.scale, y: dy / m.scale }; }
 function svgToContent(point) { return { x: (point.x - state.x) / state.scale, y: (point.y - state.y) / state.scale }; }
-function svgVisibleBox() { const box = svg.viewBox.baseVal; return { minX: box.x, minY: box.y, maxX: box.x + box.width, maxY: box.y + box.height }; }
+function svgVisibleBox() {
+  const m = viewMetrics();
+  if (!m.rect || m.rect.width <= 0 || m.rect.height <= 0) {
+    return { minX: m.box.x, minY: m.box.y, maxX: m.box.x + m.box.width, maxY: m.box.y + m.box.height };
+  }
+  const tl = clientToSvg(m.rect.left, m.rect.top);
+  const br = clientToSvg(m.rect.right, m.rect.bottom);
+  return {
+    minX: Math.min(tl.x, br.x),
+    minY: Math.min(tl.y, br.y),
+    maxX: Math.max(tl.x, br.x),
+    maxY: Math.max(tl.y, br.y),
+  };
+}
 function svgCenterPoint() { const box = svg.viewBox.baseVal; return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }
 function invalidateViewMetrics() { viewMetricCache = null; }
 
@@ -5089,11 +5102,12 @@ function clampValue(v, min, max) { return Math.max(min, Math.min(max, v)); }
 function clampPan() {
   const view = svgVisibleBox(), viewW = view.maxX - view.minX, viewH = view.maxY - view.minY;
   const padX = Math.min(90, viewW * 0.16), padY = Math.min(90, viewH * 0.16);
-  const mapW = (mapBounds.maxX - mapBounds.minX) * state.scale, mapH = (mapBounds.maxY - mapBounds.minY) * state.scale;
-  const centerX = (view.minX + view.maxX - (mapBounds.minX + mapBounds.maxX) * state.scale) / 2;
-  const centerY = (view.minY + view.maxY - (mapBounds.minY + mapBounds.maxY) * state.scale) / 2;
-  state.x = mapW <= viewW - padX * 2 ? centerX : clampValue(state.x, view.maxX - padX - mapBounds.maxX * state.scale, view.minX + padX - mapBounds.minX * state.scale);
-  state.y = mapH <= viewH - padY * 2 ? centerY : clampValue(state.y, view.maxY - padY - mapBounds.maxY * state.scale, view.minY + padY - mapBounds.minY * state.scale);
+  const limX1 = view.maxX - padX - mapBounds.maxX * state.scale;
+  const limX2 = view.minX + padX - mapBounds.minX * state.scale;
+  const limY1 = view.maxY - padY - mapBounds.maxY * state.scale;
+  const limY2 = view.minY + padY - mapBounds.minY * state.scale;
+  state.x = clampValue(state.x, Math.min(limX1, limX2), Math.max(limX1, limX2));
+  state.y = clampValue(state.y, Math.min(limY1, limY2), Math.max(limY1, limY2));
 }
 
 function mercatorToLat(y) { return ((Math.atan(Math.exp((y * Math.PI) / 180)) * 2 - Math.PI / 2) * 180) / Math.PI; }
@@ -5145,9 +5159,9 @@ function updateTiles() {
   const north = Math.max(-85, Math.min(85, Math.max(nw[1], se[1]))), south = Math.max(-85, Math.min(85, Math.min(nw[1], se[1])));
   let z = Math.max(4, Math.min(18, Math.round(5.1 + Math.log2(state.scale))));
   let x0 = lonToTileX(west, z), x1 = lonToTileX(east, z), y0 = latToTileY(north, z), y1 = latToTileY(south, z);
-  while ((x1 - x0 + 1) * (y1 - y0 + 1) > 108 && z > 4) { z -= 1; x0 = lonToTileX(west, z); x1 = lonToTileX(east, z); y0 = latToTileY(north, z); y1 = latToTileY(south, z); }
+  const padTiles = 1;
+  while ((x1 - x0 + 1 + padTiles * 2) * (y1 - y0 + 1 + padTiles * 2) > 144 && z > 4) { z -= 1; x0 = lonToTileX(west, z); x1 = lonToTileX(east, z); y0 = latToTileY(north, z); y1 = latToTileY(south, z); }
   const n = Math.pow(2, z);
-  const padTiles = (x1 - x0 + 1) * (y1 - y0 + 1) <= 56 ? 1 : 0;
   const xStart = Math.max(0, x0 - padTiles), xEnd = Math.min(n - 1, x1 + padTiles), yStart = Math.max(0, y0 - padTiles), yEnd = Math.min(n - 1, y1 + padTiles);
   const tileKey = [z, xStart, xEnd, yStart, yEnd].join(":");
   if (tileKey === lastTileKey || tileKey === pendingTileKey) return;
@@ -5865,7 +5879,12 @@ function applyTransform(options = {}) {
   clampPan();
   viewport.setAttribute("transform", "translate(" + state.x + " " + state.y + ") scale(" + state.scale + ")");
   if (commuteActive) renderCommuteOverlay();
-  if (options.deferHeavy) return;
+  if (options.deferHeavy) {
+    if (tilesVisible && !tileUpdateTimer) {
+      tileUpdateTimer = setTimeout(() => { tileUpdateTimer = 0; updateTiles(); }, 120);
+    }
+    return;
+  }
   updateDetailVisibility();
   if (!options.skipLoadDetails) maybeLoadDetails();
   renderStreetSubRegions();
@@ -6714,6 +6733,8 @@ function exportMapPng() {
   try {
     const rect = svg.getBoundingClientRect();
     const clone = svg.cloneNode(true);
+    clone.setAttribute("width", String(Math.round(rect.width)));
+    clone.setAttribute("height", String(Math.round(rect.height)));
     clone.setAttribute("data-theme", document.documentElement.dataset.theme || "light");
     clone.style.setProperty("--label-scale", labelScale.toFixed(2));
     clone.querySelectorAll("image.tileImage").forEach(el => el.remove()); // Avoid cross-origin taint if tiles active
@@ -6721,8 +6742,8 @@ function exportMapPng() {
     styleEl.textContent = Array.from(document.querySelectorAll("style")).map(s => s.textContent).join("\n");
     clone.insertBefore(styleEl, clone.firstChild);
     const bgRect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    const vb = svg.viewBox.baseVal;
-    bgRect.setAttribute("x", vb.x); bgRect.setAttribute("y", vb.y); bgRect.setAttribute("width", vb.width); bgRect.setAttribute("height", vb.height);
+    const vis = svgVisibleBox();
+    bgRect.setAttribute("x", vis.minX); bgRect.setAttribute("y", vis.minY); bgRect.setAttribute("width", vis.maxX - vis.minX); bgRect.setAttribute("height", vis.maxY - vis.minY);
     bgRect.setAttribute("fill", getComputedStyle(document.documentElement).getPropertyValue("--bg-ocean").trim() || "#e6eff5");
     clone.insertBefore(bgRect, clone.firstChild.nextSibling);
     const xml = new XMLSerializer().serializeToString(clone);
@@ -6932,6 +6953,18 @@ window.addEventListener("pointerup", endPointer);
 window.addEventListener("pointercancel", endPointer);
 window.addEventListener("scroll", invalidateViewMetrics, { passive: true });
 window.addEventListener("resize", () => { invalidateViewMetrics(); scheduleTransform({ forceLabels: true, immediateTiles: true }); });
+if (typeof ResizeObserver !== "undefined" && mapShell) {
+  let roTimer = 0;
+  new ResizeObserver(() => {
+    invalidateViewMetrics();
+    if (roTimer) clearTimeout(roTimer);
+    roTimer = setTimeout(() => {
+      roTimer = 0;
+      invalidateViewMetrics();
+      scheduleTransform({ forceLabels: true, immediateTiles: true });
+    }, 60);
+  }).observe(mapShell);
+}
 
 // UI Control Bindings
 document.getElementById("zoomIn").onclick = () => { cancelMoveAnimation(); zoom(1.28); };
