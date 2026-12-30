@@ -721,8 +721,8 @@ function createInteractiveMap(config) {
   .metroLineShield { pointer-events: none; }
   .metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
 
-  .cityLabel { font-size: calc(15px * var(--label-scale)); font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
-  .detailLabel { display: none; font-size: calc(8.2px * var(--label-scale)); font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
+  .cityLabel { font-size: 20.7px; font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
+  .detailLabel { display: none; font-size: 11.3px; font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
   .streetModeOn .detailLabel { opacity: 0.50; }
   .plateNode { cursor: pointer; }
   svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
@@ -760,6 +760,21 @@ function createInteractiveMap(config) {
   .bgSegBtns { display: inline-grid; grid-template-columns: repeat(3, 1fr); gap: 3px; flex: 1 1 auto; }
   .bgSegBtns .scaleModeBtn { height: 25px; padding: 0 4px; text-align: center; border-radius: 7px; }
   .legendFootLeft { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .labelPanel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 342px; padding: 12px 14px; display: none; flex-direction: column; gap: 9px; }
+  .labelPanel.open { display: flex; }
+  .lblPresetBar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .lblPresetBtn { border: 1px solid var(--line); background: var(--bg-subtle); color: var(--ink-secondary); height: 25px; border-radius: 6px; font-size: 11.5px; font-weight: 750; cursor: pointer; }
+  .lblPresetBtn:hover, .lblPresetBtn.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 800; }
+  .lblSecTitle { font-size: 11px; font-weight: 800; color: var(--ink-muted); display: flex; justify-content: space-between; align-items: center; }
+  .lblCatList { display: flex; flex-direction: column; gap: 6px; }
+  .lblCatRow { display: grid; grid-template-columns: 84px minmax(0, 1fr) 40px; align-items: center; gap: 7px; font-size: 12px; }
+  .lblCatRow input[type="range"] { width: 100%; accent-color: var(--brand); cursor: pointer; }
+  .lblCatRow span { text-align: right; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .lblCatToggle { border: 1px solid var(--line-strong); background: var(--bg-subtle); color: var(--ink); height: 24px; padding: 0 6px; border-radius: 6px; font-size: 11.2px; font-weight: 750; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.14s, border-color 0.14s, background 0.14s; }
+  .lblCatToggle.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
+  .lblCatToggle.off { opacity: 0.45; text-decoration: line-through; }
+  .popJumpBtn { width: 100%; height: 30px; border: 1px solid var(--line-strong); background: var(--bg-subtle); color: var(--ink); border-radius: 7px; padding: 0 10px; font-size: 12px; font-weight: 750; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+  .popJumpBtn:hover { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
   .homoHintBtn { border: 1px solid var(--accent); background: rgba(217, 119, 6, 0.14); color: var(--accent); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 10.8px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   [data-theme="dark"] .homoHintBtn { color: #fcd34d; background: rgba(251, 191, 36, 0.16); }
   .dualRangeBar { margin-top: 7px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
@@ -987,7 +1002,7 @@ function createInteractiveMap(config) {
   .rentLayoutBtn { border: 1px solid var(--line); background: var(--bg-panel); color: var(--ink-secondary); height: 26px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 750; cursor: pointer; }
   .rentLayoutBtn:hover, .rentLayoutBtn.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 800; }
   .popDivider { height: 1px; background: var(--line); margin: 4px 0; }
-  .popActionsGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .popActionsGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .popActionsGrid .toolBtn { width: 100%; justify-content: center; height: 31px; font-size: 12px; border: 1px solid var(--line); }
   .popLinksRow { display: flex; flex-direction: column; gap: 5px; }
   .popExtLink { display: flex; justify-content: space-between; align-items: center; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg-subtle); color: var(--ink-secondary); font-size: 12px; font-weight: 750; text-decoration: none; transition: border-color 0.14s, color 0.14s, background 0.14s; }
@@ -1167,18 +1182,53 @@ function createInteractiveMap(config) {
         <button class="toolBtn" id="toggleRadius" title="15/30/50km 都市通勤圈与跨区低价洼地测距" aria-label="通勤圈测距"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg><span class="btnTxt">通勤圈</span></button>
         <button class="toolBtn" id="toggleTimeline" title="近12个月房价动态回放时光机" aria-label="时光轴回放"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="btnTxt">时光轴</span></button>
         <button class="toolBtn" id="toggleBudget" title="按预算或置业模型在地图高亮筛选区域" aria-label="预算筛选"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16.5 7.5"/><circle cx="12" cy="12" r="2"/></svg><span class="btnTxt">筛选</span></button>
-        <button class="toolBtn" id="toggleDisplay" title="显示设置、标注开关与导出高清图片" aria-label="显示与导出"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg><span class="btnTxt">更多</span></button>
+        <button class="toolBtn" id="toggleLabelPanel" title="地图各类标签大小拖动、缩放自适应与分类开关" aria-label="标注大小设置"><svg viewBox="0 0 24 24"><path d="M4 19L9.5 5h1L16 19M6.2 14h7.6M17.5 19v-7.5a2.5 2.5 0 0 1 5 0V19M17.5 15.5h5"/></svg><span class="btnTxt">标注</span></button>
+        <button class="toolBtn" id="toggleDisplay" title="显示设置、底色模式与导出高清图片" aria-label="显示与导出"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg><span class="btnTxt">更多</span></button>
         <button class="toolBtn" id="toggleTheme" title="切换深色/浅色主题" aria-label="切换主题"><svg id="themeIcon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
         <button class="toolBtn" id="toggleSidebar" title="收起或展开右侧数据工作台" aria-label="收放侧栏"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg></button>
       </div>
 
+      <div id="labelPopover" class="labelPanel hudCard" aria-label="地图标签大小与自适应设置">
+        <div class="budgetHead">
+          <span>地图标签大小与自适应</span>
+          <div style="display:inline-flex;gap:6px;align-items:center">
+            <button type="button" class="scaleModeBtn active" id="toggleLabels" title="一键显示或隐藏全图文字标注">总开关:开</button>
+            <button type="button" id="resetLabelCfg" class="linkBtn" title="恢复所有标签大小与自适应默认设置">重置</button>
+          </div>
+        </div>
+        <div class="lblPresetBar" role="group" aria-label="一键字号预设">
+          <button type="button" class="lblPresetBtn" data-lpreset="80">紧凑 80%</button>
+          <button type="button" class="lblPresetBtn active" data-lpreset="100">标准 100%</button>
+          <button type="button" class="lblPresetBtn" data-lpreset="125">清晰 125%</button>
+          <button type="button" class="lblPresetBtn" data-lpreset="155">大字 155%</button>
+        </div>
+        <div class="bgSegRow">
+          <span>随缩放变化</span>
+          <div class="bgSegBtns" role="group" aria-label="随地图缩放自动变尺寸模式">
+            <button type="button" id="lblAutoSmart" class="scaleModeBtn active" title="拉远紧凑防遮挡，拉近自然变大并按地块/枢纽层级分级">智能呼吸</button>
+            <button type="button" id="lblAutoStrong" class="scaleModeBtn" title="更大动态缩放幅度，强化远近层次对比">强层次</button>
+            <button type="button" id="lblAutoFixed" class="scaleModeBtn" title="关闭缩放曲线，严格按滑块比例锁定屏幕尺寸">固定尺寸</button>
+          </div>
+        </div>
+        <div class="popRow"><label for="labelScale">全局总大小</label><input id="labelScale" type="range" min="50" max="200" step="5" value="100" title="双击滑块复位至100%"><span id="labelScaleValue">100%</span></div>
+        <div class="popRow"><label for="labelDensity">标签疏密</label><input id="labelDensity" type="range" min="55" max="160" step="5" value="100" title="调节标签碰撞间距与同屏展示上限，双击复位"><span id="labelDensityValue">100%</span></div>
+        <div class="popDivider"></div>
+        <div class="lblSecTitle"><span>分类独立调节</span><small style="font-weight:600">点左侧可开关 · 双击滑块复位</small></div>
+        <div class="lblCatList">
+          <div class="lblCatRow"><button type="button" id="catToggleRegion" class="lblCatToggle active" data-lcat="region">✓ 省市/区县</button><input id="lblScaleRegion" data-lcat="region" type="range" min="50" max="200" step="5" value="100"><span id="lblValRegion">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catToggleStreet" class="lblCatToggle active" data-lcat="street">✓ 街道/商圈</button><input id="lblScaleStreet" data-lcat="street" type="range" min="50" max="200" step="5" value="100"><span id="lblValStreet">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catToggleComm" class="lblCatToggle active" data-lcat="comm">✓ 小区/地块</button><input id="lblScaleComm" data-lcat="comm" type="range" min="50" max="200" step="5" value="100"><span id="lblValComm">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catToggleMetro" class="lblCatToggle active" data-lcat="metro">✓ 地铁/线路</button><input id="lblScaleMetro" data-lcat="metro" type="range" min="50" max="200" step="5" value="100"><span id="lblValMetro">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catTogglePoi" class="lblCatToggle active" data-lcat="poi">✓ 学校/配套</button><input id="lblScalePoi" data-lcat="poi" type="range" min="50" max="200" step="5" value="100"><span id="lblValPoi">100%</span></div>
+        </div>
+      </div>
+
       <div id="displayPopover" class="popoverPanel hudCard">
-        <div class="popRow"><label for="labelScale">标注字号</label><input id="labelScale" type="range" min="60" max="190" value="100"><span id="labelScaleValue">100%</span></div>
+        <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标签大小拖动与分类自适应</span><span>展开 ▸</span></button>
         <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="${config.overlayOpacity ?? 30}"><span id="overlayOpacityValue">${config.overlayOpacity ?? 30}%</span></div>
         <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
-          <button class="toolBtn active" id="toggleLabels" title="显示或隐藏地图文字标注" aria-label="切换标注">标注显示</button>
           <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道分片、小区地块与周边配套" aria-label="自动下钻细化">街区/小区</button>
           <button class="toolBtn" id="exportPng" title="导出当前地图高清PNG图片" aria-label="导出高清图">导出图片</button>
         </div>

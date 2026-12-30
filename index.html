@@ -243,8 +243,8 @@
   .metroLineShield { pointer-events: none; }
   .metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
 
-  .cityLabel { font-size: calc(15px * var(--label-scale)); font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
-  .detailLabel { display: none; font-size: calc(8.2px * var(--label-scale)); font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
+  .cityLabel { font-size: 20.7px; font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
+  .detailLabel { display: none; font-size: 11.3px; font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
   .streetModeOn .detailLabel { opacity: 0.50; }
   .plateNode { cursor: pointer; }
   svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
@@ -282,6 +282,21 @@
   .bgSegBtns { display: inline-grid; grid-template-columns: repeat(3, 1fr); gap: 3px; flex: 1 1 auto; }
   .bgSegBtns .scaleModeBtn { height: 25px; padding: 0 4px; text-align: center; border-radius: 7px; }
   .legendFootLeft { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .labelPanel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 342px; padding: 12px 14px; display: none; flex-direction: column; gap: 9px; }
+  .labelPanel.open { display: flex; }
+  .lblPresetBar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .lblPresetBtn { border: 1px solid var(--line); background: var(--bg-subtle); color: var(--ink-secondary); height: 25px; border-radius: 6px; font-size: 11.5px; font-weight: 750; cursor: pointer; }
+  .lblPresetBtn:hover, .lblPresetBtn.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 800; }
+  .lblSecTitle { font-size: 11px; font-weight: 800; color: var(--ink-muted); display: flex; justify-content: space-between; align-items: center; }
+  .lblCatList { display: flex; flex-direction: column; gap: 6px; }
+  .lblCatRow { display: grid; grid-template-columns: 84px minmax(0, 1fr) 40px; align-items: center; gap: 7px; font-size: 12px; }
+  .lblCatRow input[type="range"] { width: 100%; accent-color: var(--brand); cursor: pointer; }
+  .lblCatRow span { text-align: right; font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .lblCatToggle { border: 1px solid var(--line-strong); background: var(--bg-subtle); color: var(--ink); height: 24px; padding: 0 6px; border-radius: 6px; font-size: 11.2px; font-weight: 750; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.14s, border-color 0.14s, background 0.14s; }
+  .lblCatToggle.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
+  .lblCatToggle.off { opacity: 0.45; text-decoration: line-through; }
+  .popJumpBtn { width: 100%; height: 30px; border: 1px solid var(--line-strong); background: var(--bg-subtle); color: var(--ink); border-radius: 7px; padding: 0 10px; font-size: 12px; font-weight: 750; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+  .popJumpBtn:hover { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
   .homoHintBtn { border: 1px solid var(--accent); background: rgba(217, 119, 6, 0.14); color: var(--accent); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 10.8px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   [data-theme="dark"] .homoHintBtn { color: #fcd34d; background: rgba(251, 191, 36, 0.16); }
   .dualRangeBar { margin-top: 7px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
@@ -509,7 +524,7 @@
   .rentLayoutBtn { border: 1px solid var(--line); background: var(--bg-panel); color: var(--ink-secondary); height: 26px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 750; cursor: pointer; }
   .rentLayoutBtn:hover, .rentLayoutBtn.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 800; }
   .popDivider { height: 1px; background: var(--line); margin: 4px 0; }
-  .popActionsGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .popActionsGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .popActionsGrid .toolBtn { width: 100%; justify-content: center; height: 31px; font-size: 12px; border: 1px solid var(--line); }
   .popLinksRow { display: flex; flex-direction: column; gap: 5px; }
   .popExtLink { display: flex; justify-content: space-between; align-items: center; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg-subtle); color: var(--ink-secondary); font-size: 12px; font-weight: 750; text-decoration: none; transition: border-color 0.14s, color 0.14s, background 0.14s; }
@@ -689,18 +704,53 @@
         <button class="toolBtn" id="toggleRadius" title="15/30/50km 都市通勤圈与跨区低价洼地测距" aria-label="通勤圈测距"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg><span class="btnTxt">通勤圈</span></button>
         <button class="toolBtn" id="toggleTimeline" title="近12个月房价动态回放时光机" aria-label="时光轴回放"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="btnTxt">时光轴</span></button>
         <button class="toolBtn" id="toggleBudget" title="按预算或置业模型在地图高亮筛选区域" aria-label="预算筛选"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16.5 7.5"/><circle cx="12" cy="12" r="2"/></svg><span class="btnTxt">筛选</span></button>
-        <button class="toolBtn" id="toggleDisplay" title="显示设置、标注开关与导出高清图片" aria-label="显示与导出"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg><span class="btnTxt">更多</span></button>
+        <button class="toolBtn" id="toggleLabelPanel" title="地图各类标签大小拖动、缩放自适应与分类开关" aria-label="标注大小设置"><svg viewBox="0 0 24 24"><path d="M4 19L9.5 5h1L16 19M6.2 14h7.6M17.5 19v-7.5a2.5 2.5 0 0 1 5 0V19M17.5 15.5h5"/></svg><span class="btnTxt">标注</span></button>
+        <button class="toolBtn" id="toggleDisplay" title="显示设置、底色模式与导出高清图片" aria-label="显示与导出"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg><span class="btnTxt">更多</span></button>
         <button class="toolBtn" id="toggleTheme" title="切换深色/浅色主题" aria-label="切换主题"><svg id="themeIcon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
         <button class="toolBtn" id="toggleSidebar" title="收起或展开右侧数据工作台" aria-label="收放侧栏"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg></button>
       </div>
 
+      <div id="labelPopover" class="labelPanel hudCard" aria-label="地图标签大小与自适应设置">
+        <div class="budgetHead">
+          <span>地图标签大小与自适应</span>
+          <div style="display:inline-flex;gap:6px;align-items:center">
+            <button type="button" class="scaleModeBtn active" id="toggleLabels" title="一键显示或隐藏全图文字标注">总开关:开</button>
+            <button type="button" id="resetLabelCfg" class="linkBtn" title="恢复所有标签大小与自适应默认设置">重置</button>
+          </div>
+        </div>
+        <div class="lblPresetBar" role="group" aria-label="一键字号预设">
+          <button type="button" class="lblPresetBtn" data-lpreset="80">紧凑 80%</button>
+          <button type="button" class="lblPresetBtn active" data-lpreset="100">标准 100%</button>
+          <button type="button" class="lblPresetBtn" data-lpreset="125">清晰 125%</button>
+          <button type="button" class="lblPresetBtn" data-lpreset="155">大字 155%</button>
+        </div>
+        <div class="bgSegRow">
+          <span>随缩放变化</span>
+          <div class="bgSegBtns" role="group" aria-label="随地图缩放自动变尺寸模式">
+            <button type="button" id="lblAutoSmart" class="scaleModeBtn active" title="拉远紧凑防遮挡，拉近自然变大并按地块/枢纽层级分级">智能呼吸</button>
+            <button type="button" id="lblAutoStrong" class="scaleModeBtn" title="更大动态缩放幅度，强化远近层次对比">强层次</button>
+            <button type="button" id="lblAutoFixed" class="scaleModeBtn" title="关闭缩放曲线，严格按滑块比例锁定屏幕尺寸">固定尺寸</button>
+          </div>
+        </div>
+        <div class="popRow"><label for="labelScale">全局总大小</label><input id="labelScale" type="range" min="50" max="200" step="5" value="100" title="双击滑块复位至100%"><span id="labelScaleValue">100%</span></div>
+        <div class="popRow"><label for="labelDensity">标签疏密</label><input id="labelDensity" type="range" min="55" max="160" step="5" value="100" title="调节标签碰撞间距与同屏展示上限，双击复位"><span id="labelDensityValue">100%</span></div>
+        <div class="popDivider"></div>
+        <div class="lblSecTitle"><span>分类独立调节</span><small style="font-weight:600">点左侧可开关 · 双击滑块复位</small></div>
+        <div class="lblCatList">
+          <div class="lblCatRow"><button type="button" id="catToggleRegion" class="lblCatToggle active" data-lcat="region">✓ 省市/区县</button><input id="lblScaleRegion" data-lcat="region" type="range" min="50" max="200" step="5" value="100"><span id="lblValRegion">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catToggleStreet" class="lblCatToggle active" data-lcat="street">✓ 街道/商圈</button><input id="lblScaleStreet" data-lcat="street" type="range" min="50" max="200" step="5" value="100"><span id="lblValStreet">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catToggleComm" class="lblCatToggle active" data-lcat="comm">✓ 小区/地块</button><input id="lblScaleComm" data-lcat="comm" type="range" min="50" max="200" step="5" value="100"><span id="lblValComm">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catToggleMetro" class="lblCatToggle active" data-lcat="metro">✓ 地铁/线路</button><input id="lblScaleMetro" data-lcat="metro" type="range" min="50" max="200" step="5" value="100"><span id="lblValMetro">100%</span></div>
+          <div class="lblCatRow"><button type="button" id="catTogglePoi" class="lblCatToggle active" data-lcat="poi">✓ 学校/配套</button><input id="lblScalePoi" data-lcat="poi" type="range" min="50" max="200" step="5" value="100"><span id="lblValPoi">100%</span></div>
+        </div>
+      </div>
+
       <div id="displayPopover" class="popoverPanel hudCard">
-        <div class="popRow"><label for="labelScale">标注字号</label><input id="labelScale" type="range" min="60" max="190" value="100"><span id="labelScaleValue">100%</span></div>
+        <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标签大小拖动与分类自适应</span><span>展开 ▸</span></button>
         <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="30"><span id="overlayOpacityValue">30%</span></div>
         <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
-          <button class="toolBtn active" id="toggleLabels" title="显示或隐藏地图文字标注" aria-label="切换标注">标注显示</button>
           <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道分片、小区地块与周边配套" aria-label="自动下钻细化">街区/小区</button>
           <button class="toolBtn" id="exportPng" title="导出当前地图高清PNG图片" aria-label="导出高清图">导出图片</button>
         </div>
@@ -920,7 +970,7 @@
       <b>多源融合与同源标尺校准：</b>城市与区县二手挂牌均价以禧泰数据/中国房价行情为主标尺，深度融合聚汇数据（368 城 + <b>1027 个核心区县</b>独立实测在售新房均价、同比、租售比、房价收入比、十年峰值回撤及 1380 条月度走势）与房天下核心街道/商圈样本（3783 个街道板块均经同城配对中位系数校准）。<br>
       <b>港澳台细分折算：</b>香港 18 区按差估署（RVD）与中原指数（CCL）折算人民币/㎡；澳门 8 堂区按统计暨普查局（DSEC）折算；台湾细化至 366 个乡镇市区，按内政部实价登录折算。<br>
       <b>空间决策工具箱：</b>支持 <b>八维着色切换</b>（含四户型实时月租参考、十年峰值回撤与一二手价差）、<b>买房/租房双视角与3步新手智能找房</b>、<b>任意起点+随缩放13档自适应通勤圈（800km至100m）</b>、<b>近12个月时光机动态回放</b> 及 <b>多区域走势同图指数对比</b>。<br>
-      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 13:53 北京时间。
+      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 14:19 北京时间。
     </div>
     </div>
   </aside>
@@ -2247,11 +2297,15 @@ function getViewportLabelFactor() {
   return Math.max(1, Math.min(1.65, (rect.width * rect.height) / (1280 * 800)));
 }
 
+function getEffectiveLabelBudgetFactor() {
+  return typeof getLabelDensityBudgetFactor === "function" ? getLabelDensityBudgetFactor() : getViewportLabelFactor();
+}
+
 // Render Community Pins onto #communityPinLayer across ALL visible hydrated plates/districts
 function renderCommunityPins(sharedBoxes = null) {
   if (!communityPinLayer) return;
   renderedCommPinsByKey.clear();
-  if (!fineModeEnabled || state.scale < 11) {
+  if (!fineModeEnabled || state.scale < 11 || (typeof isLabelCatVisible === "function" && !isLabelCatVisible("comm"))) {
     if (communityPinLayer.innerHTML) communityPinLayer.innerHTML = "";
     return;
   }
@@ -2322,13 +2376,13 @@ function renderCommunityPins(sharedBoxes = null) {
     return;
   }
 
-  const inv = 1 / state.scale;
   const curPlace = activeId ? placeById.get(activeId) : null;
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   const htmlParts = [];
-  const vpFactor = getViewportLabelFactor();
-  const maxPins = Math.round((state.scale >= 45 ? 34 : state.scale >= 24 ? 22 : 12) * vpFactor);
+  const budgetFactor = getEffectiveLabelBudgetFactor();
+  const maxPins = Math.round((state.scale >= 45 ? 34 : state.scale >= 24 ? 22 : 12) * budgetFactor);
+  const pad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2) : 2;
 
   for (let i = 0; i < candidates.length && htmlParts.length < maxPins; i += 1) {
     const xq = candidates[i];
@@ -2339,8 +2393,10 @@ function renderCommunityPins(sharedBoxes = null) {
     const cleanCommName = formatSmartBadgeName(xq.name, 26, nearDist?.city || "");
     const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commPin", { isSelected: xq.isSelected }) : 1;
+    const nodeScale = sMul / state.scale;
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
-    const box = { minX: sx - w / 2 - 2, maxX: sx + w / 2 + 2, minY: sy - 25, maxY: sy + 5 };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 22.5 * sMul - pad, maxY: sy + 5 * sMul + pad };
     let collided = false;
     if (!xq.isSelected) {
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -2355,7 +2411,7 @@ function renderCommunityPins(sharedBoxes = null) {
       ? `${escapeHtml(cleanCommName)} <tspan fill="${xq.isSelected ? "#fef08a" : "#7dd3fc"}">${escapeHtml(valStr)}</tspan>`
       : escapeHtml(cleanCommName);
     htmlParts.push(
-      '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<polygon points="-5,-2 5,-2 0,5" fill="' + (xq.isSelected ? "var(--brand)" : "#0f222d") + '"></polygon>' +
       '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-22" width="' + w + '" height="20" rx="6"></rect>' +
       '<text class="xqPinTxt" x="0" y="-8.2" text-anchor="middle">' + labelMarkup + "</text></g>"
@@ -2365,10 +2421,10 @@ function renderCommunityPins(sharedBoxes = null) {
 }
 
 // Render OSM Residential Compound Polygons (#microFootprintLayer), On-Parcel Labels (#compoundLabelLayer) & Living Amenities (#microPoiLayer)
-function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
+function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
   if (!compoundLabelLayer) return;
   const minLblScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 20 : 34;
-  if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size) {
+  if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size || (typeof isLabelCatVisible === "function" && !isLabelCatVisible("comm"))) {
     if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
     return;
   }
@@ -2389,14 +2445,15 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
     const spanPx = Math.max(sp.w, sp.h) * pxScale;
     const minSpanPx = state.scale >= 320 ? 12 : state.scale >= 160 ? 6 : 3.0;
     if (spanPx < (c.isMatched ? minSpanPx * 0.6 : minSpanPx)) continue;
-    cands.push({ c, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
+    cands.push({ c, spanPx, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
   }
   if (!cands.length) {
     if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
     return;
   }
   cands.sort((a, b) => b.score - a.score);
-  const maxLabels = Math.round((state.scale >= 65 ? 42 : 26) * (vpFactor || 1));
+  const maxLabels = Math.round((state.scale >= 65 ? 42 : 26) * (budgetFactor || 1));
+  const pad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.2) : 2.2;
   const parts = [];
   const usedNorms = new Set(pinNormSet);
 
@@ -2411,8 +2468,10 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
       : (c.unitPrice ? fmtWan(c.unitPrice) : "");
     const fullTxt = valStr ? `${cleanN} ${valStr}` : cleanN;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 760) + 14);
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: c.isMatched }) : 1;
+    const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
-    const box = { minX: sx - w / 2 - 2.5, maxX: sx + w / 2 + 2.5, minY: sy - 10, maxY: sy + 10 };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 8.5 * sMul - pad, maxY: sy + 8.5 * sMul + pad };
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
       const b = placedBoxes[j];
@@ -2425,7 +2484,7 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
       ? `${escapeHtml(cleanN)} <tspan class="compLabelVal">${escapeHtml(valStr)}</tspan>`
       : escapeHtml(cleanN);
     parts.push(
-      '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="5"></rect>' +
       '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
@@ -2450,7 +2509,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
 
   const vb = visibleContentBounds();
   const inv = 1 / state.scale;
-  const vpFactor = getViewportLabelFactor();
+  const budgetFactor = getEffectiveLabelBudgetFactor();
   const distVer = (typeof loadedDetailSources !== "undefined" ? loadedDetailSources.size : 0) + ":" + (typeof coveredProvinces !== "undefined" ? coveredProvinces.size : 0);
   const colorSig = `${typeof metricMode !== "undefined" ? metricMode : ""}:${typeof rentLayout !== "undefined" ? rentLayout : ""}:${typeof timelineActive !== "undefined" && timelineActive ? tlIndex + tlMode : ""}:${typeof colorScaleMode !== "undefined" ? colorScaleMode : "g"}:${typeof dynamicColorCfg !== "undefined" && dynamicColorCfg ? `${dynamicColorCfg.rangeLow}:${dynamicColorCfg.rangeHigh}` : ""}`;
   const polySig = `${microDataVersion}:${fangNormVersion}:${colorSig}:${selectedMicroCompound?.key || ""}:${distVer}`;
@@ -2545,7 +2604,6 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
 
   // Render crisp, full-name, zero-overflow living amenity badges sharing the unified screen collision registry
   renderedPoisByKey.clear();
-  const poiParts = [];
   const placedPoiBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   if (!Array.isArray(sharedBoxes)) {
     for (const pin of renderedCommPinsByKey.values()) {
@@ -2553,54 +2611,63 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       placedPoiBoxes.push({ minX: sx - 58, maxX: sx + 58, minY: sy - 25, maxY: sy + 6 });
     }
   }
-  const poiCands = [];
-  const seenPoi = new Set();
-  const skipRawSubway = Boolean(metroVisible && metroNetworkCache);
-  for (const cell of microCellCache.values()) {
-    for (let i = 0; i < (cell.pois?.length || 0); i += 1) {
-      const p = cell.pois[i];
-      if (skipRawSubway && p.kind === "subway") continue;
-      const st = MICRO_POI_STYLE[p.kind];
-      if (!st || state.scale < st.minScale) continue;
-      const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
-      if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
-      const pk = p._pk || (p._pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`);
-      if (seenPoi.has(pk)) continue;
-      seenPoi.add(pk);
-      const prio = p.kind === "rail" ? 6 : p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : p.kind === "exit" ? 1.5 : 1;
-      poiCands.push({ ...p, key: pk, pt, st, prio });
+  const showPois = typeof isLabelCatVisible !== "function" || isLabelCatVisible("poi");
+  if (!showPois) {
+    if (microPoiLayer.innerHTML) microPoiLayer.innerHTML = "";
+  } else {
+    const poiParts = [];
+    const poiCands = [];
+    const seenPoi = new Set();
+    const skipRawSubway = Boolean(metroVisible && metroNetworkCache);
+    for (const cell of microCellCache.values()) {
+      for (let i = 0; i < (cell.pois?.length || 0); i += 1) {
+        const p = cell.pois[i];
+        if (skipRawSubway && p.kind === "subway") continue;
+        const st = MICRO_POI_STYLE[p.kind];
+        if (!st || state.scale < st.minScale) continue;
+        const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
+        if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
+        const pk = p._pk || (p._pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`);
+        if (seenPoi.has(pk)) continue;
+        seenPoi.add(pk);
+        const prio = p.kind === "rail" ? 6 : p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : p.kind === "exit" ? 1.5 : 1;
+        poiCands.push({ ...p, key: pk, pt, st, prio });
+      }
     }
-  }
-  poiCands.sort((a, b) => b.prio - a.prio);
-  const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * vpFactor);
-  for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
-    const p = poiCands[i];
-    const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
-    const txtPx = measureSvgTextPx(shortN, 10, 750);
-    const w = Math.ceil(19 + txtPx + 9);
-    const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
-    const box = { minX: sx - w / 2 - 3, maxX: sx + w / 2 + 3, minY: sy - 11.5, maxY: sy + 11.5 };
-    let hit = false;
-    for (let j = 0; j < placedPoiBoxes.length; j += 1) {
-      const b = placedPoiBoxes[j];
-      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+    poiCands.sort((a, b) => b.prio - a.prio);
+    const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * budgetFactor);
+    const poiPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.5) : 2.5;
+    for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
+      const p = poiCands[i];
+      const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
+      const txtPx = measureSvgTextPx(shortN, 10, 750);
+      const w = Math.ceil(19 + txtPx + 9);
+      const sMul = typeof getLabelSMul === "function" ? getLabelSMul("poi", { kind: p.kind }) : 1;
+      const nodeScale = sMul / state.scale;
+      const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
+      const box = { minX: sx - (w / 2) * sMul - poiPad, maxX: sx + (w / 2) * sMul + poiPad, minY: sy - 9 * sMul - poiPad, maxY: sy + 9 * sMul + poiPad };
+      let hit = false;
+      for (let j = 0; j < placedPoiBoxes.length; j += 1) {
+        const b = placedPoiBoxes[j];
+        if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+      }
+      if (hit) continue;
+      placedPoiBoxes.push(box);
+      renderedPoisByKey.set(p.key, p);
+      const iconX = (-w / 2 + 9.2).toFixed(1);
+      poiParts.push(
+        '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
+        '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
+        '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
+        '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
+        '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
+      );
     }
-    if (hit) continue;
-    placedPoiBoxes.push(box);
-    renderedPoisByKey.set(p.key, p);
-    const iconX = (-w / 2 + 9.2).toFixed(1);
-    poiParts.push(
-      '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
-      '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
-      '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
-      '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
-      '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
-    );
+    microPoiLayer.innerHTML = poiParts.join("");
   }
-  microPoiLayer.innerHTML = poiParts.join("");
 
   // Render full-name on-parcel community labels after higher-priority pins, metro & POIs
-  renderCompoundParcelLabels(vb, inv, placedPoiBoxes, vpFactor);
+  renderCompoundParcelLabels(vb, inv, placedPoiBoxes, budgetFactor);
 }
 
 // ============================================================================
@@ -2741,8 +2808,10 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   // 2. Render progressive track station dots + official line-colored station pills (unified collision)
-  const inv = 1 / state.scale;
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
+  const showMetroLabels = typeof isLabelCatVisible !== "function" || isLabelCatVisible("metro");
+  const dotSMul = (typeof getCssNormFactor === "function" ? getCssNormFactor() : 1) * Math.pow(typeof getMetroDotUserMul === "function" ? getMetroDotUserMul() : 1, 0.6);
+  const dotScale = dotSMul / state.scale;
   const dotParts = [];
   const labelParts = [];
   const stCands = [];
@@ -2761,12 +2830,14 @@ function renderMetroNetwork(sharedBoxes = null) {
       if (state.scale >= 16 || st.hub || st.ls.length >= 3 || (state.scale >= 13 && isTransfer)) {
         const rOut = st.hub ? 5.2 : isTransfer ? 4.4 : 3.1;
         dotParts.push(
-          '<g class="metroStDot" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+          '<g class="metroStDot" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + dotScale.toFixed(6) + ')">' +
           '<circle cx="0" cy="0" r="' + rOut + '" fill="#ffffff" stroke="' + primaryLn.cl + '" stroke-width="' + (isTransfer ? "2.1" : "1.7") + '"></circle>' +
           (isTransfer ? '<circle cx="0" cy="0" r="1.7" fill="' + (city.lines[st.ls[1]]?.cl || primaryLn.cl) + '"></circle>' : "") +
           "</g>"
         );
       }
+
+      if (!showMetroLabels) continue;
 
       // Filter label candidates progressively by zoom tier
       const allowLabel = state.scale >= 22
@@ -2782,8 +2853,9 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   stCands.sort((a, b) => b.prio - a.prio);
-  const vpFactor = getViewportLabelFactor();
-  const maxStLabels = Math.round((state.scale >= 55 ? 44 : state.scale >= 24 ? 30 : 18) * vpFactor);
+  const budgetFactor = getEffectiveLabelBudgetFactor();
+  const maxStLabels = Math.round((state.scale >= 55 ? 44 : state.scale >= 24 ? 30 : 18) * budgetFactor);
+  const metroPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2) : 2;
 
   for (let i = 0; i < stCands.length && labelParts.length < maxStLabels; i += 1) {
     const item = stCands[i];
@@ -2804,9 +2876,11 @@ function renderMetroNetwork(sharedBoxes = null) {
     const namePx = measureSvgTextPx(shortName, 10.2, 750);
     const pillW = Math.ceil(5 + badgeTotalW + 2 + namePx + 8);
     const pillH = 19;
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { hub: !!st.hub, transfer: item.isTransfer }) : 1;
+    const nodeScale = sMul / state.scale;
     const sx = state.x + pt.x * state.scale;
-    const sy = state.y + pt.y * state.scale - 16;
-    const box = { minX: sx - pillW / 2 - 2, maxX: sx + pillW / 2 + 2, minY: sy - pillH / 2 - 2, maxY: sy + pillH / 2 + 5 };
+    const baseSy = state.y + pt.y * state.scale;
+    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 25.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
 
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -2837,7 +2911,7 @@ function renderMetroNetwork(sharedBoxes = null) {
     const textX = leftX + 4.5 + badgeTotalW + 2;
 
     labelParts.push(
-      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<polygon points="-3.8,-6.5 3.8,-6.5 0,-1.5" fill="' + primaryLn.cl + '"></polygon>' +
       '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-25.5" width="' + pillW + '" height="' + pillH + '" rx="6" stroke="' + primaryLn.cl + '"></rect>' +
       badgesMarkup +
@@ -2846,7 +2920,9 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   // At 12x–22x, also add compact official-color line-name shields on track midpoints if space allows
-  if (state.scale >= 12 && state.scale < 23 && labelParts.length < 24) {
+  if (showMetroLabels && state.scale >= 12 && state.scale < 23 && labelParts.length < Math.round(24 * budgetFactor)) {
+    const shieldSMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { transfer: false }) : 1;
+    const shieldScale = shieldSMul / state.scale;
     const seenLineShield = new Set();
     for (let vi = 0; vi < visibleCities.length; vi += 1) {
       const { city } = visibleCities[vi];
@@ -2859,7 +2935,7 @@ function renderMetroNetwork(sharedBoxes = null) {
         seenLineShield.add(sk);
         const sw = Math.ceil(measureSvgTextPx(ln.n, 9.2, 800) + 12);
         const sx = state.x + mp.x * state.scale, sy = state.y + mp.y * state.scale;
-        const box = { minX: sx - sw / 2 - 2, maxX: sx + sw / 2 + 2, minY: sy - 9, maxY: sy + 9 };
+        const box = { minX: sx - (sw / 2) * shieldSMul - metroPad, maxX: sx + (sw / 2) * shieldSMul + metroPad, minY: sy - 7.5 * shieldSMul - metroPad, maxY: sy + 7.5 * shieldSMul + metroPad };
         let hit = false;
         for (let j = 0; j < placedBoxes.length; j += 1) {
           const b = placedBoxes[j];
@@ -2868,7 +2944,7 @@ function renderMetroNetwork(sharedBoxes = null) {
         if (hit) continue;
         placedBoxes.push(box);
         labelParts.push(
-          '<g class="metroLineShield" transform="translate(' + mp.x.toFixed(4) + " " + mp.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+          '<g class="metroLineShield" transform="translate(' + mp.x.toFixed(4) + " " + mp.y.toFixed(4) + ") scale(" + shieldScale.toFixed(6) + ')">' +
           '<rect x="' + (-sw / 2).toFixed(1) + '" y="-7.5" width="' + sw + '" height="15" rx="7.5" fill="' + ln.cl + '" stroke="#ffffff" stroke-width="1"></rect>' +
           '<text x="0" y="3.1" text-anchor="middle" font-size="9.2" font-weight="800" fill="#ffffff">' + escapeHtml(ln.n) + "</text></g>"
         );
@@ -5417,6 +5493,9 @@ const tileBuffers = [document.getElementById("tileLayerA"), document.getElementB
 const detailLayer = document.getElementById("detailLayer"), detailBoundaries = document.getElementById("detailBoundaries"), streetZoneDefs = document.getElementById("streetZoneDefs"), streetZoneLayer = document.getElementById("streetZoneLayer"), streetZoneBoundaries = document.getElementById("streetZoneBoundaries"), commuteRingLayer = document.getElementById("commuteRingLayer"), commuteOriginLayer = document.getElementById("commuteOriginLayer"), dynamicLabels = document.getElementById("dynamicLabels"), streetPlateLayer = document.getElementById("streetPlateLayer");
 const overlayOpacityInput = document.getElementById("overlayOpacity"), overlayOpacityValue = document.getElementById("overlayOpacityValue");
 const labelScaleInput = document.getElementById("labelScale"), labelScaleValue = document.getElementById("labelScaleValue");
+const labelDensityInput = document.getElementById("labelDensity"), labelDensityValue = document.getElementById("labelDensityValue");
+const labelPopover = document.getElementById("labelPopover"), toggleLabelPanelBtn = document.getElementById("toggleLabelPanel");
+const lblAutoSmartBtn = document.getElementById("lblAutoSmart"), lblAutoStrongBtn = document.getElementById("lblAutoStrong"), lblAutoFixedBtn = document.getElementById("lblAutoFixed");
 const toggleLabelsButton = document.getElementById("toggleLabels"), toggleFineModeButton = document.getElementById("toggleFineMode"), toggleTilesButton = document.getElementById("toggleTiles"), toggleMetroButton = document.getElementById("toggleMetro"), toggleTimelineButton = document.getElementById("toggleTimeline"), toggleRadiusButton = document.getElementById("toggleRadius"), resetButton = document.getElementById("reset");
 const hoverHighlight = document.getElementById("hoverHighlight"), hoverSubHighlightGroup = document.getElementById("hoverSubHighlightGroup"), hoverSubHighlight = document.getElementById("hoverSubHighlight"), selectedHighlight = document.getElementById("selectedHighlight"), selectedPulse = document.getElementById("selectedPulse");
 const tooltip = document.getElementById("tooltip"), selected = document.getElementById("selected"), rows = document.getElementById("rows"), search = document.getElementById("search"), searchClear = document.getElementById("searchClear"), provFilter = document.getElementById("provFilter"), cityLabels = document.getElementById("cityLabels");
@@ -5482,6 +5561,24 @@ let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
 let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
 let regionBgMode = "auto"; // "auto" | "micro" | "macro"
 let customOpacityTouched = false, lastFocusMix = 0;
+const LABEL_CFG_KEY = "atlas-label-cfg-v1";
+const LABEL_CFG_DEFAULTS = {
+  master: 1.0,
+  density: 1.0,
+  autoMode: "smart", // "smart" | "strong" | "fixed"
+  region: 1.0,
+  street: 1.0,
+  comm: 1.0,
+  metro: 1.0,
+  poi: 1.0,
+  visRegion: true,
+  visStreet: true,
+  visComm: true,
+  visMetro: true,
+  visPoi: true,
+};
+let labelCfg = { ...LABEL_CFG_DEFAULTS };
+let labelDragRaf = 0;
 const mountedDistrictClips = new Set();
 let lastStreetZoneKey = "";
 let detailDatasetEls = [], rowEls = [], underlaySealItems = [], coveredProvinces = new Set();
@@ -6720,9 +6817,174 @@ function applyOverlayOpacity() {
   overlayOpacityValue.textContent = Math.round(overlayOpacity * 100) + "%";
   updateEffectiveLayerOpacities();
 }
+function loadLabelCfg() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LABEL_CFG_KEY) || "null");
+    if (!raw || typeof raw !== "object") return;
+    const clampR = (v, lo, hi, fb) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : fb);
+    labelCfg.master = clampR(raw.master, 0.5, 2.0, 1.0);
+    labelCfg.density = clampR(raw.density, 0.55, 1.6, 1.0);
+    labelCfg.autoMode = (raw.autoMode === "smart" || raw.autoMode === "strong" || raw.autoMode === "fixed") ? raw.autoMode : "smart";
+    labelCfg.region = clampR(raw.region, 0.5, 2.0, 1.0);
+    labelCfg.street = clampR(raw.street, 0.5, 2.0, 1.0);
+    labelCfg.comm = clampR(raw.comm, 0.5, 2.0, 1.0);
+    labelCfg.metro = clampR(raw.metro, 0.5, 2.0, 1.0);
+    labelCfg.poi = clampR(raw.poi, 0.5, 2.0, 1.0);
+    labelCfg.visRegion = raw.visRegion !== false;
+    labelCfg.visStreet = raw.visStreet !== false;
+    labelCfg.visComm = raw.visComm !== false;
+    labelCfg.visMetro = raw.visMetro !== false;
+    labelCfg.visPoi = raw.visPoi !== false;
+    labelScale = labelCfg.master * labelScaleBase;
+  } catch (_) {}
+}
+
+function saveLabelCfg() {
+  try { localStorage.setItem(LABEL_CFG_KEY, JSON.stringify(labelCfg)); } catch (_) {}
+}
+
+function smoothStep01(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+function getCssNormFactor() {
+  const vm = (typeof viewMetrics === "function" ? viewMetrics().scale : 1) || 1;
+  return 1.0465 / Math.max(0.56, Math.min(1.42, vm));
+}
+
+function isLabelCatVisible(cat) {
+  if (!labelsVisible) return false;
+  if (cat === "region" || cat === "city") return labelCfg.visRegion;
+  if (cat === "street") return labelCfg.visStreet;
+  if (cat === "comm" || cat === "commPin" || cat === "commParcel") return labelCfg.visComm;
+  if (cat === "metro") return labelCfg.visMetro;
+  if (cat === "poi") return labelCfg.visPoi;
+  return true;
+}
+
+function getLabelCollisionPad(basePad = 2.2) {
+  const d = Math.max(0.55, Math.min(1.6, labelCfg.density || 1.0));
+  return Math.max(0.8, Math.min(7.0, basePad / Math.pow(d, 0.85)));
+}
+
+function getLabelDensityBudgetFactor() {
+  const vp = typeof getViewportLabelFactor === "function" ? getViewportLabelFactor() : 1;
+  const d = Math.max(0.55, Math.min(1.6, labelCfg.density || 1.0));
+  return vp * Math.pow(d, 1.15);
+}
+
+function getMetroDotUserMul() {
+  return Math.max(0.45, Math.min(2.4, (labelCfg.master || 1) * (labelCfg.metro || 1)));
+}
+
+function getAutoZoomLabelCurve(cat, extra = {}) {
+  const selBoost = extra.isSelected || extra.isActive ? 1.10 : 1.0;
+  if (labelCfg.autoMode === "fixed") return selBoost;
+  const logZ = Math.log2(Math.max(0.8, state.scale));
+  let raw = 1.0;
+
+  if (cat === "city") {
+    raw = 0.92 + 0.20 * smoothStep01(-0.2, 1.35, logZ);
+  } else if (cat === "region") {
+    raw = (0.85 + 0.22 * smoothStep01(1.45, 3.1, logZ) - 0.16 * smoothStep01(3.9, 5.15, logZ))
+      * (extra.isInherited ? 0.93 : 1.02)
+      * (extra.isActive ? 1.12 : 1.0);
+  } else if (cat === "street") {
+    raw = (0.84 + 0.20 * smoothStep01(3.05, 4.6, logZ) - 0.14 * smoothStep01(6.3, 8.4, logZ))
+      * (extra.isSelected ? 1.10 : 1.0);
+  } else if (cat === "commPin") {
+    raw = (0.82 + 0.46 * smoothStep01(4.0, 9.6, logZ)) * (extra.isSelected ? 1.12 : 1.0);
+  } else if (cat === "commParcel") {
+    const zoomPart = 0.84 + 0.36 * smoothStep01(5.0, 9.6, logZ);
+    const parcelPart = 0.88 + 0.26 * smoothStep01(10, 150, extra.spanPx || 30);
+    raw = zoomPart * parcelPart * (extra.isMatched ? 1.04 : 0.98);
+  } else if (cat === "metro") {
+    const role = extra.hub ? 1.07 : extra.transfer ? 1.03 : 0.97;
+    raw = (0.85 + 0.36 * smoothStep01(3.4, 9.4, logZ)) * role;
+  } else if (cat === "poi") {
+    const role = extra.kind === "rail" ? 1.08 : extra.kind === "exit" ? 0.90 : (extra.kind === "shop" || extra.kind === "park") ? 0.96 : 1.0;
+    raw = (0.84 + 0.35 * smoothStep01(3.9, 9.4, logZ)) * role;
+  }
+
+  const amp = labelCfg.autoMode === "strong" ? 1.45 : 1.0;
+  return Math.max(0.55, Math.min(1.65, 1 + (raw - 1) * amp));
+}
+
+function getLabelSMul(cat, extra = {}) {
+  const catMul = (cat === "city" || cat === "region") ? labelCfg.region
+    : cat === "street" ? labelCfg.street
+    : (cat === "commPin" || cat === "commParcel" || cat === "comm") ? labelCfg.comm
+    : cat === "metro" ? labelCfg.metro
+    : labelCfg.poi;
+  const val = getCssNormFactor() * (labelCfg.master || 1) * (catMul || 1) * getAutoZoomLabelCurve(cat, extra);
+  return Math.max(0.38, Math.min(3.2, val));
+}
+
+function refreshAllMapLabelsOnly() {
+  const sharedPlacedBoxes = [];
+  if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
+  if (typeof renderMetroNetwork === "function") renderMetroNetwork(sharedPlacedBoxes);
+  updateVisibleLabels(sharedPlacedBoxes);
+  if (typeof renderMicroFootprintsAndPois === "function") renderMicroFootprintsAndPois(sharedPlacedBoxes);
+  if (commuteActive) renderCommuteOverlay();
+}
+
+function scheduleLabelRefreshOnly() {
+  if (labelDragRaf) return;
+  labelDragRaf = requestAnimationFrame(() => {
+    labelDragRaf = 0;
+    refreshAllMapLabelsOnly();
+  });
+}
+
+function syncLabelPanelDOM() {
+  const masterPct = Math.round(labelCfg.master * 100);
+  const densPct = Math.round(labelCfg.density * 100);
+  if (labelScaleInput) labelScaleInput.value = String(masterPct);
+  if (labelScaleValue) labelScaleValue.textContent = masterPct + "%";
+  if (labelDensityInput) labelDensityInput.value = String(densPct);
+  if (labelDensityValue) labelDensityValue.textContent = densPct + "%";
+  if (toggleLabelsButton) {
+    toggleLabelsButton.classList.toggle("active", labelsVisible);
+    toggleLabelsButton.textContent = labelsVisible ? "总开关:开" : "总开关:关";
+  }
+  if (lblAutoSmartBtn) lblAutoSmartBtn.classList.toggle("active", labelCfg.autoMode === "smart");
+  if (lblAutoStrongBtn) lblAutoStrongBtn.classList.toggle("active", labelCfg.autoMode === "strong");
+  if (lblAutoFixedBtn) lblAutoFixedBtn.classList.toggle("active", labelCfg.autoMode === "fixed");
+
+  document.querySelectorAll(".lblPresetBtn[data-lpreset]").forEach(btn => {
+    btn.classList.toggle("active", Number(btn.dataset.lpreset) === masterPct);
+  });
+
+  const cats = [
+    ["region", "visRegion", "catToggleRegion", "lblScaleRegion", "lblValRegion", "省市/区县"],
+    ["street", "visStreet", "catToggleStreet", "lblScaleStreet", "lblValStreet", "街道/商圈"],
+    ["comm", "visComm", "catToggleComm", "lblScaleComm", "lblValComm", "小区/地块"],
+    ["metro", "visMetro", "catToggleMetro", "lblScaleMetro", "lblValMetro", "地铁/线路"],
+    ["poi", "visPoi", "catTogglePoi", "lblScalePoi", "lblValPoi", "学校/配套"],
+  ];
+  for (let i = 0; i < cats.length; i += 1) {
+    const [key, visKey, btnId, slId, valId, title] = cats[i];
+    const pct = Math.round((labelCfg[key] || 1) * 100);
+    const on = Boolean(labelsVisible && labelCfg[visKey]);
+    const sl = document.getElementById(slId);
+    const vl = document.getElementById(valId);
+    const bt = document.getElementById(btnId);
+    if (sl) sl.value = String(pct);
+    if (vl) vl.textContent = pct + "%";
+    if (bt) {
+      bt.classList.toggle("active", on);
+      bt.classList.toggle("off", !on);
+      bt.textContent = `${on ? "✓" : "✕"} ${title}`;
+    }
+  }
+}
+
 function applyLabelScale() {
+  labelScale = (labelCfg.master || 1) * labelScaleBase;
   document.documentElement.style.setProperty("--label-scale", labelScale.toFixed(2));
-  labelScaleValue.textContent = Math.round((labelScale / labelScaleBase) * 100) + "%";
+  syncLabelPanelDOM();
 }
 
 function viewMetrics() {
@@ -7308,7 +7570,7 @@ function renderStreetSubRegions(vbOverride = null) {
 
 function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
   if (!streetPlateLayer) return;
-  if (!labelsVisible || !fineModeEnabled || state.scale < 8.5) {
+  if (!isLabelCatVisible("street") || !fineModeEnabled || state.scale < 8.5) {
     if (streetPlateLayer.innerHTML) streetPlateLayer.innerHTML = "";
     return;
   }
@@ -7317,7 +7579,8 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
     return;
   }
 
-  const maxPerDist = state.scale >= 30 ? 18 : state.scale >= 18 ? 12 : state.scale >= 12 ? 7 : 4;
+  const densMul = Math.max(0.65, Math.min(1.55, labelCfg.density || 1));
+  const maxPerDist = Math.max(2, Math.round((state.scale >= 30 ? 18 : state.scale >= 18 ? 12 : state.scale >= 12 ? 7 : 4) * densMul));
   const visibleDists = [];
   for (let i = 0; i < places.length; i += 1) {
     const r = places[i];
@@ -7337,14 +7600,14 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
 
   visibleDists.sort((a, b) => (a.r.id === activeId ? -1 : b.r.id === activeId ? 1 : (a.subInfo.isOfficialOnly ? 1 : 0) - (b.subInfo.isOfficialOnly ? 1 : 0) || (b.r.price || 0) - (a.r.price || 0)));
 
-  const capScale = inverse * Math.max(0.86, Math.min(1.22, labelScale / labelScaleBase));
+  const pad = getLabelCollisionPad(2);
   const nodesHtml = [];
 
   for (let dIdx = 0; dIdx < visibleDists.length; dIdx += 1) {
     const { r, subInfo } = visibleDists[dIdx];
     const cells = computeStreetSeedsForDistrict(r, subInfo);
     if (!cells?.length) continue;
-    const limit = r.id === activeId ? Math.min(18, subInfo.items.length) : Math.min(maxPerDist, subInfo.items.length);
+    const limit = r.id === activeId ? Math.min(Math.round(18 * densMul), subInfo.items.length) : Math.min(maxPerDist, subInfo.items.length);
 
     for (let k = 0; k < limit; k += 1) {
       const pl = subInfo.items[k];
@@ -7363,11 +7626,12 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       const txt = capVal ? `${cleanPlName} ${capVal}` : cleanPlName;
       const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11, 780) : Math.ceil(txt.length * 10.5);
       const capW = Math.ceil(15.5 + txtPx + 9);
-      const halfW = (capW * (capScale * state.scale)) / 2 + 2;
-      const halfH = (20 * (capScale * state.scale)) / 2 + 2;
-      const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
-
       const isSelectedPlate = Boolean(selectedPlateInfo && selectedPlateInfo.distId === r.id && selectedPlateInfo.n === pl.n);
+      const sMul = getLabelSMul("street", { isSelected: isSelectedPlate });
+      const capScale = sMul / state.scale;
+      const halfW = (capW * sMul) / 2 + pad;
+      const halfH = (20 * sMul) / 2 + pad;
+      const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
       let collided = false;
       for (let j = 0; j < placedBoxes.length; j += 1) {
         const b = placedBoxes[j];
@@ -7396,7 +7660,10 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
 
 // Fast viewport-culled & unified priority collision-decluttered label layout
 function updateVisibleLabels(sharedBoxes = null) {
-  toggleLabelsButton.classList.toggle("active", labelsVisible);
+  if (toggleLabelsButton) {
+    toggleLabelsButton.classList.toggle("active", labelsVisible);
+    toggleLabelsButton.textContent = labelsVisible ? "总开关:开" : "总开关:关";
+  }
   if (toggleFineModeButton) toggleFineModeButton.classList.toggle("active", fineModeEnabled);
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   if (!labelsVisible) {
@@ -7406,20 +7673,22 @@ function updateVisibleLabels(sharedBoxes = null) {
     if (typeof compoundLabelLayer !== "undefined" && compoundLabelLayer) compoundLabelLayer.innerHTML = "";
     return placedBoxes;
   }
-  cityLabels.style.display = state.scale < 2.6 ? "" : "none";
   const vb = visibleContentBounds();
   const inverse = 1 / state.scale;
-  const hideMacroDistLabels = fineModeEnabled && state.scale >= 36 && (
+  const showRegionLabels = isLabelCatVisible("region");
+  cityLabels.style.display = (showRegionLabels && state.scale < 2.6) ? "" : "none";
+  const hideMacroDistLabels = !showRegionLabels || (fineModeEnabled && state.scale >= 36 && (
     regionBgMode === "micro" ||
     (regionBgMode === "auto" && (lastFocusMix >= 0.65 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 2)))
-  );
+  ));
+  const cityScale = getLabelSMul("city") / state.scale;
   const candidates = [];
 
   for (let i = 0; i < labelItems.length; i += 1) {
     const item = labelItems[i];
     if (item.isCity) {
-      if (state.scale < 2.6) {
-        item.el.setAttribute("transform", `translate(${item.x} ${item.y}) scale(${inverse}) translate(${-item.x} ${-item.y})`);
+      if (showRegionLabels && state.scale < 2.6) {
+        item.el.setAttribute("transform", `translate(${item.x} ${item.y}) scale(${cityScale.toFixed(6)}) translate(${-item.x} ${-item.y})`);
       }
       continue;
     }
@@ -7449,15 +7718,16 @@ function updateVisibleLabels(sharedBoxes = null) {
   if (streetFirst) renderStreetPlateCapsules(vb, inverse, placedBoxes);
 
   candidates.sort((a, b) => b.priority - a.priority);
-  const fontPx = 8.4 * labelScale;
+  const pad = getLabelCollisionPad(2.5);
 
   for (let i = 0; i < candidates.length; i += 1) {
     const item = candidates[i];
     const sx = state.x + item.x * state.scale;
     const sy = state.y + item.y * state.scale;
+    const sMul = getLabelSMul("region", { isInherited: isInherited(item.place), isActive: item.place?.id === activeId });
     const txt = item.el.textContent || "";
-    const halfW = (typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, fontPx, 750) * 0.5 : txt.length * fontPx * 0.52) + 4;
-    const halfH = fontPx * 0.68 + 2;
+    const halfW = (typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11.3, 750) * 0.5 : txt.length * 5.8) * sMul + pad;
+    const halfH = (11.3 * 0.66) * sMul + pad;
     const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
     let collided = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -7471,7 +7741,8 @@ function updateVisibleLabels(sharedBoxes = null) {
       item.el.style.display = "none";
     } else {
       placedBoxes.push(box);
-      item.el.setAttribute("transform", `translate(${item.x} ${item.y}) scale(${inverse}) translate(${-item.x} ${-item.y})`);
+      const nodeScale = sMul / state.scale;
+      item.el.setAttribute("transform", `translate(${item.x} ${item.y}) scale(${nodeScale.toFixed(6)}) translate(${-item.x} ${-item.y})`);
       item.el.style.display = "block";
     }
   }
@@ -7511,7 +7782,7 @@ function renderCommuteOverlay(hoverSvgPt = null) {
     return;
   }
   const { lon, lat, x, y, name } = commuteAnchor;
-  const inv = 1 / state.scale;
+  const inv = getLabelSMul("poi", { kind: "rail" }) / state.scale;
   const tier = typeof getActiveCommuteTier === "function" ? getActiveCommuteTier() : { key: "metro", rings: [50, 30, 15] };
   if (typeof syncCommuteTitleBadge === "function") syncCommuteTitleBadge(tier);
   if (typeof lastResolvedCommuteTierKey !== "undefined" && lastResolvedCommuteTierKey !== tier.key) {
@@ -8843,7 +9114,12 @@ resetButton.onclick = () => {
   document.querySelectorAll(".presetButton").forEach(b => b.classList.toggle("active", b.dataset.preset === "national"));
   focusLonLat(initialCenter[0], initialCenter[1], initialScale, true);
 };
-toggleLabelsButton.onclick = () => { labelsVisible = !labelsVisible; updateVisibleLabels(); };
+toggleLabelsButton.onclick = () => {
+  labelsVisible = !labelsVisible;
+  syncLabelPanelDOM();
+  scheduleLabelRefreshOnly();
+  showToast(labelsVisible ? "已开启全图文字标注" : "已隐藏全图文字标注");
+};
 if (toggleFineModeButton) {
   toggleFineModeButton.onclick = () => {
     fineModeEnabled = !fineModeEnabled;
@@ -8937,13 +9213,30 @@ const displayPopover = document.getElementById("displayPopover"), budgetPopover 
 function closeAllPopovers(except = null) {
   [
     [displayPopover, document.getElementById("toggleDisplay")],
+    [labelPopover, toggleLabelPanelBtn],
     [budgetPopover, document.getElementById("toggleBudget")],
     [radiusPopover, toggleRadiusButton],
   ].forEach(([panel, btn]) => {
     if (!panel || panel === except) return;
     panel.classList.remove("open");
-    if (btn && panel === displayPopover) btn.classList.remove("active");
+    if (btn && (panel === displayPopover || panel === labelPopover)) btn.classList.remove("active");
   });
+}
+
+if (toggleLabelPanelBtn && labelPopover) {
+  toggleLabelPanelBtn.onclick = () => {
+    closeAllPopovers(labelPopover);
+    labelPopover.classList.toggle("open");
+    toggleLabelPanelBtn.classList.toggle("active", labelPopover.classList.contains("open"));
+  };
+}
+const openLabelFromMoreBtn = document.getElementById("openLabelPanelFromMore");
+if (openLabelFromMoreBtn && labelPopover) {
+  openLabelFromMoreBtn.onclick = () => {
+    closeAllPopovers(labelPopover);
+    labelPopover.classList.add("open");
+    if (toggleLabelPanelBtn) toggleLabelPanelBtn.classList.add("active");
+  };
 }
 
 document.getElementById("toggleDisplay").onclick = () => {
@@ -9167,7 +9460,93 @@ overlayOpacityInput.addEventListener("input", () => {
   mapShell.classList.add("customOpacityOn");
   applyOverlayOpacity();
 });
-labelScaleInput.addEventListener("input", () => { labelScale = (Number(labelScaleInput.value) / 100) * labelScaleBase; applyLabelScale(); updateVisibleLabels(); });
+labelScaleInput.addEventListener("input", () => {
+  labelCfg.master = Number(labelScaleInput.value) / 100;
+  applyLabelScale();
+  saveLabelCfg();
+  scheduleLabelRefreshOnly();
+});
+labelScaleInput.addEventListener("dblclick", () => {
+  labelCfg.master = 1.0;
+  applyLabelScale();
+  saveLabelCfg();
+  scheduleLabelRefreshOnly();
+});
+if (labelDensityInput) {
+  labelDensityInput.addEventListener("input", () => {
+    labelCfg.density = Number(labelDensityInput.value) / 100;
+    syncLabelPanelDOM();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+  });
+  labelDensityInput.addEventListener("dblclick", () => {
+    labelCfg.density = 1.0;
+    syncLabelPanelDOM();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+  });
+}
+document.querySelectorAll(".lblPresetBtn[data-lpreset]").forEach(btn => {
+  btn.onclick = () => {
+    labelCfg.master = Number(btn.dataset.lpreset) / 100;
+    applyLabelScale();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+  };
+});
+function setLabelAutoMode(mode) {
+  labelCfg.autoMode = mode;
+  syncLabelPanelDOM();
+  saveLabelCfg();
+  scheduleLabelRefreshOnly();
+  const msg = mode === "smart"
+    ? "缩放自适应：智能呼吸（拉远紧凑、拉近自然变大）"
+    : mode === "strong"
+      ? "缩放自适应：强层次对比（远近与地块大小动态幅度更大）"
+      : "缩放自适应：固定尺寸（完全按手动滑块锁定屏幕大小）";
+  showToast(msg);
+}
+if (lblAutoSmartBtn) lblAutoSmartBtn.onclick = () => setLabelAutoMode("smart");
+if (lblAutoStrongBtn) lblAutoStrongBtn.onclick = () => setLabelAutoMode("strong");
+if (lblAutoFixedBtn) lblAutoFixedBtn.onclick = () => setLabelAutoMode("fixed");
+const resetLabelCfgBtn = document.getElementById("resetLabelCfg");
+if (resetLabelCfgBtn) {
+  resetLabelCfgBtn.onclick = () => {
+    labelsVisible = true;
+    labelCfg = { ...LABEL_CFG_DEFAULTS };
+    applyLabelScale();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+    showToast("已恢复全部地图标签默认尺寸与自适应模式");
+  };
+}
+document.querySelectorAll(".lblCatRow input[data-lcat]").forEach(sl => {
+  const cat = sl.dataset.lcat;
+  sl.addEventListener("input", () => {
+    labelCfg[cat] = Number(sl.value) / 100;
+    syncLabelPanelDOM();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+  });
+  sl.addEventListener("dblclick", () => {
+    labelCfg[cat] = 1.0;
+    syncLabelPanelDOM();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+  });
+});
+const catVisKeyMap = { region: "visRegion", street: "visStreet", comm: "visComm", metro: "visMetro", poi: "visPoi" };
+document.querySelectorAll(".lblCatToggle[data-lcat]").forEach(btn => {
+  const cat = btn.dataset.lcat;
+  const visKey = catVisKeyMap[cat];
+  btn.onclick = () => {
+    if (!labelsVisible) labelsVisible = true;
+    labelCfg[visKey] = !labelCfg[visKey];
+    syncLabelPanelDOM();
+    saveLabelCfg();
+    scheduleLabelRefreshOnly();
+  };
+});
 
 // Theme Toggle
 function setTheme(theme) {
@@ -9236,6 +9615,7 @@ try {
   }
 } catch (_) {}
 setTheme(document.documentElement.dataset.theme || "light");
+loadLabelCfg();
 applyOverlayOpacity();
 applyLabelScale();
 refreshLegendUI();

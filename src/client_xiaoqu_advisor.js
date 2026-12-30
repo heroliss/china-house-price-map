@@ -928,11 +928,15 @@ function getViewportLabelFactor() {
   return Math.max(1, Math.min(1.65, (rect.width * rect.height) / (1280 * 800)));
 }
 
+function getEffectiveLabelBudgetFactor() {
+  return typeof getLabelDensityBudgetFactor === "function" ? getLabelDensityBudgetFactor() : getViewportLabelFactor();
+}
+
 // Render Community Pins onto #communityPinLayer across ALL visible hydrated plates/districts
 function renderCommunityPins(sharedBoxes = null) {
   if (!communityPinLayer) return;
   renderedCommPinsByKey.clear();
-  if (!fineModeEnabled || state.scale < 11) {
+  if (!fineModeEnabled || state.scale < 11 || (typeof isLabelCatVisible === "function" && !isLabelCatVisible("comm"))) {
     if (communityPinLayer.innerHTML) communityPinLayer.innerHTML = "";
     return;
   }
@@ -1003,13 +1007,13 @@ function renderCommunityPins(sharedBoxes = null) {
     return;
   }
 
-  const inv = 1 / state.scale;
   const curPlace = activeId ? placeById.get(activeId) : null;
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   const htmlParts = [];
-  const vpFactor = getViewportLabelFactor();
-  const maxPins = Math.round((state.scale >= 45 ? 34 : state.scale >= 24 ? 22 : 12) * vpFactor);
+  const budgetFactor = getEffectiveLabelBudgetFactor();
+  const maxPins = Math.round((state.scale >= 45 ? 34 : state.scale >= 24 ? 22 : 12) * budgetFactor);
+  const pad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2) : 2;
 
   for (let i = 0; i < candidates.length && htmlParts.length < maxPins; i += 1) {
     const xq = candidates[i];
@@ -1020,8 +1024,10 @@ function renderCommunityPins(sharedBoxes = null) {
     const cleanCommName = formatSmartBadgeName(xq.name, 26, nearDist?.city || "");
     const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commPin", { isSelected: xq.isSelected }) : 1;
+    const nodeScale = sMul / state.scale;
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
-    const box = { minX: sx - w / 2 - 2, maxX: sx + w / 2 + 2, minY: sy - 25, maxY: sy + 5 };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 22.5 * sMul - pad, maxY: sy + 5 * sMul + pad };
     let collided = false;
     if (!xq.isSelected) {
       for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -1036,7 +1042,7 @@ function renderCommunityPins(sharedBoxes = null) {
       ? `${escapeHtml(cleanCommName)} <tspan fill="${xq.isSelected ? "#fef08a" : "#7dd3fc"}">${escapeHtml(valStr)}</tspan>`
       : escapeHtml(cleanCommName);
     htmlParts.push(
-      '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<polygon points="-5,-2 5,-2 0,5" fill="' + (xq.isSelected ? "var(--brand)" : "#0f222d") + '"></polygon>' +
       '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-22" width="' + w + '" height="20" rx="6"></rect>' +
       '<text class="xqPinTxt" x="0" y="-8.2" text-anchor="middle">' + labelMarkup + "</text></g>"
@@ -1046,10 +1052,10 @@ function renderCommunityPins(sharedBoxes = null) {
 }
 
 // Render OSM Residential Compound Polygons (#microFootprintLayer), On-Parcel Labels (#compoundLabelLayer) & Living Amenities (#microPoiLayer)
-function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
+function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
   if (!compoundLabelLayer) return;
   const minLblScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 20 : 34;
-  if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size) {
+  if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size || (typeof isLabelCatVisible === "function" && !isLabelCatVisible("comm"))) {
     if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
     return;
   }
@@ -1070,14 +1076,15 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
     const spanPx = Math.max(sp.w, sp.h) * pxScale;
     const minSpanPx = state.scale >= 320 ? 12 : state.scale >= 160 ? 6 : 3.0;
     if (spanPx < (c.isMatched ? minSpanPx * 0.6 : minSpanPx)) continue;
-    cands.push({ c, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
+    cands.push({ c, spanPx, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
   }
   if (!cands.length) {
     if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
     return;
   }
   cands.sort((a, b) => b.score - a.score);
-  const maxLabels = Math.round((state.scale >= 65 ? 42 : 26) * (vpFactor || 1));
+  const maxLabels = Math.round((state.scale >= 65 ? 42 : 26) * (budgetFactor || 1));
+  const pad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.2) : 2.2;
   const parts = [];
   const usedNorms = new Set(pinNormSet);
 
@@ -1092,8 +1099,10 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
       : (c.unitPrice ? fmtWan(c.unitPrice) : "");
     const fullTxt = valStr ? `${cleanN} ${valStr}` : cleanN;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 760) + 14);
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: c.isMatched }) : 1;
+    const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
-    const box = { minX: sx - w / 2 - 2.5, maxX: sx + w / 2 + 2.5, minY: sy - 10, maxY: sy + 10 };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 8.5 * sMul - pad, maxY: sy + 8.5 * sMul + pad };
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
       const b = placedBoxes[j];
@@ -1106,7 +1115,7 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
       ? `${escapeHtml(cleanN)} <tspan class="compLabelVal">${escapeHtml(valStr)}</tspan>`
       : escapeHtml(cleanN);
     parts.push(
-      '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="5"></rect>' +
       '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
@@ -1131,7 +1140,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
 
   const vb = visibleContentBounds();
   const inv = 1 / state.scale;
-  const vpFactor = getViewportLabelFactor();
+  const budgetFactor = getEffectiveLabelBudgetFactor();
   const distVer = (typeof loadedDetailSources !== "undefined" ? loadedDetailSources.size : 0) + ":" + (typeof coveredProvinces !== "undefined" ? coveredProvinces.size : 0);
   const colorSig = `${typeof metricMode !== "undefined" ? metricMode : ""}:${typeof rentLayout !== "undefined" ? rentLayout : ""}:${typeof timelineActive !== "undefined" && timelineActive ? tlIndex + tlMode : ""}:${typeof colorScaleMode !== "undefined" ? colorScaleMode : "g"}:${typeof dynamicColorCfg !== "undefined" && dynamicColorCfg ? `${dynamicColorCfg.rangeLow}:${dynamicColorCfg.rangeHigh}` : ""}`;
   const polySig = `${microDataVersion}:${fangNormVersion}:${colorSig}:${selectedMicroCompound?.key || ""}:${distVer}`;
@@ -1226,7 +1235,6 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
 
   // Render crisp, full-name, zero-overflow living amenity badges sharing the unified screen collision registry
   renderedPoisByKey.clear();
-  const poiParts = [];
   const placedPoiBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   if (!Array.isArray(sharedBoxes)) {
     for (const pin of renderedCommPinsByKey.values()) {
@@ -1234,54 +1242,63 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       placedPoiBoxes.push({ minX: sx - 58, maxX: sx + 58, minY: sy - 25, maxY: sy + 6 });
     }
   }
-  const poiCands = [];
-  const seenPoi = new Set();
-  const skipRawSubway = Boolean(metroVisible && metroNetworkCache);
-  for (const cell of microCellCache.values()) {
-    for (let i = 0; i < (cell.pois?.length || 0); i += 1) {
-      const p = cell.pois[i];
-      if (skipRawSubway && p.kind === "subway") continue;
-      const st = MICRO_POI_STYLE[p.kind];
-      if (!st || state.scale < st.minScale) continue;
-      const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
-      if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
-      const pk = p._pk || (p._pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`);
-      if (seenPoi.has(pk)) continue;
-      seenPoi.add(pk);
-      const prio = p.kind === "rail" ? 6 : p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : p.kind === "exit" ? 1.5 : 1;
-      poiCands.push({ ...p, key: pk, pt, st, prio });
+  const showPois = typeof isLabelCatVisible !== "function" || isLabelCatVisible("poi");
+  if (!showPois) {
+    if (microPoiLayer.innerHTML) microPoiLayer.innerHTML = "";
+  } else {
+    const poiParts = [];
+    const poiCands = [];
+    const seenPoi = new Set();
+    const skipRawSubway = Boolean(metroVisible && metroNetworkCache);
+    for (const cell of microCellCache.values()) {
+      for (let i = 0; i < (cell.pois?.length || 0); i += 1) {
+        const p = cell.pois[i];
+        if (skipRawSubway && p.kind === "subway") continue;
+        const st = MICRO_POI_STYLE[p.kind];
+        if (!st || state.scale < st.minScale) continue;
+        const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
+        if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
+        const pk = p._pk || (p._pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`);
+        if (seenPoi.has(pk)) continue;
+        seenPoi.add(pk);
+        const prio = p.kind === "rail" ? 6 : p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : p.kind === "exit" ? 1.5 : 1;
+        poiCands.push({ ...p, key: pk, pt, st, prio });
+      }
     }
-  }
-  poiCands.sort((a, b) => b.prio - a.prio);
-  const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * vpFactor);
-  for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
-    const p = poiCands[i];
-    const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
-    const txtPx = measureSvgTextPx(shortN, 10, 750);
-    const w = Math.ceil(19 + txtPx + 9);
-    const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
-    const box = { minX: sx - w / 2 - 3, maxX: sx + w / 2 + 3, minY: sy - 11.5, maxY: sy + 11.5 };
-    let hit = false;
-    for (let j = 0; j < placedPoiBoxes.length; j += 1) {
-      const b = placedPoiBoxes[j];
-      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+    poiCands.sort((a, b) => b.prio - a.prio);
+    const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * budgetFactor);
+    const poiPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.5) : 2.5;
+    for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
+      const p = poiCands[i];
+      const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
+      const txtPx = measureSvgTextPx(shortN, 10, 750);
+      const w = Math.ceil(19 + txtPx + 9);
+      const sMul = typeof getLabelSMul === "function" ? getLabelSMul("poi", { kind: p.kind }) : 1;
+      const nodeScale = sMul / state.scale;
+      const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
+      const box = { minX: sx - (w / 2) * sMul - poiPad, maxX: sx + (w / 2) * sMul + poiPad, minY: sy - 9 * sMul - poiPad, maxY: sy + 9 * sMul + poiPad };
+      let hit = false;
+      for (let j = 0; j < placedPoiBoxes.length; j += 1) {
+        const b = placedPoiBoxes[j];
+        if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+      }
+      if (hit) continue;
+      placedPoiBoxes.push(box);
+      renderedPoisByKey.set(p.key, p);
+      const iconX = (-w / 2 + 9.2).toFixed(1);
+      poiParts.push(
+        '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
+        '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
+        '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
+        '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
+        '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
+      );
     }
-    if (hit) continue;
-    placedPoiBoxes.push(box);
-    renderedPoisByKey.set(p.key, p);
-    const iconX = (-w / 2 + 9.2).toFixed(1);
-    poiParts.push(
-      '<g class="microPoiNode" data-poikey="' + escapeHtml(p.key) + '" transform="translate(' + p.pt.x.toFixed(4) + " " + p.pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
-      '<rect class="microPoiBg" x="' + (-w / 2).toFixed(1) + '" y="-9" width="' + w + '" height="18" rx="9" stroke="' + p.st.color + '"></rect>' +
-      '<circle cx="' + iconX + '" cy="0" r="6.2" fill="' + p.st.color + '"></circle>' +
-      '<g transform="translate(' + iconX + ' 0)" pointer-events="none">' + p.st.svg + '</g>' +
-      '<text class="microPoiTxt" x="' + (-w / 2 + 18.2).toFixed(1) + '" y="3.5">' + escapeHtml(shortN) + '</text></g>'
-    );
+    microPoiLayer.innerHTML = poiParts.join("");
   }
-  microPoiLayer.innerHTML = poiParts.join("");
 
   // Render full-name on-parcel community labels after higher-priority pins, metro & POIs
-  renderCompoundParcelLabels(vb, inv, placedPoiBoxes, vpFactor);
+  renderCompoundParcelLabels(vb, inv, placedPoiBoxes, budgetFactor);
 }
 
 // ============================================================================
@@ -1422,8 +1439,10 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   // 2. Render progressive track station dots + official line-colored station pills (unified collision)
-  const inv = 1 / state.scale;
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
+  const showMetroLabels = typeof isLabelCatVisible !== "function" || isLabelCatVisible("metro");
+  const dotSMul = (typeof getCssNormFactor === "function" ? getCssNormFactor() : 1) * Math.pow(typeof getMetroDotUserMul === "function" ? getMetroDotUserMul() : 1, 0.6);
+  const dotScale = dotSMul / state.scale;
   const dotParts = [];
   const labelParts = [];
   const stCands = [];
@@ -1442,12 +1461,14 @@ function renderMetroNetwork(sharedBoxes = null) {
       if (state.scale >= 16 || st.hub || st.ls.length >= 3 || (state.scale >= 13 && isTransfer)) {
         const rOut = st.hub ? 5.2 : isTransfer ? 4.4 : 3.1;
         dotParts.push(
-          '<g class="metroStDot" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+          '<g class="metroStDot" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + dotScale.toFixed(6) + ')">' +
           '<circle cx="0" cy="0" r="' + rOut + '" fill="#ffffff" stroke="' + primaryLn.cl + '" stroke-width="' + (isTransfer ? "2.1" : "1.7") + '"></circle>' +
           (isTransfer ? '<circle cx="0" cy="0" r="1.7" fill="' + (city.lines[st.ls[1]]?.cl || primaryLn.cl) + '"></circle>' : "") +
           "</g>"
         );
       }
+
+      if (!showMetroLabels) continue;
 
       // Filter label candidates progressively by zoom tier
       const allowLabel = state.scale >= 22
@@ -1463,8 +1484,9 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   stCands.sort((a, b) => b.prio - a.prio);
-  const vpFactor = getViewportLabelFactor();
-  const maxStLabels = Math.round((state.scale >= 55 ? 44 : state.scale >= 24 ? 30 : 18) * vpFactor);
+  const budgetFactor = getEffectiveLabelBudgetFactor();
+  const maxStLabels = Math.round((state.scale >= 55 ? 44 : state.scale >= 24 ? 30 : 18) * budgetFactor);
+  const metroPad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2) : 2;
 
   for (let i = 0; i < stCands.length && labelParts.length < maxStLabels; i += 1) {
     const item = stCands[i];
@@ -1485,9 +1507,11 @@ function renderMetroNetwork(sharedBoxes = null) {
     const namePx = measureSvgTextPx(shortName, 10.2, 750);
     const pillW = Math.ceil(5 + badgeTotalW + 2 + namePx + 8);
     const pillH = 19;
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { hub: !!st.hub, transfer: item.isTransfer }) : 1;
+    const nodeScale = sMul / state.scale;
     const sx = state.x + pt.x * state.scale;
-    const sy = state.y + pt.y * state.scale - 16;
-    const box = { minX: sx - pillW / 2 - 2, maxX: sx + pillW / 2 + 2, minY: sy - pillH / 2 - 2, maxY: sy + pillH / 2 + 5 };
+    const baseSy = state.y + pt.y * state.scale;
+    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 25.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
 
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
@@ -1518,7 +1542,7 @@ function renderMetroNetwork(sharedBoxes = null) {
     const textX = leftX + 4.5 + badgeTotalW + 2;
 
     labelParts.push(
-      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<polygon points="-3.8,-6.5 3.8,-6.5 0,-1.5" fill="' + primaryLn.cl + '"></polygon>' +
       '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-25.5" width="' + pillW + '" height="' + pillH + '" rx="6" stroke="' + primaryLn.cl + '"></rect>' +
       badgesMarkup +
@@ -1527,7 +1551,9 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   // At 12x–22x, also add compact official-color line-name shields on track midpoints if space allows
-  if (state.scale >= 12 && state.scale < 23 && labelParts.length < 24) {
+  if (showMetroLabels && state.scale >= 12 && state.scale < 23 && labelParts.length < Math.round(24 * budgetFactor)) {
+    const shieldSMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { transfer: false }) : 1;
+    const shieldScale = shieldSMul / state.scale;
     const seenLineShield = new Set();
     for (let vi = 0; vi < visibleCities.length; vi += 1) {
       const { city } = visibleCities[vi];
@@ -1540,7 +1566,7 @@ function renderMetroNetwork(sharedBoxes = null) {
         seenLineShield.add(sk);
         const sw = Math.ceil(measureSvgTextPx(ln.n, 9.2, 800) + 12);
         const sx = state.x + mp.x * state.scale, sy = state.y + mp.y * state.scale;
-        const box = { minX: sx - sw / 2 - 2, maxX: sx + sw / 2 + 2, minY: sy - 9, maxY: sy + 9 };
+        const box = { minX: sx - (sw / 2) * shieldSMul - metroPad, maxX: sx + (sw / 2) * shieldSMul + metroPad, minY: sy - 7.5 * shieldSMul - metroPad, maxY: sy + 7.5 * shieldSMul + metroPad };
         let hit = false;
         for (let j = 0; j < placedBoxes.length; j += 1) {
           const b = placedBoxes[j];
@@ -1549,7 +1575,7 @@ function renderMetroNetwork(sharedBoxes = null) {
         if (hit) continue;
         placedBoxes.push(box);
         labelParts.push(
-          '<g class="metroLineShield" transform="translate(' + mp.x.toFixed(4) + " " + mp.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+          '<g class="metroLineShield" transform="translate(' + mp.x.toFixed(4) + " " + mp.y.toFixed(4) + ") scale(" + shieldScale.toFixed(6) + ')">' +
           '<rect x="' + (-sw / 2).toFixed(1) + '" y="-7.5" width="' + sw + '" height="15" rx="7.5" fill="' + ln.cl + '" stroke="#ffffff" stroke-width="1"></rect>' +
           '<text x="0" y="3.1" text-anchor="middle" font-size="9.2" font-weight="800" fill="#ffffff">' + escapeHtml(ln.n) + "</text></g>"
         );
