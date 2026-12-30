@@ -4,7 +4,7 @@ const METRIC_CONFIGS = {
     short: "二手挂牌",
     unit: "元/㎡",
     breaks: [0, 5500, 8000, 12000, 18000, 30000, 55000, 90000, 250000],
-    colors: ["#2c5e8a", "#3f87b5", "#6bc0c4", "#bfe3b4", "#f5cf86", "#eb8a4c", "#c8413a", "#781530"],
+    colors: ["#21558a", "#2e84be", "#38b6ad", "#7ed18b", "#f2c14e", "#ef7c33", "#d63b36", "#821435"],
     labels: ["<0.55万", "0.55-0.8", "0.8-1.2", "1.2-1.8", "1.8-3.0", "3.0-5.5", "5.5-9.0", "9.0万+"],
     getValue: r => r.resalePrice || r.price || null,
     fmtMap: v => fmtWan(v),
@@ -15,7 +15,7 @@ const METRIC_CONFIGS = {
     short: "新房均价",
     unit: "元/㎡",
     breaks: [0, 5500, 8000, 12000, 18000, 30000, 55000, 90000, 250000],
-    colors: ["#2c5e8a", "#3f87b5", "#6bc0c4", "#bfe3b4", "#f5cf86", "#eb8a4c", "#c8413a", "#781530"],
+    colors: ["#21558a", "#2e84be", "#38b6ad", "#7ed18b", "#f2c14e", "#ef7c33", "#d63b36", "#821435"],
     labels: ["<0.55万", "0.55-0.8", "0.8-1.2", "1.2-1.8", "1.8-3.0", "3.0-5.5", "5.5-9.0", "9.0万+"],
     getValue: r => r.newPrice || null,
     fmtMap: v => fmtWan(v),
@@ -114,7 +114,7 @@ const toggleLabelsButton = document.getElementById("toggleLabels"), toggleFineMo
 const hoverHighlight = document.getElementById("hoverHighlight"), hoverSubHighlightGroup = document.getElementById("hoverSubHighlightGroup"), hoverSubHighlight = document.getElementById("hoverSubHighlight"), selectedHighlight = document.getElementById("selectedHighlight"), selectedPulse = document.getElementById("selectedPulse");
 const tooltip = document.getElementById("tooltip"), selected = document.getElementById("selected"), rows = document.getElementById("rows"), search = document.getElementById("search"), searchClear = document.getElementById("searchClear"), provFilter = document.getElementById("provFilter"), cityLabels = document.getElementById("cityLabels");
 const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter"), legendFilterTipEl = document.getElementById("legendFilterTip");
-const scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
+const scaleModeAutoBtn = document.getElementById("scaleModeAuto"), scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
 const bgFocusBtn = document.getElementById("bgFocusBtn"), bgModeAutoBtn = document.getElementById("bgModeAuto"), bgModeMicroBtn = document.getElementById("bgModeMicro"), bgModeMacroBtn = document.getElementById("bgModeMacro"), legendLineSampleEl = document.getElementById("legendLineSample");
 const tileStyleCleanBtn = document.getElementById("tileStyleClean"), tileStyleAmapBtn = document.getElementById("tileStyleAmap"), tileAttributionEl = document.getElementById("tileAttribution");
 const rangeMinSlider = document.getElementById("rangeMinSlider"), rangeMaxSlider = document.getElementById("rangeMaxSlider"), dualTrackFill = document.getElementById("dualTrackFill"), rangeMinValEl = document.getElementById("rangeMinVal"), rangeMaxValEl = document.getElementById("rangeMaxVal");
@@ -169,11 +169,11 @@ let dragging = false, last = null, activePointers = new Map(), pinch = null, tap
 let lastTileKey = "", pendingTileKey = "", tileLoadToken = 0, activeTileBuffer = 0;
 let renderFrame = 0, renderForceLabels = false, renderImmediateTiles = false, renderDeferHeavy = false;
 let tileUpdateTimer = 0, labelSettleTimer = 0, viewportSettleTimer = 0, searchDebounce = 0, tooltipPlaceId = "", lastTooltipRenderCtx = null, viewMetricCache = null, moveAnimationToken = 0;
-let hoverRafId = 0, pendingHoverJob = null, currentHoverId = "", currentSubHoverKey = "", tipBoxSize = { w: 330, h: 210 };
+let hoverRafId = 0, pendingHoverJob = null, currentHoverId = "", currentSubHoverKey = "", currentSubHoverKind = "", tipBoxSize = { w: 330, h: 210 };
 let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowMetroHits = [], lastRowFiltered = [];
-let colorScaleMode = "global"; // "global" | "viewport" | "custom"
+let colorScaleMode = "auto"; // "auto" | "viewport" | "global" | "custom"
 let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
-let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
+let dynamicColorCfg = null, lastViewportRangeKey = "", lastAutoScaleRange = null, scaleDragRaf = 0, dragSampleCache = null, dragSampleTs = 0;
 let regionBgMode = "auto"; // "auto" | "micro" | "macro"
 let customOpacityTouched = false, lastFocusMix = 0;
 let baseTileStyle = "clean"; // "clean" (Tencent neutral light / dark night) | "amap" (AMap classic)
@@ -296,18 +296,42 @@ function niceMetricVal(val) {
   if (metricMode === "resale" || metricMode === "newPrice") {
     if (val < 10000) return Math.round(val / 200) * 200;
     if (val < 40000) return Math.round(val / 500) * 500;
-    if (val < 100000) return Math.round(val / 1000) * 1000;
-    return Math.round(val / 2000) * 2000;
+    if (val < 100000) return Math.round(val / 500) * 500;
+    return Math.round(val / 1000) * 1000;
   }
   if (metricMode === "estRent") return Math.max(100, Math.round(val / 50) * 50);
   if (metricMode === "rentYield") return Number(val.toFixed(2));
   return Number(val.toFixed(1));
 }
 
+function niceBreakVal(val, span) {
+  if (timelineActive && tlMode === "cumChg") return Number(val.toFixed(1));
+  if (metricMode === "resale" || metricMode === "newPrice") {
+    const q = span <= 4500 ? 100 : span <= 12000 ? 200 : span <= 32000 ? 500 : span <= 85000 ? 1000 : 2000;
+    return Math.max(1000, Math.round(val / q) * q);
+  }
+  if (metricMode === "estRent") {
+    const q = span <= 800 ? 20 : span <= 2500 ? 50 : 100;
+    return Math.max(100, Math.round(val / q) * q);
+  }
+  if (metricMode === "rentYield") return Number(val.toFixed(2));
+  return Number(val.toFixed(1));
+}
+
+function minBreakStep(span) {
+  if (timelineActive && tlMode === "cumChg") return 0.2;
+  if (metricMode === "resale" || metricMode === "newPrice") {
+    return span <= 4500 ? 100 : span <= 12000 ? 200 : span <= 32000 ? 500 : 1000;
+  }
+  if (metricMode === "estRent") return span <= 800 ? 20 : 50;
+  if (metricMode === "rentYield") return 0.05;
+  return 0.2;
+}
+
 function minMetricSpan() {
   if (timelineActive && tlMode === "cumChg") return 2.5;
-  if (metricMode === "resale" || metricMode === "newPrice") return 2400;
-  if (metricMode === "estRent") return 400;
+  if (metricMode === "resale" || metricMode === "newPrice") return 1800;
+  if (metricMode === "estRent") return 360;
   if (metricMode === "rentYield") return 0.4;
   if (metricMode === "priceToIncome") return 2.0;
   return 4.0;
@@ -317,7 +341,7 @@ function fmtScaleTick(val, withUnit = false) {
   if (timelineActive && tlMode === "cumChg") return (val >= 0 ? "+" : "") + val.toFixed(1) + (withUnit ? "%" : "");
   if (metricMode === "resale" || metricMode === "newPrice") {
     const w = val / 10000;
-    const d = w < 1 ? 2 : (Math.abs(w * 10 - Math.round(w * 10)) > 0.15 ? 2 : 1);
+    const d = Math.abs(w * 10 - Math.round(w * 10)) > 0.04 ? 2 : (w < 1 ? 2 : 1);
     const s = Number(w.toFixed(d)).toString();
     return withUnit ? `${s}万` : s;
   }
@@ -353,13 +377,42 @@ function metricValToSliderPos(val, baseCfg) {
   return 1000;
 }
 
-function buildCustomColorConfig(baseCfg, lowVal, highVal) {
+function sampleQuantileSorted(arr, frac) {
+  if (!arr.length) return 0;
+  const pos = Math.max(0, Math.min(1, frac)) * (arr.length - 1);
+  const i0 = Math.floor(pos), i1 = Math.min(arr.length - 1, i0 + 1);
+  return arr[i0] + (arr[i1] - arr[i0]) * (pos - i0);
+}
+
+function buildCustomColorConfig(baseCfg, lowVal, highVal, sortedSamples = null, quantileWeight = 0.50) {
   const span = Math.max(minMetricSpan(), highVal - lowVal);
-  const lo = niceMetricVal(lowVal);
-  const hi = niceMetricVal(lo + span);
-  const step = (hi - lo) / 6;
-  const mids = [];
-  for (let i = 0; i <= 6; i += 1) mids.push(niceMetricVal(lo + step * i));
+  const lo = niceBreakVal(lowVal, span);
+  const hi = Math.max(lo + minMetricSpan(), niceBreakVal(lo + span, span));
+  const effSpan = hi - lo;
+  const stepQ = minBreakStep(effSpan);
+  const inRange = Array.isArray(sortedSamples) && sortedSamples.length >= 6 && quantileWeight > 0
+    ? sortedSamples.filter(v => v >= lo && v <= hi)
+    : [];
+  const useQ = inRange.length >= 6 && quantileWeight > 0;
+
+  const mids = [lo];
+  for (let i = 1; i <= 5; i += 1) {
+    const frac = i / 6;
+    const linVal = lo + effSpan * frac;
+    const raw = useQ ? (linVal * (1 - quantileWeight) + sampleQuantileSorted(inRange, frac) * quantileWeight) : linVal;
+    mids.push(niceBreakVal(raw, effSpan));
+  }
+  mids.push(hi);
+
+  // Enforce strict monotonicity across all 7 knots so zero duplicate tick labels occur
+  const minGap = Math.min(stepQ, effSpan / 7);
+  for (let i = 1; i <= 5; i += 1) {
+    if (mids[i] <= mids[i - 1] + minGap * 0.5) mids[i] = Number((mids[i - 1] + minGap).toFixed(2));
+  }
+  for (let i = 5; i >= 1; i -= 1) {
+    if (mids[i] >= mids[i + 1] - minGap * 0.5) mids[i] = Number((mids[i + 1] - minGap).toFixed(2));
+  }
+
   const breaks = [baseCfg.breaks[0], ...mids, baseCfg.breaks[8]];
   const labels = [
     `<${fmtScaleTick(mids[0], true)}`,
@@ -386,7 +439,7 @@ const parsedHexRgbCache = new Map();
 function hexToRgbTuple(hex) {
   let c = parsedHexRgbCache.get(hex);
   if (c) return c;
-  const h = String(hex || "#6bc0c4").replace("#", "");
+  const h = String(hex || "#38b6ad").replace("#", "");
   c = [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
   parsedHexRgbCache.set(hex, c);
   return c;
@@ -398,21 +451,37 @@ function interpolateColorFromCfg(val, cfg) {
     const idx = binIndexFor(val, cfg);
     return idx >= 0 ? cfg.colors[idx] : null;
   }
-  // Smooth continuous RGB interpolation across the 8 palette stops in viewport/custom modes
-  const lo = cfg.breaks[1], hi = cfg.breaks[7];
-  const frac = Math.max(0, Math.min(1, (val - lo) / Math.max(1e-9, hi - lo)));
-  const pos = frac * (cfg.colors.length - 1);
-  const i0 = Math.floor(pos), i1 = Math.min(cfg.colors.length - 1, i0 + 1);
+  // C0-continuous piecewise RGB interpolation across actual quantile-spaced knots breaks[1..7]
+  const b = cfg.breaks;
+  const lastColorIdx = cfg.colors.length - 1;
+  let pos = 0;
+  if (val <= b[1]) {
+    const tailLo = Math.max(1e-6, b[2] - b[1]);
+    pos = 0.5 * Math.max(0, 1 + (val - b[1]) / tailLo);
+  } else if (val >= b[7]) {
+    const tailHi = Math.max(1e-6, b[7] - b[6]);
+    pos = 6.5 + 0.5 * Math.min(1, (val - b[7]) / tailHi);
+  } else {
+    for (let k = 1; k <= 6; k += 1) {
+      if (val <= b[k + 1] || k === 6) {
+        const u = Math.max(0, Math.min(1, (val - b[k]) / Math.max(1e-9, b[k + 1] - b[k])));
+        pos = (k - 0.5) + u;
+        break;
+      }
+    }
+  }
+  pos = Math.max(0, Math.min(lastColorIdx, pos));
+  const i0 = Math.floor(pos), i1 = Math.min(lastColorIdx, i0 + 1);
   const t = pos - i0;
-  const a = hexToRgbTuple(cfg.colors[i0]), b = hexToRgbTuple(cfg.colors[i1]);
-  const r = Math.round(a[0] + (b[0] - a[0]) * t);
-  const g = Math.round(a[1] + (b[1] - a[1]) * t);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  const cA = hexToRgbTuple(cfg.colors[i0]), cB = hexToRgbTuple(cfg.colors[i1]);
+  const r = Math.round(cA[0] + (cB[0] - cA[0]) * t);
+  const g = Math.round(cA[1] + (cB[1] - cA[1]) * t);
+  const bl = Math.round(cA[2] + (cB[2] - cA[2]) * t);
   return `rgb(${r},${g},${bl})`;
 }
 
 function metricColorForUnitPrice(unitPrice, dist = null) {
-  if (!unitPrice || !Number.isFinite(unitPrice)) return "#6bc0c4";
+  if (!unitPrice || !Number.isFinite(unitPrice)) return "#38b6ad";
   const cfg = activeColorConfig();
   let val = unitPrice;
   if (!timelineActive && metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function") {
@@ -441,6 +510,7 @@ function syncDualSliderDom() {
   dualTrackFill.style.background = `linear-gradient(90deg, ${stops})`;
   if (rangeMinValEl) rangeMinValEl.textContent = fmtScaleTick(lo, true);
   if (rangeMaxValEl) rangeMaxValEl.textContent = fmtScaleTick(hi, true) + (cfg.isDynamic ? "" : "+");
+  if (scaleModeAutoBtn) scaleModeAutoBtn.classList.toggle("active", colorScaleMode === "auto");
   if (scaleModeGlobalBtn) scaleModeGlobalBtn.classList.toggle("active", colorScaleMode === "global");
   if (scaleModeViewportBtn) scaleModeViewportBtn.classList.toggle("active", colorScaleMode === "viewport");
   if (toggleRangeDimBtn) toggleRangeDimBtn.classList.toggle("active", rangeFilterDim);
@@ -449,37 +519,49 @@ function syncDualSliderDom() {
 function collectVisibleMetricSamples() {
   const vb = visibleContentBounds();
   const vals = [];
-  if (fineModeEnabled && state.scale >= 24 && (metricMode === "resale" || metricMode === "estRent") && !timelineActive) {
-    if (typeof renderedCompoundsByKey !== "undefined") {
-      for (const c of renderedCompoundsByKey.values()) {
-        if (!c.unitPrice) continue;
-        const v = metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function"
-          ? estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist))
-          : c.unitPrice;
-        if (Number.isFinite(v)) vals.push(v);
-      }
-    }
+  if (fineModeEnabled && state.scale >= 36 && (metricMode === "resale" || metricMode === "newPrice" || metricMode === "estRent") && !timelineActive) {
     if (typeof renderedCommPinsByKey !== "undefined") {
       for (const pin of renderedCommPinsByKey.values()) {
-        if (!pin.price) continue;
-        const v = metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function"
-          ? estMonthlyRentFromUnit(pin.price, pin.estRentYield || effectiveRentYield(pin.dist))
-          : pin.price;
+        if (!pin.price || !pin.pt) continue;
+        if (pin.pt.x < vb.minX || pin.pt.x > vb.maxX || pin.pt.y < vb.minY || pin.pt.y > vb.maxY) continue;
+        let v = pin.price;
+        if (metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function") {
+          v = estMonthlyRentFromUnit(pin.price, pin.estRentYield || effectiveRentYield(pin.dist));
+        } else if (metricMode === "newPrice" && pin.dist?.newPrice && pin.dist?.price) {
+          v = Math.round(pin.price * (pin.dist.newPrice / pin.dist.price));
+        }
+        if (Number.isFinite(v)) { vals.push(v); vals.push(v); }
+      }
+    }
+    if (typeof renderedCompoundsByKey !== "undefined") {
+      for (const c of renderedCompoundsByKey.values()) {
+        if (!c.unitPrice || !c.cPt) continue;
+        if (c.cPt.x < vb.minX || c.cPt.x > vb.maxX || c.cPt.y < vb.minY || c.cPt.y > vb.maxY) continue;
+        let v = c.unitPrice;
+        if (metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function") {
+          v = estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist));
+        } else if (metricMode === "newPrice" && c.dist?.newPrice && c.dist?.price) {
+          v = Math.round(c.unitPrice * (c.dist.newPrice / c.dist.price));
+        }
         if (Number.isFinite(v)) vals.push(v);
       }
     }
   }
-  if (fineModeEnabled && state.scale >= 7.5 && streetPlatesCache && streetZoneLayer) {
+  if (vals.length < 5 && fineModeEnabled && state.scale >= 8.5 && streetPlatesCache && streetZoneLayer) {
     const zones = streetZoneLayer.querySelectorAll(".streetZone");
     for (let i = 0; i < zones.length; i += 1) {
       const r = placeById.get(zones[i].dataset.distId);
       const sub = r ? getDistrictSubItems(r) : null;
-      const pl = sub?.items?.[Number(zones[i].dataset.plateIdx)];
+      const pIdx = Number(zones[i].dataset.plateIdx);
+      const pl = sub?.items?.[pIdx];
+      const cells = sub ? computeStreetSeedsForDistrict(r, sub) : null;
+      const cell = cells?.[pIdx];
+      if (cell && (cell.lx < vb.minX || cell.lx > vb.maxX || cell.ly < vb.minY || cell.ly > vb.maxY)) continue;
       const v = streetMetricValueForFilter(r, pl);
       if (Number.isFinite(v)) vals.push(v);
     }
   }
-  if (vals.length < 6) {
+  if (vals.length < 4) {
     const wantDetail = fineModeEnabled && state.scale >= 2.8 && coveredProvinces.size > 0;
     for (let i = 0; i < places.length; i += 1) {
       const r = places[i];
@@ -530,19 +612,69 @@ function fastRecolorVisibleMap() {
       const r = placeById.get(n.dataset.distId);
       const sub = r ? getDistrictSubItems(r) : null;
       const pl = sub?.items?.[Number(n.dataset.plateIdx)];
-      const dot = n.querySelector("circle");
-      if (dot && pl?.p) dot.setAttribute("fill", metricColorForUnitPrice(pl.p, r));
+      const marker = n.querySelector("polygon") || n.querySelector("circle");
+      if (marker && pl?.p) marker.setAttribute("fill", metricColorForUnitPrice(pl.p, r));
+    }
+  }
+  if (typeof communityPinLayer !== "undefined" && communityPinLayer && typeof renderedCommPinsByKey !== "undefined") {
+    const pins = communityPinLayer.querySelectorAll(".xqPinNode:not(.active)");
+    for (let i = 0; i < pins.length; i += 1) {
+      const el = pins[i];
+      const pin = renderedCommPinsByKey.get(el.dataset.xqkey);
+      if (!pin?.price) continue;
+      const col = metricColorForUnitPrice(pin.price, pin.dist);
+      const tip = el.querySelector(".xqPinTip");
+      const bar = el.querySelector(".xqPinBar");
+      if (tip) tip.setAttribute("fill", col);
+      if (bar) bar.setAttribute("fill", col);
     }
   }
   if (rangeFilterDim) currentFilteredList(search.value);
   legendLabelsEl.innerHTML = cfg.labels.map(l => "<span>" + escapeHtml(l) + "</span>").join("");
+  if (swatchesEl) {
+    const btns = swatchesEl.querySelectorAll(".swatchBtn");
+    for (let i = 0; i < btns.length && i < cfg.labels.length; i += 1) {
+      btns[i].title = "点击筛选 " + cfg.labels[i];
+    }
+  }
   updateLegendDistBar();
+}
+
+function snapCustomRangeToViewport() {
+  const base = baseColorConfig();
+  const samples = collectVisibleMetricSamples();
+  if (samples.length < 3) {
+    showToast("当前画面可采样样本不足，请先放大或平移至有数据区域");
+    return;
+  }
+  samples.sort((a, b) => a - b);
+  const lo = sampleQuantileSorted(samples, 0.06);
+  const hi = sampleQuantileSorted(samples, 0.94);
+  colorScaleMode = "custom";
+  activeBin = -1;
+  dynamicColorCfg = buildCustomColorConfig(base, lo, hi, samples, 0.45);
+  dynamicColorCfg._baseRef = base;
+  customRangeLow = dynamicColorCfg.rangeLow;
+  customRangeHigh = dynamicColorCfg.rangeHigh;
+  syncDualSliderDom();
+  renderCustomScaleTip();
+  fastRecolorVisibleMap();
+  showToast(`已将自定义色阶贴合至当前视野 (${fmtScaleTick(dynamicColorCfg.rangeLow, true)} ~ ${fmtScaleTick(dynamicColorCfg.rangeHigh, true)})`);
+}
+
+function renderCustomScaleTip() {
+  if (!legendFilterTipEl || !dynamicColorCfg) return;
+  legendFilterTipEl.innerHTML =
+    `自定义 (${fmtScaleTick(dynamicColorCfg.rangeLow, true)}~${fmtScaleTick(dynamicColorCfg.rangeHigh, true)}) ` +
+    '<button type="button" class="linkBtn" id="snapRangeBtn">贴合画面</button>';
+  const sb = document.getElementById("snapRangeBtn");
+  if (sb) sb.onclick = snapCustomRangeToViewport;
 }
 
 function setColorScaleMode(nextMode, silent = false) {
   colorScaleMode = nextMode;
   lastViewportRangeKey = "";
-  const base = baseColorConfig();
+  lastAutoScaleRange = null;
   if (nextMode === "global") {
     dynamicColorCfg = null;
     customRangeLow = null;
@@ -552,19 +684,35 @@ function setColorScaleMode(nextMode, silent = false) {
     refreshLegendUI();
     fastRecolorVisibleMap();
     currentFilteredList(search.value);
-    if (!silent) showToast("已恢复全国统一色阶");
+    if (legendFilterTipEl) legendFilterTipEl.textContent = "全国固定色阶 · 跨城同标尺对比";
+    if (!silent) showToast("已锁定「全国固定」统一色阶");
+  } else if (nextMode === "auto") {
+    activeBin = -1;
+    rangeFilterDim = false;
+    if (state.scale < 5.2) {
+      dynamicColorCfg = null;
+      customRangeLow = null;
+      customRangeHigh = null;
+      refreshLegendUI();
+      fastRecolorVisibleMap();
+      if (legendFilterTipEl) legendFilterTipEl.textContent = "智能色阶：全国总览基准（放大自动拉开局部色差）";
+    } else {
+      updateViewportAdaptiveScale(true);
+    }
+    if (!silent) showToast("已开启「智能色阶」· 宏观用全国标尺，放大自动拉开局部高对比色差");
   } else if (nextMode === "viewport") {
     activeBin = -1;
     updateViewportAdaptiveScale(true);
-    if (!silent) showToast("已开启「视野对比」· 自动按当前画面高低拉开8档渐变色差");
+    if (!silent) showToast("已开启「视野极差」· 按当前画面分位最大化拉开8档色差");
   }
 }
 
 function updateViewportAdaptiveScale(force = false) {
+  if (activeBin >= 0 && !force) return;
   const base = baseColorConfig();
-  const samples = collectVisibleMetricSamples();
 
   if (colorScaleMode === "global") {
+    const samples = collectVisibleMetricSamples();
     if (legendFilterTipEl) {
       if (state.scale >= 15 && samples.length >= 6) {
         const counts = new Array(base.colors.length).fill(0);
@@ -573,41 +721,75 @@ function updateViewportAdaptiveScale(force = false) {
           if (b >= 0) counts[b] += 1;
         }
         const maxShare = Math.max(...counts) / samples.length;
-        if (maxShare >= 0.68) {
-          legendFilterTipEl.innerHTML = '<button type="button" class="homoHintBtn" id="homoHintBtn">局部同色？点此拉开色差</button>';
+        if (maxShare >= 0.65) {
+          legendFilterTipEl.innerHTML = '<button type="button" class="homoHintBtn" id="homoHintBtn">局部同色？切智能色阶拉开色差</button>';
           const hb = document.getElementById("homoHintBtn");
-          if (hb) hb.onclick = () => setColorScaleMode("viewport");
+          if (hb) hb.onclick = () => setColorScaleMode("auto");
           return;
         }
       }
-      legendFilterTipEl.textContent = "拖动首尾滑块或点色块调色差";
+      legendFilterTipEl.textContent = "全国固定色阶 · 拖动首尾滑块可自定义";
     }
     return;
   }
 
-  if (colorScaleMode !== "viewport") return;
+  if (colorScaleMode === "auto" && state.scale < 5.2) {
+    if (dynamicColorCfg !== null) {
+      dynamicColorCfg = null;
+      customRangeLow = null;
+      customRangeHigh = null;
+      lastViewportRangeKey = "";
+      lastAutoScaleRange = null;
+      refreshLegendUI();
+      fastRecolorVisibleMap();
+    } else {
+      syncDualSliderDom();
+    }
+    if (legendFilterTipEl) legendFilterTipEl.textContent = "智能色阶：全国总览基准（放大自动拉开局部色差）";
+    return;
+  }
+
+  if (colorScaleMode !== "auto" && colorScaleMode !== "viewport") return;
+
+  const samples = collectVisibleMetricSamples();
   if (samples.length < 3) return;
   samples.sort((a, b) => a - b);
-  const pLoIdx = samples.length >= 8 ? Math.floor(samples.length * 0.08) : 0;
-  const pHiIdx = samples.length >= 8 ? Math.min(samples.length - 1, Math.ceil(samples.length * 0.92)) : samples.length - 1;
-  let lo = samples[pLoIdx], hi = samples[pHiIdx];
+
+  const isViewportTight = colorScaleMode === "viewport";
+  const qLo = samples.length >= 8 ? (isViewportTight ? 0.04 : 0.06) : 0;
+  const qHi = samples.length >= 8 ? (isViewportTight ? 0.96 : 0.94) : 1;
+  let lo = sampleQuantileSorted(samples, qLo);
+  let hi = sampleQuantileSorted(samples, qHi);
   const minS = minMetricSpan();
   if (hi - lo < minS) {
     const mid = (lo + hi) / 2;
     lo = mid - minS * 0.5;
     hi = mid + minS * 0.5;
   }
-  const built = buildCustomColorConfig(base, lo, hi);
+
+  const tier = state.scale >= 36 ? "micro" : state.scale >= 8.5 ? "street" : "dist";
+  const metricSig = `${metricMode}:${timelineActive ? tlIndex + tlMode : ""}`;
+  if (!force && colorScaleMode === "auto" && lastAutoScaleRange && lastAutoScaleRange.tier === tier && lastAutoScaleRange.metricSig === metricSig && dynamicColorCfg?._baseRef === base) {
+    const prevSpan = Math.max(minS, lastAutoScaleRange.hi - lastAutoScaleRange.lo);
+    if (Math.abs(lo - lastAutoScaleRange.lo) < prevSpan * 0.065 && Math.abs(hi - lastAutoScaleRange.hi) < prevSpan * 0.065) {
+      return;
+    }
+  }
+
+  const qWeight = isViewportTight ? 0.58 : 0.52;
+  const built = buildCustomColorConfig(base, lo, hi, samples, qWeight);
   built._baseRef = base;
-  const rKey = `${built.rangeLow}:${built.rangeHigh}:${metricMode}:${timelineActive ? tlIndex + tlMode : ""}`;
+  const rKey = `${colorScaleMode}:${built.breaks.slice(1, 8).join(",")}:${metricSig}`;
   if (!force && rKey === lastViewportRangeKey) return;
   lastViewportRangeKey = rKey;
+  lastAutoScaleRange = { lo: built.rangeLow, hi: built.rangeHigh, tier, metricSig };
   dynamicColorCfg = built;
   customRangeLow = built.rangeLow;
   customRangeHigh = built.rangeHigh;
   syncDualSliderDom();
   if (legendFilterTipEl) {
-    legendFilterTipEl.textContent = `当前视野动态色阶 (${fmtScaleTick(built.rangeLow, true)} ~ ${fmtScaleTick(built.rangeHigh, true)})`;
+    const prefix = isViewportTight ? "视野极差" : "智能色阶";
+    legendFilterTipEl.textContent = `${prefix} · ${fmtScaleTick(built.rangeLow, true)} ~ ${fmtScaleTick(built.rangeHigh, true)}（分位增强）`;
   }
   fastRecolorVisibleMap();
 }
@@ -1379,10 +1561,20 @@ function computeMicroFocusMix() {
   if (regionBgMode === "micro") return state.scale >= 14 ? 1 : 0;
   const compCnt = typeof renderedCompoundsByKey !== "undefined" ? renderedCompoundsByKey.size : 0;
   const pinCnt = typeof renderedCommPinsByKey !== "undefined" ? renderedCommPinsByKey.size : 0;
-  if (state.scale <= 155 || (compCnt < 3 && pinCnt < 5)) return 0;
-  const zoomT = smoothStep01(155, 330, state.scale);
-  const dataW = compCnt >= 6 ? 1 : compCnt >= 2 ? 0.85 : 0.45;
+  if (state.scale <= 155 || (compCnt < 2 && pinCnt < 4)) return 0;
+  const zoomT = smoothStep01(155, 315, state.scale);
+  const dataW = compCnt >= 5 ? 1 : compCnt >= 2 ? 0.85 : 0.55;
   return zoomT * dataW;
+}
+
+function isMicroInteractionActive() {
+  if (!fineModeEnabled) return false;
+  if (regionBgMode === "micro" && state.scale >= 16) return true;
+  const compCnt = typeof renderedCompoundsByKey !== "undefined" ? renderedCompoundsByKey.size : 0;
+  const pinCnt = typeof renderedCommPinsByKey !== "undefined" ? renderedCommPinsByKey.size : 0;
+  if (lastFocusMix >= 0.18) return true;
+  if (state.scale >= 88 && (compCnt >= 2 || pinCnt >= 3)) return true;
+  return false;
 }
 
 function updateEffectiveLayerOpacities() {
@@ -1392,18 +1584,55 @@ function updateEffectiveLayerOpacities() {
   const baseMacro = (tilesVisible || customOpacityTouched) ? overlayOpacity : Math.max(overlayOpacity, 0.86);
   let effMacro = isZero ? 0 : baseMacro * (1 - mix);
   if (effMacro < 0.012) effMacro = 0;
-  document.documentElement.style.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
-  document.documentElement.style.setProperty("--effective-overlay-opacity", effMacro.toFixed(3));
-  const opMul = isZero ? 0 : Math.min(2.0, overlayOpacity / 0.30);
-  const baseComp = tilesVisible ? (0.24 + 0.26 * mix) : (0.30 + 0.32 * mix);
-  const effComp = isZero ? 0 : Math.min(0.85, baseComp * opMul);
-  const hoverComp = isZero ? 0 : Math.min(0.76, effComp + 0.22);
-  const strokeComp = isZero ? 0.20 : (0.58 + 0.18 * mix);
-  document.documentElement.style.setProperty("--compound-fill-opacity", effComp.toFixed(3));
-  document.documentElement.style.setProperty("--compound-hover-opacity", hoverComp.toFixed(3));
-  document.documentElement.style.setProperty("--compound-stroke-opacity", strokeComp.toFixed(2));
-  document.documentElement.style.setProperty("--street-border-opacity", (0.76 - 0.42 * mix).toFixed(2));
-  if (mapShell) mapShell.classList.toggle("microFocusActive", mix >= 0.55);
+
+  const streetEmerge = smoothStep01(8.8, 22, state.scale);
+  const streetFillOp = 0.90 * streetEmerge;
+  const streetBorderOp = 0.76 * streetEmerge * (1 - 0.78 * mix);
+
+  const opMul = isZero
+    ? 0
+    : (overlayOpacity <= 0.30 ? (overlayOpacity / 0.30) : (1.0 + ((overlayOpacity - 0.30) / 0.70) * 0.48));
+  const baseComp = tilesVisible ? (0.48 + 0.20 * mix) : (0.54 + 0.20 * mix);
+  const effComp = isZero ? 0 : Math.min(0.92, baseComp * opMul);
+  const hoverComp = isZero ? 0 : Math.min(0.92, effComp + 0.18);
+  const strokeComp = isZero ? 0.18 : (0.60 + 0.18 * mix);
+
+  const hoverFillOp = 0.13 * (1 - smoothStep01(30, 72, state.scale)) * (1 - mix);
+  const hoverStrokeOp = 0.96 * (1 - smoothStep01(72, 135, state.scale)) * (1 - mix);
+  const hasMicroSel = Boolean(
+    (typeof selectedCommunityDetail !== "undefined" && selectedCommunityDetail) ||
+    (typeof selectedMicroCompound !== "undefined" && selectedMicroCompound)
+  );
+  const selFillOp = (hasMicroSel && state.scale >= 24) ? 0 : (0.14 * (1 - smoothStep01(20, 56, state.scale)) * (1 - mix));
+  const selStrokeOp = (hasMicroSel && state.scale >= 45 ? 0.22 : 0.96) * (1 - 0.74 * mix);
+  const selPulseOp = (hasMicroSel && state.scale >= 36) ? 0 : (0.22 * (1 - smoothStep01(24, 65, state.scale)) * (1 - mix));
+
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
+  rootStyle.setProperty("--effective-overlay-opacity", effMacro.toFixed(3));
+  rootStyle.setProperty("--street-fill-opacity", streetFillOp.toFixed(3));
+  rootStyle.setProperty("--street-border-opacity", streetBorderOp.toFixed(2));
+  rootStyle.setProperty("--compound-fill-opacity", effComp.toFixed(3));
+  rootStyle.setProperty("--compound-hover-opacity", hoverComp.toFixed(3));
+  rootStyle.setProperty("--compound-stroke-opacity", strokeComp.toFixed(2));
+  rootStyle.setProperty("--macro-hover-fill-op", hoverFillOp.toFixed(3));
+  rootStyle.setProperty("--macro-hover-stroke-op", hoverStrokeOp.toFixed(3));
+  rootStyle.setProperty("--macro-sel-fill-op", selFillOp.toFixed(3));
+  rootStyle.setProperty("--macro-sel-stroke-op", selStrokeOp.toFixed(3));
+  rootStyle.setProperty("--macro-sel-pulse-op", selPulseOp.toFixed(3));
+
+  const microInteract = isMicroInteractionActive();
+  if (mapShell) {
+    mapShell.classList.toggle("microFocusActive", mix >= 0.55);
+    mapShell.classList.toggle("microInteractOn", microInteract);
+  }
+  if (microInteract) {
+    if (currentHoverId) setHoverHighlight(null);
+    if (currentSubHoverKey && currentSubHoverKind === "zone") setSubHoverHighlight("", "");
+    if (lastTooltipRenderCtx && (lastTooltipRenderCtx.type === "macro" || (lastTooltipRenderCtx.type === "street" && !lastTooltipRenderCtx.fromCapsule))) {
+      hideTip();
+    }
+  }
 
   if (bgFocusBtn) {
     const isFocusOn = mix >= 0.55 || regionBgMode === "micro";
@@ -2144,7 +2373,7 @@ function fillForStreetPlate(r, pl) {
 
 function renderStreetSubRegions(vbOverride = null) {
   if (!streetZoneLayer || !streetZoneBoundaries || !streetZoneDefs) return;
-  if (!fineModeEnabled || state.scale < 7.5) {
+  if (!fineModeEnabled || state.scale < 8.5) {
     if (streetZoneLayer.innerHTML) streetZoneLayer.innerHTML = "";
     if (streetZoneBoundaries.innerHTML) streetZoneBoundaries.innerHTML = "";
     setSubHoverHighlight("", "");
@@ -2586,11 +2815,14 @@ function setHoverHighlight(r) {
   currentHoverId = nextId;
   setHighlightPath(hoverHighlight, nextId ? r : null);
 }
-function setSubHoverHighlight(pathD, clipId = "") {
+function setSubHoverHighlight(pathD, clipId = "", kind = "zone") {
   if (!hoverSubHighlight || !hoverSubHighlightGroup) return;
-  const nextKey = pathD ? `${clipId}:${pathD.slice(0, 48)}:${pathD.length}` : "";
+  const nextKind = pathD ? kind : "";
+  const nextKey = pathD ? `${nextKind}:${clipId}:${pathD.slice(0, 48)}:${pathD.length}` : "";
   if (nextKey === currentSubHoverKey) return;
   currentSubHoverKey = nextKey;
+  currentSubHoverKind = nextKind;
+  hoverSubHighlight.classList.toggle("parcelHover", nextKind === "parcel");
   if (!pathD) {
     hoverSubHighlight.removeAttribute("d");
     hoverSubHighlightGroup.removeAttribute("clip-path");
@@ -2808,6 +3040,7 @@ function selectRegion(id, center = false, preservePlate = false) {
   if (!r) { renderEmptyDossier(); return; }
   setSelectedHighlight(r);
   setHoverHighlight(null);
+  updateEffectiveLayerOpacities();
   renderDossier(r);
   if (commuteActive && !commuteAnchor) setCommuteAnchorFromRegion(r);
   if (center) {
@@ -2966,8 +3199,8 @@ function showRichCommunityTooltip(event, ctx) {
   const badgeHtml = commuteDistBadgeHtml(ctx.lng, ctx.lat);
   const plateDiff = unitPrice && r?.price ? (((unitPrice - r.price) / r.price) * 100) : null;
   const rightTag = det?.rating
-    ? `${det.rating}分 · ${ctx.isMatched ? "实测小区" : "板块参考"}`
-    : (ctx.isMatched ? "实测小区" : "小区地块");
+    ? `${det.rating}分 · ${ctx.isMatched ? "实测小区" : "微区位参考"}`
+    : (ctx.isMatched ? "实测小区" : "微区位参考");
 
   const specTags = [];
   if (det?.year) specTags.push(`${det.year}年 (${Math.max(0, 2026 - det.year)}年楼龄)`);
@@ -2998,7 +3231,7 @@ function showRichCommunityTooltip(event, ctx) {
     (specTags.length ? '<div class="tipTags">' + specTags.slice(0, 6).map(t => '<span class="tipTag">' + escapeHtml(t) + '</span>').join("") + '</div>' : '') +
     (samples.length ? '<div class="tipSec"><b>挂牌/成交：</b>' + escapeHtml(samples.join(" · ")) + '</div>' : '') +
     renderLivingChipsHtml(lc) +
-    '<div class="tipFoot"><span>点击锁定右侧完整五维雷达与体检报告</span><span>GCJ-02 实测</span></div>';
+    '<div class="tipFoot"><span>点击锁定右侧完整五维雷达与体检报告</span><span>' + (ctx.isMatched ? "GCJ-02 实测" : "板块+配套微区位测算") + '</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
 
@@ -3119,7 +3352,7 @@ function showRichPoiTooltip(event, poi) {
   positionTooltip(event.clientX, event.clientY, true);
 }
 
-function showRichStreetTooltip(event, r, plateIdx, cursorContentPt = null) {
+function showRichStreetTooltip(event, r, plateIdx, cursorContentPt = null, fromCapsule = false) {
   if (!r || lastPointerType === "touch") return;
   const subInfo = getDistrictSubItems(r);
   const pl = subInfo?.items?.[plateIdx];
@@ -3127,7 +3360,7 @@ function showRichStreetTooltip(event, r, plateIdx, cursorContentPt = null) {
 
   const cpt = cursorContentPt || svgToContent(clientToSvg(event.clientX, event.clientY));
   const [gLon, gLat] = svgToLonLat(cpt.x, cpt.y);
-  lastTooltipRenderCtx = { type: "street", clientX: event.clientX, clientY: event.clientY, distId: r.id, plateIdx, gLon, gLat };
+  lastTooltipRenderCtx = { type: "street", clientX: event.clientX, clientY: event.clientY, distId: r.id, plateIdx, gLon, gLat, fromCapsule: !!fromCapsule };
 
   const revGeo = typeof lookupRevGeoSync === "function" ? lookupRevGeoSync(gLon, gLat) : null;
   const revParts = revGeo ? [revGeo.street, revGeo.community, revGeo.road].filter(Boolean) : [];
@@ -3632,6 +3865,7 @@ function endPointer(event) {
 regionEls.forEach(bindRegionElement);
 if (streetZoneLayer) {
   streetZoneLayer.addEventListener("mousemove", event => {
+    if (isMicroInteractionActive()) return;
     const zone = event.target.closest ? event.target.closest(".streetZone") : null;
     if (!zone) return;
     const r = placeById.get(zone.dataset.distId);
@@ -3639,9 +3873,11 @@ if (streetZoneLayer) {
     const pIdx = Number(zone.dataset.plateIdx);
     const zD = zone.getAttribute("d") || "";
     scheduleHoverRender(event, () => {
-      setHoverHighlight(r);
-      setSubHoverHighlight(zD, `dclip-${r.id}`);
-      showRichStreetTooltip(event, r, pIdx, svgToContent(clientToSvg(event.clientX, event.clientY)));
+      if (isMicroInteractionActive()) return;
+      if (state.scale < 36) setHoverHighlight(r);
+      else setHoverHighlight(null);
+      setSubHoverHighlight(zD, `dclip-${r.id}`, "zone");
+      showRichStreetTooltip(event, r, pIdx, svgToContent(clientToSvg(event.clientX, event.clientY)), false);
     });
   });
   streetZoneLayer.addEventListener("mouseleave", () => {
@@ -3658,10 +3894,15 @@ if (streetPlateLayer) {
     const pIdx = Number(node.dataset.plateIdx);
     if (!r) return;
     scheduleHoverRender(event, () => {
+      setHoverHighlight(null);
       const subInfo = getDistrictSubItems(r);
       const cells = subInfo ? computeStreetSeedsForDistrict(r, subInfo) : null;
-      if (cells?.[pIdx]?.d) setSubHoverHighlight(cells[pIdx].d, `dclip-${r.id}`);
-      showRichStreetTooltip(event, r, pIdx, cells?.[pIdx] ? { x: cells[pIdx].lx, y: cells[pIdx].ly } : null);
+      if (state.scale < 68 && !isMicroInteractionActive() && cells?.[pIdx]?.d) {
+        setSubHoverHighlight(cells[pIdx].d, `dclip-${r.id}`, "zone");
+      } else {
+        setSubHoverHighlight("", "");
+      }
+      showRichStreetTooltip(event, r, pIdx, cells?.[pIdx] ? { x: cells[pIdx].lx, y: cells[pIdx].ly } : null, true);
     });
   });
   streetPlateLayer.addEventListener("mouseleave", () => {
@@ -3815,17 +4056,19 @@ if (toggleMetroButton) {
     }
   };
 }
+if (scaleModeAutoBtn) scaleModeAutoBtn.onclick = () => setColorScaleMode("auto");
 if (scaleModeGlobalBtn) scaleModeGlobalBtn.onclick = () => setColorScaleMode("global");
-if (scaleModeViewportBtn) scaleModeViewportBtn.onclick = () => setColorScaleMode(colorScaleMode === "viewport" ? "global" : "viewport");
+if (scaleModeViewportBtn) scaleModeViewportBtn.onclick = () => setColorScaleMode("viewport");
 if (toggleRangeDimBtn) {
   toggleRangeDimBtn.onclick = () => {
     rangeFilterDim = !rangeFilterDim;
-    if (rangeFilterDim && colorScaleMode === "global") {
+    if (rangeFilterDim && (!dynamicColorCfg || colorScaleMode === "global")) {
       const base = baseColorConfig();
       const lo = sliderPosToMetricVal(Number(rangeMinSlider?.value || 0), base);
       const hi = sliderPosToMetricVal(Number(rangeMaxSlider?.value || 1000), base);
+      const sortedS = collectVisibleMetricSamples().sort((a, b) => a - b);
       colorScaleMode = "custom";
-      dynamicColorCfg = buildCustomColorConfig(base, lo, hi);
+      dynamicColorCfg = buildCustomColorConfig(base, lo, hi, sortedS, 0.45);
       dynamicColorCfg._baseRef = base;
     }
     syncDualSliderDom();
@@ -3837,16 +4080,22 @@ if (toggleRangeDimBtn) {
 function handleDualRangeInput(which) {
   if (!rangeMinSlider || !rangeMaxSlider) return;
   let pMin = Number(rangeMinSlider.value), pMax = Number(rangeMaxSlider.value);
-  if (pMax - pMin < 36) {
-    if (which === "min") { pMin = Math.max(0, pMax - 36); rangeMinSlider.value = String(pMin); }
-    else { pMax = Math.min(1000, pMin + 36); rangeMaxSlider.value = String(pMax); }
+  if (pMax - pMin < 24) {
+    if (which === "min") { pMin = Math.max(0, pMax - 24); rangeMinSlider.value = String(pMin); }
+    else { pMax = Math.min(1000, pMin + 24); rangeMaxSlider.value = String(pMax); }
   }
   const base = baseColorConfig();
   const lo = sliderPosToMetricVal(pMin, base);
   const hi = sliderPosToMetricVal(pMax, base);
+  const nowTs = Date.now();
+  if (!dragSampleCache || nowTs - dragSampleTs > 450) {
+    dragSampleCache = collectVisibleMetricSamples().sort((a, b) => a - b);
+    dragSampleTs = nowTs;
+  }
   colorScaleMode = "custom";
   activeBin = -1;
-  dynamicColorCfg = buildCustomColorConfig(base, lo, hi);
+  lastAutoScaleRange = null;
+  dynamicColorCfg = buildCustomColorConfig(base, lo, hi, dragSampleCache, 0.45);
   dynamicColorCfg._baseRef = base;
   customRangeLow = dynamicColorCfg.rangeLow;
   customRangeHigh = dynamicColorCfg.rangeHigh;
@@ -3854,9 +4103,10 @@ function handleDualRangeInput(which) {
   dualTrackFill.style.right = (100 - pMax / 10).toFixed(1) + "%";
   if (rangeMinValEl) rangeMinValEl.textContent = fmtScaleTick(dynamicColorCfg.rangeLow, true);
   if (rangeMaxValEl) rangeMaxValEl.textContent = fmtScaleTick(dynamicColorCfg.rangeHigh, true);
+  if (scaleModeAutoBtn) scaleModeAutoBtn.classList.remove("active");
   if (scaleModeGlobalBtn) scaleModeGlobalBtn.classList.remove("active");
   if (scaleModeViewportBtn) scaleModeViewportBtn.classList.remove("active");
-  if (legendFilterTipEl) legendFilterTipEl.textContent = `自定义色阶 (${fmtScaleTick(dynamicColorCfg.rangeLow, true)} ~ ${fmtScaleTick(dynamicColorCfg.rangeHigh, true)})`;
+  renderCustomScaleTip();
   if (scaleDragRaf) return;
   scaleDragRaf = requestAnimationFrame(() => {
     scaleDragRaf = 0;
@@ -4102,13 +4352,16 @@ document.querySelectorAll(".metricTab").forEach(tab => {
     if (metricMode === "estRent" && typeof syncEstRentMetricConfig === "function") syncEstRentMetricConfig();
     activeBin = -1;
     lastViewportRangeKey = "";
-    if (colorScaleMode === "custom") { colorScaleMode = "global"; dynamicColorCfg = null; rangeFilterDim = false; }
+    lastAutoScaleRange = null;
+    dragSampleCache = null;
+    if (colorScaleMode === "custom") { colorScaleMode = "auto"; dynamicColorCfg = null; rangeFilterDim = false; }
     document.querySelectorAll(".metricTab").forEach(t => {
       const on = t === tab;
       t.classList.toggle("active", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
     });
-    if (colorScaleMode === "viewport") updateViewportAdaptiveScale(true);
+    if (colorScaleMode === "viewport" || (colorScaleMode === "auto" && state.scale >= 5.2)) updateViewportAdaptiveScale(true);
+    else if (colorScaleMode === "auto") dynamicColorCfg = null;
     refreshLegendUI();
     recolorAndFilterAll();
   };

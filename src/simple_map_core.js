@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { buildTopologicalLayerPaths } = require("./topo_simplify");
 
-const DEFAULT_COLORS = ["#2c5e8a", "#3f87b5", "#6bc0c4", "#bfe3b4", "#f5cf86", "#eb8a4c", "#c8413a", "#781530"];
+const DEFAULT_COLORS = ["#21558a", "#2e84be", "#38b6ad", "#7ed18b", "#f2c14e", "#ef7c33", "#d63b36", "#821435"];
 const DEFAULT_BREAKS = [0, 5500, 8000, 12000, 18000, 30000, 55000, 90000, 200000];
 
 function esc(value) {
@@ -511,10 +511,16 @@ function createInteractiveMap(config) {
     --hud-shadow: 0 8px 24px rgba(15, 34, 45, 0.11);
     --overlay-opacity: 0.30;
     --effective-overlay-opacity: 0.86;
-    --compound-fill-opacity: 0.24;
-    --compound-hover-opacity: 0.52;
-    --compound-stroke-opacity: 0.62;
+    --street-fill-opacity: 0.88;
+    --compound-fill-opacity: 0.48;
+    --compound-hover-opacity: 0.74;
+    --compound-stroke-opacity: 0.66;
     --street-border-opacity: 0.74;
+    --macro-hover-fill-op: 0.13;
+    --macro-hover-stroke-op: 0.96;
+    --macro-sel-fill-op: 0.14;
+    --macro-sel-stroke-op: 0.96;
+    --macro-sel-pulse-op: 0.22;
     --label-scale: 1.38;
     --inv-scale: 1;
   }
@@ -665,30 +671,32 @@ function createInteractiveMap(config) {
   .detailDataset { transition: opacity 0.16s; }
   .detailDataset.hidden { display: none; }
   #priceOverlay { opacity: var(--effective-overlay-opacity, var(--overlay-opacity)); transition: opacity 0.22s ease; }
+  .mapShell.microInteractOn #priceOverlay { pointer-events: none; }
   .region { stroke: var(--region-stroke); stroke-width: 0.85; vector-effect: non-scaling-stroke; paint-order: fill stroke; stroke-linejoin: round; stroke-linecap: round; fill-rule: evenodd; cursor: pointer; transition: opacity 0.14s; }
   svg.dragging .region, .mapShell.isMoving .region { transition: none; pointer-events: none; }
   .coveredByDetail { visibility: hidden; pointer-events: none; }
   .underlaySeal { pointer-events: none; stroke: none; }
   .cityBoundary { fill: none; stroke: var(--province-stroke); stroke-width: 1.55; vector-effect: non-scaling-stroke; pointer-events: none; opacity: 0.58; stroke-linejoin: round; stroke-linecap: round; }
   .highlightPath { fill: none; pointer-events: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
-  #hoverHighlight { stroke: #fbbf24; stroke-width: 2.8; opacity: 0.96; }
-  #hoverSubHighlight { fill: rgba(251, 191, 36, 0.14); stroke: #fbbf24; stroke-width: 2.3; stroke-dasharray: 4 2.5; opacity: 0.96; }
-  #selectedHighlight { fill: rgba(14, 165, 233, 0.16); stroke: #0ea5e9; stroke-width: 3.4; opacity: 1; }
-  #selectedPulse { stroke: #0ea5e9; stroke-width: 6.5; opacity: 0.24; }
+  #hoverHighlight { stroke: #fbbf24; stroke-width: 2.6; stroke-opacity: var(--macro-hover-stroke-op, 0.96); }
+  #hoverSubHighlight { fill: #fbbf24; fill-opacity: var(--macro-hover-fill-op, 0.13); stroke: #fbbf24; stroke-opacity: var(--macro-hover-stroke-op, 0.96); stroke-width: 2.2; stroke-dasharray: 4 2.5; }
+  #hoverSubHighlight.parcelHover { fill: #fbbf24; fill-opacity: 0.10; stroke: #fbbf24; stroke-opacity: 0.98; stroke-width: 2.3; stroke-dasharray: none; }
+  #selectedHighlight { fill: #0ea5e9; fill-opacity: var(--macro-sel-fill-op, 0.14); stroke: #0ea5e9; stroke-opacity: var(--macro-sel-stroke-op, 0.96); stroke-width: 3.2; }
+  #selectedPulse { stroke: #0ea5e9; stroke-width: 6.2; stroke-opacity: var(--macro-sel-pulse-op, 0.22); }
   .inheritedRegion { stroke-dasharray: 2.6 2; }
   .dimmed { opacity: 0.14 !important; }
 
-  .streetZone { cursor: pointer; stroke: none; fill-opacity: 0.88; transition: fill-opacity 0.14s; }
+  .streetZone { cursor: pointer; stroke: none; fill-opacity: var(--street-fill-opacity, 0.88); transition: fill-opacity 0.18s; }
   svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none; transition: none; }
   .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: var(--street-border-opacity, 0.74); vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; transition: stroke-opacity 0.2s; }
   .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
   [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
 
-  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-opacity: var(--compound-stroke-opacity, 0.62); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
-  [data-theme="dark"] .resCompound { stroke: rgba(226, 241, 252, 0.62); }
-  .microFocusActive .resCompound { stroke-width: 1.38; }
-  .resCompound.matched { stroke-width: 1.65; }
-  .resCompound:hover, .resCompound.active { fill-opacity: var(--compound-hover-opacity, 0.68) !important; stroke: #fbbf24 !important; stroke-opacity: 1 !important; stroke-width: 2.3 !important; }
+  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.62); stroke-opacity: var(--compound-stroke-opacity, 0.66); stroke-width: 1.28; paint-order: fill stroke; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
+  [data-theme="dark"] .resCompound { stroke: rgba(235, 245, 255, 0.68); }
+  .microFocusActive .resCompound { stroke-width: 1.42; }
+  .resCompound.matched { stroke-width: 1.68; }
+  .resCompound:hover, .resCompound.active { fill-opacity: var(--compound-hover-opacity, 0.74) !important; stroke: #fbbf24 !important; stroke-opacity: 1 !important; stroke-width: 2.3 !important; }
   svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
 
   .compLabelNode { pointer-events: none; }
@@ -1349,9 +1357,10 @@ function createInteractiveMap(config) {
       <div class="legendHead">
         <span id="legendTitle" class="legendTitle">二手住宅挂牌均价（万/㎡）</span>
         <div class="scaleModeBar" role="group" aria-label="色阶模式">
-          <button type="button" id="scaleModeGlobal" class="scaleModeBtn active" title="全国统一固定色阶，便于跨城对比">全国</button>
-          <button type="button" id="scaleModeViewport" class="scaleModeBtn" title="自动按当前画面内的房价/指标高低拉开8档渐变色差，彻底解决局部同色">视野对比 ✨</button>
-          <button type="button" id="toggleRangeDim" class="scaleModeBtn" title="开启后将在地图置灰超出下方双滑块区间外的区域">超界置灰</button>
+          <button type="button" id="scaleModeAuto" class="scaleModeBtn active" title="宏观视角保持全国统一标尺，放大至城/区/街道/小区自动按画面分位拉开8档高对比色差">智能 ✨</button>
+          <button type="button" id="scaleModeViewport" class="scaleModeBtn" title="在任意缩放层级按当前视野首尾分位最大化拉开色差（点击可重新贴合当前画面）">视野极差</button>
+          <button type="button" id="scaleModeGlobal" class="scaleModeBtn" title="锁定全国统一固定色阶，便于跨城同标尺对比">全国固定</button>
+          <button type="button" id="toggleRangeDim" class="scaleModeBtn" title="开启后将在地图置灰超出下方双滑块区间外的区域与小区">超界置灰</button>
         </div>
       </div>
       <div id="legendExplain" class="legendExplain">颜色越暖代表二手房价越高；滚动滚轮放大地图会自动展开区县、街道、地铁网与代表小区。</div>
@@ -1363,8 +1372,8 @@ function createInteractiveMap(config) {
         <div class="dualTrackWrap">
           <div class="dualTrackBg"></div>
           <div id="dualTrackFill" class="dualTrackFill"></div>
-          <input id="rangeMinSlider" class="dualInput" type="range" min="0" max="1000" step="2" value="0" aria-label="颜色区间下限">
-          <input id="rangeMaxSlider" class="dualInput" type="range" min="0" max="1000" step="2" value="1000" aria-label="颜色区间上限">
+          <input id="rangeMinSlider" class="dualInput" type="range" min="0" max="1000" step="1" value="0" aria-label="颜色区间下限">
+          <input id="rangeMaxSlider" class="dualInput" type="range" min="0" max="1000" step="1" value="1000" aria-label="颜色区间上限">
         </div>
         <span id="rangeMaxVal" class="rangeEndVal">9.0万+</span>
       </div>

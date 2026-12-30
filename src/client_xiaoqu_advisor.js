@@ -190,12 +190,29 @@ function stripTagsClient(s) {
 }
 
 function normalizeCommName(name) {
-  return String(name || "")
+  let s = String(name || "")
+    .replace(/[(（【\[][^()（）【】\[\]]*[)）】\]]/g, "")
     .replace(/[·・.\-_\s()（）【】\[\]]+/g, "")
-    .replace(/(住宅小区|生活小区|住宅区|小区|花园|花苑|豪园|名苑|雅苑|公馆|大厦|广场|一期|二期|三期|四期|五期|南区|北区|东区|西区|中区|A区|B区|C区|D区)$/gi, "")
-    .replace(/(一期|二期|三期|四期|南区|北区|东区|西区)$/gi, "")
+    .replace(/Ⅱ|II/gi, "2")
+    .replace(/Ⅲ|III/gi, "3")
+    .replace(/Ⅳ|IV/gi, "4")
+    .replace(/Ⅰ/g, "1")
+    .replace(/[壹一](?=[期区号栋])/g, "1")
+    .replace(/[贰二两](?=[期区号栋])/g, "2")
+    .replace(/[叁三](?=[期区号栋])/g, "3")
+    .replace(/[肆四](?=[期区号栋])/g, "4")
+    .replace(/[伍五](?=[期区号栋])/g, "5")
     .toLowerCase()
     .trim();
+  const sufRe = /(?:住宅小区|生活小区|住宅区|生活区|安置区|花园|花苑|豪园|名苑|雅苑|公馆|公寓|华府|尚府|悦府|尊府|天邸|世家|山庄|庄园|新村|家园|佳园|翠园|豪庭|华庭|雅居|名居|大厦|广场|中心|国际|小区|[1-9]期|[东南西北中abcd1-9]区)$/i;
+  const trailNumRe = /([\u4e00-\u9fff])[1-5]$/;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next = s.replace(sufRe, "");
+    if (next === s) next = s.replace(trailNumRe, "$1");
+    if (next.length >= 2 && next !== s) s = next;
+    else break;
+  }
+  return s;
 }
 
 const PREWARMED_SHARD_CODES = new Set([
@@ -204,13 +221,50 @@ const PREWARMED_SHARD_CODES = new Set([
 ]);
 const HAS_LOCAL_API = location.hostname === "localhost" || location.hostname === "127.0.0.1" || (!location.hostname.endsWith(".github.io") && location.protocol.startsWith("http"));
 
+function indexShardCommunities(cityCode, shard) {
+  if (!shard?.plates) return;
+  const hasSp = Boolean(typeof streetPlatesCache !== "undefined" && streetPlatesCache?.platesByDistrict);
+  if (shard._indexedWithSp && hasSp) return;
+  const slugMeta = new Map();
+  if (hasSp) {
+    for (const dp of Object.values(streetPlatesCache.platesByDistrict)) {
+      if (dp.code !== cityCode) continue;
+      const sf = dp.scaleFactor || 1;
+      if (dp.du) slugMeta.set(dp.du, { sf, plateName: dp.district || "" });
+      for (let i = 0; i < (dp.plates?.length || 0); i += 1) {
+        const pl = dp.plates[i];
+        if (pl.u) slugMeta.set(pl.u, { sf, plateName: pl.n || "" });
+      }
+    }
+  }
+  for (const [slug, rawItems] of Object.entries(shard.plates)) {
+    if (!Array.isArray(rawItems) || !rawItems.length) continue;
+    const meta = slugMeta.get(slug) || { sf: 1, plateName: "" };
+    const scaled = rawItems.map(it => ({
+      ...it,
+      p: Math.round((it.rp || it.p) * meta.sf),
+      rp: meta.sf !== 1 ? (it.rp || it.p) : undefined,
+    }));
+    rememberPlateCommunities(slug, scaled, meta.sf, { plateName: meta.plateName });
+  }
+  shard._indexedWithSp = hasSp;
+}
+
 async function ensureCityShard(cityCode) {
   if (!cityCode || !PREWARMED_SHARD_CODES.has(cityCode)) return null;
-  if (cityShardCache.has(cityCode)) return cityShardCache.get(cityCode);
+  if (cityShardCache.has(cityCode)) {
+    const hit = cityShardCache.get(cityCode);
+    if (hit && !hit._indexedWithSp) indexShardCommunities(cityCode, hit);
+    return hit;
+  }
   if (cityShardLoading.has(cityCode)) return cityShardLoading.get(cityCode);
   const p = fetch(`data/communities/${cityCode}.json`)
     .then(r => (r.ok ? r.json() : null))
-    .then(j => { cityShardCache.set(cityCode, j); return j; })
+    .then(j => {
+      cityShardCache.set(cityCode, j);
+      if (j) indexShardCommunities(cityCode, j);
+      return j;
+    })
     .catch(() => { cityShardCache.set(cityCode, null); return null; });
   cityShardLoading.set(cityCode, p);
   return p;
@@ -854,50 +908,96 @@ function scheduleViewportCommunityHydration(priorityDist = null, priorityPlateId
     await ensureStreetPlatesLoaded();
     if (!streetPlatesCache) return;
 
-    let focusDist = priorityDist;
-    if (!focusDist) {
-      const cPt = svgToContent(svgCenterPoint());
-      focusDist = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
+    for (const [code, shard] of cityShardCache.entries()) {
+      if (shard && !shard._indexedWithSp) indexShardCommunities(code, shard);
     }
-    if (!focusDist || focusDist.dataLevel === "city") return;
 
-    let dp = focusDist.sk ? streetPlatesCache.platesByDistrict?.[focusDist.sk] : null;
-    if (!dp) {
-      const cInfo = resolveFangCityInfo(focusDist);
-      const attemptKey = `${focusDist.id}:${cInfo.code}`;
-      if (cInfo.code && !discoveredDistrictAttempted.has(attemptKey)) {
-        discoveredDistrictAttempted.add(attemptKey);
-        dp = await discoverDistrictOnDemandHybrid(cInfo.code, focusDist, cInfo.altCountyCode);
-        if (dp && typeof renderStreetSubRegions === "function") {
-          renderStreetSubRegions();
-          scheduleTransform({ forceLabels: true });
+    const vb = visibleContentBounds();
+    const cPt = svgToContent(svgCenterPoint());
+    const targetDists = [];
+
+    if (priorityDist && priorityDist.dataLevel !== "city") {
+      targetDists.push(priorityDist);
+    } else if (state.scale >= 22 && typeof getDistrictGeoCache === "function" && typeof intersects === "function") {
+      const cands = [];
+      for (let i = 0; i < places.length; i += 1) {
+        const r = places[i];
+        if (r.dataLevel === "city" || !r.el || !coveredProvinces.has(r.province)) continue;
+        const geo = getDistrictGeoCache(r);
+        if (!geo || !intersects(vb, geo.bbox)) continue;
+        cands.push({ r, d2: (r.cx - cPt.x) ** 2 + (r.cy - cPt.y) ** 2 });
+      }
+      cands.sort((a, b) => a.d2 - b.d2);
+      for (let i = 0; i < cands.length && targetDists.length < 3; i += 1) targetDists.push(cands[i].r);
+    }
+    if (!targetDists.length) {
+      const focusDist = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
+      if (focusDist && focusDist.dataLevel !== "city") targetDists.push(focusDist);
+    }
+    if (!targetDists.length) return;
+
+    const targetPlates = [];
+    const seenSlugs = new Set();
+    const maxPlatesTotal = priorityDist ? 3 : (state.scale >= 24 ? 6 : 3);
+
+    for (let dIdx = 0; dIdx < targetDists.length && targetPlates.length < maxPlatesTotal; dIdx += 1) {
+      const dist = targetDists[dIdx];
+      let dp = dist.sk ? streetPlatesCache.platesByDistrict?.[dist.sk] : null;
+      if (!dp && dIdx === 0) {
+        const cInfo = resolveFangCityInfo(dist);
+        const attemptKey = `${dist.id}:${cInfo.code}`;
+        if (cInfo.code && !discoveredDistrictAttempted.has(attemptKey)) {
+          discoveredDistrictAttempted.add(attemptKey);
+          dp = await discoverDistrictOnDemandHybrid(cInfo.code, dist, cInfo.altCountyCode);
+          if (dp && typeof renderStreetSubRegions === "function") {
+            renderStreetSubRegions();
+            scheduleTransform({ forceLabels: true });
+          }
         }
       }
-    }
-    if (!dp) return;
+      if (!dp) continue;
+      if (dp.code) ensureCityShard(dp.code);
 
-    // Pick hovered plate (if any) + up to 2 top plates in the focus district
-    const targetPlates = [];
-    if (priorityPlateIdx >= 0 && dp.plates?.[priorityPlateIdx]?.u) {
-      targetPlates.push({ pl: dp.plates[priorityPlateIdx], pIdx: priorityPlateIdx });
-    }
-    for (let i = 0; i < (dp.plates?.length || 0) && targetPlates.length < 3; i += 1) {
-      if (i === priorityPlateIdx || !dp.plates[i]?.u) continue;
-      targetPlates.push({ pl: dp.plates[i], pIdx: i });
-    }
-    if (!targetPlates.length && dp.du) {
-      targetPlates.push({ pl: { n: focusDist.name, u: dp.du, p: focusDist.price }, pIdx: -1 });
+      if (dIdx === 0 && priorityPlateIdx >= 0 && dp.plates?.[priorityPlateIdx]?.u) {
+        const pl = dp.plates[priorityPlateIdx];
+        seenSlugs.add(pl.u);
+        targetPlates.push({ dist, dp, pl, pIdx: priorityPlateIdx, d2: -1 });
+      }
+      const subInfo = typeof getDistrictSubItems === "function" ? getDistrictSubItems(dist) : null;
+      const cells = subInfo && typeof computeStreetSeedsForDistrict === "function" ? computeStreetSeedsForDistrict(dist, subInfo) : null;
+      const distCands = [];
+      for (let i = 0; i < (dp.plates?.length || 0); i += 1) {
+        const pl = dp.plates[i];
+        if (!pl?.u || seenSlugs.has(pl.u)) continue;
+        const cell = cells?.[i];
+        const inView = cell ? (cell.lx >= vb.minX && cell.lx <= vb.maxX && cell.ly >= vb.minY && cell.ly <= vb.maxY) : false;
+        const d2 = cell ? ((cell.lx - cPt.x) ** 2 + (cell.ly - cPt.y) ** 2) : ((dist.cx - cPt.x) ** 2 + (dist.cy - cPt.y) ** 2);
+        distCands.push({ dist, dp, pl, pIdx: i, inView, d2 });
+      }
+      distCands.sort((a, b) => (b.inView ? 1 : 0) - (a.inView ? 1 : 0) || a.d2 - b.d2);
+      const perDistCap = dIdx === 0 ? 3 : 2;
+      let addedHere = 0;
+      for (let i = 0; i < distCands.length && addedHere < perDistCap && targetPlates.length < maxPlatesTotal; i += 1) {
+        const item = distCands[i];
+        seenSlugs.add(item.pl.u);
+        targetPlates.push(item);
+        addedHere += 1;
+      }
+      if (!addedHere && dp.du && !seenSlugs.has(dp.du) && targetPlates.length < maxPlatesTotal) {
+        seenSlugs.add(dp.du);
+        targetPlates.push({ dist, dp, pl: { n: dist.name, u: dp.du, p: dist.price }, pIdx: -1, d2: 0 });
+      }
     }
 
     for (let tIdx = 0; tIdx < targetPlates.length; tIdx += 1) {
-      const { pl, pIdx } = targetPlates[tIdx];
-      const res = await loadPlateCommunitiesHybrid(pl.u, dp.code, dp.scaleFactor || 1, { distId: focusDist.id, plateIdx: pIdx, plateName: pl.n });
+      const { dist, dp, pl, pIdx } = targetPlates[tIdx];
+      const res = await loadPlateCommunitiesHybrid(pl.u, dp.code, dp.scaleFactor || 1, { distId: dist.id, plateIdx: pIdx, plateName: pl.n });
       if (res?.items?.length) {
         if (typeof refreshOpenTooltipIfAny === "function") refreshOpenTooltipIfAny();
         if (state.scale >= 15 && tIdx === 0) {
-          res.items.slice(0, 6).forEach(it => enqueueCommunityDetailHydration(it, dp.scaleFactor || 1, focusDist.id, pIdx, pl.n));
-        } else if (state.scale >= 22 && tIdx === 1) {
-          res.items.slice(0, 3).forEach(it => enqueueCommunityDetailHydration(it, dp.scaleFactor || 1, focusDist.id, pIdx, pl.n));
+          res.items.slice(0, 6).forEach(it => enqueueCommunityDetailHydration(it, dp.scaleFactor || 1, dist.id, pIdx, pl.n));
+        } else if (state.scale >= 22 && tIdx <= 2) {
+          res.items.slice(0, 4).forEach(it => enqueueCommunityDetailHydration(it, dp.scaleFactor || 1, dist.id, pIdx, pl.n));
         }
       }
     }
@@ -1060,9 +1160,9 @@ function renderCommunityPins(sharedBoxes = null) {
       : escapeHtml(cleanCommName);
     htmlParts.push(
       '<g class="xqPinNode' + (xq.isSelected ? " active" : "") + '" data-xqid="' + escapeHtml(xq.id) + '" data-xqc="' + escapeHtml(xq.c) + '" data-xqkey="' + escapeHtml(xq.key) + '" transform="translate(' + xq.pt.x.toFixed(4) + " " + xq.pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<polygon points="-4,-2 4,-2 0,4" fill="' + (xq.isSelected ? "var(--brand)" : tierCol) + '"></polygon>' +
+      '<polygon class="xqPinTip" points="-4,-2 4,-2 0,4" fill="' + (xq.isSelected ? "var(--brand)" : tierCol) + '"></polygon>' +
       '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-20.5" width="' + w + '" height="18.5" rx="4.5"></rect>' +
-      '<rect x="' + (-w / 2 + 2.2).toFixed(1) + '" y="-18" width="3.2" height="13.5" rx="1.6" fill="' + (xq.isSelected ? "#fef08a" : tierCol) + '" pointer-events="none"></rect>' +
+      '<rect class="xqPinBar" x="' + (-w / 2 + 2.2).toFixed(1) + '" y="-18" width="3.2" height="13.5" rx="1.6" fill="' + (xq.isSelected ? "#fef08a" : tierCol) + '" pointer-events="none"></rect>' +
       '<text class="xqPinTxt" x="2.2" y="-7.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
@@ -1141,6 +1241,144 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
   compoundLabelLayer.innerHTML = parts.join("");
 }
 
+function buildMicroLocalContext(padVb) {
+  const pins = [];
+  const seenPin = new Set();
+  const addPin = (pt, p, key) => {
+    if (!pt || !p || p < 1500 || seenPin.has(key)) return;
+    if (pt.x < padVb.minX - 0.35 || pt.x > padVb.maxX + 0.35 || pt.y < padVb.minY - 0.35 || pt.y > padVb.maxY + 0.35) return;
+    seenPin.add(key);
+    pins.push({ x: pt.x, y: pt.y, p });
+  };
+  for (const pin of renderedCommPinsByKey.values()) {
+    addPin(pin.pt, pin.price, pin.key);
+  }
+  for (const [k, entry] of Object.entries(xqBrowserCache.details || {})) {
+    const det = entry?.detail;
+    if (!det?.lng || !det?.lat) continue;
+    const pt = det._pt || (det._pt = projectLonLat(det.lng, det.lat));
+    addPin(pt, det.price || det.rawPrice, k);
+  }
+  for (const shard of cityShardCache.values()) {
+    if (!shard?.details) continue;
+    for (const [id, det] of Object.entries(shard.details)) {
+      if (!det?.lng || !det?.lat) continue;
+      const pt = det._pt || (det._pt = projectLonLat(det.lng, det.lat));
+      addPin(pt, det.price || det.rawPrice, `${det.c || ""}:${id}`);
+    }
+  }
+
+  const metros = [];
+  if (metroNetworkCache?.cities?.length) {
+    for (let ci = 0; ci < metroNetworkCache.cities.length; ci += 1) {
+      const city = metroNetworkCache.cities[ci];
+      if (!city._prepared && typeof prepareMetroCityGeometry === "function") prepareMetroCityGeometry(city);
+      if (!city._projBbox || !intersects(padVb, city._projBbox)) continue;
+      for (let si = 0; si < city.stations.length; si += 1) {
+        const pt = city.stations[si]._pt;
+        if (!pt || pt.x < padVb.minX - 0.35 || pt.x > padVb.maxX + 0.35 || pt.y < padVb.minY - 0.35 || pt.y > padVb.maxY + 0.35) continue;
+        metros.push({ x: pt.x, y: pt.y });
+      }
+    }
+  }
+
+  const amenities = [];
+  for (const cell of microCellCache.values()) {
+    for (let i = 0; i < (cell.pois?.length || 0); i += 1) {
+      const p = cell.pois[i];
+      if (p.kind !== "school" && p.kind !== "park") continue;
+      const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
+      if (pt.x < padVb.minX - 0.15 || pt.x > padVb.maxX + 0.15 || pt.y < padVb.minY - 0.15 || pt.y > padVb.maxY + 0.15) continue;
+      amenities.push({ x: pt.x, y: pt.y, kind: p.kind });
+    }
+  }
+  return { pins, metros, amenities };
+}
+
+function estimateMicroCompoundPrice(comp, cPt, nearDist, zoneHit, localCtx) {
+  let plateBase = zoneHit?.plate?.p || nearDist?.price || null;
+  if (nearDist && typeof getDistrictSubItems === "function" && typeof computeStreetSeedsForDistrict === "function") {
+    const subInfo = getDistrictSubItems(nearDist);
+    if (subInfo && !subInfo.isOfficialOnly && subInfo.items?.length >= 2) {
+      const cells = computeStreetSeedsForDistrict(nearDist, subInfo);
+      if (cells?.length === subInfo.items.length) {
+        let wSum = 0, vSum = 0;
+        for (let k = 0; k < cells.length; k += 1) {
+          const pVal = subInfo.items[k]?.p;
+          if (!pVal || pVal <= 0) continue;
+          const dx = cPt.x - cells[k].x, dy = cPt.y - cells[k].y;
+          const w = 1 / Math.pow(dx * dx + dy * dy + 0.018, 1.15);
+          wSum += w;
+          vSum += w * pVal;
+        }
+        if (wSum > 0) plateBase = vSum / wSum;
+      }
+    }
+  }
+  if (!plateBase || !Number.isFinite(plateBase)) return null;
+
+  let spatialBase = plateBase;
+  if (localCtx?.pins?.length) {
+    let pwSum = 0, pvSum = 0, envSum = 0;
+    const minP = plateBase * 0.68, maxP = plateBase * 1.48;
+    for (let i = 0; i < localCtx.pins.length; i += 1) {
+      const pin = localCtx.pins[i];
+      const dx = cPt.x - pin.x, dy = cPt.y - pin.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq >= 0.055) continue;
+      const env = 1 - Math.sqrt(dSq / 0.055);
+      const w = env / (dSq + 0.0035);
+      const clampedP = Math.max(minP, Math.min(maxP, pin.p));
+      pwSum += w;
+      pvSum += w * clampedP;
+      envSum += env;
+    }
+    if (pwSum > 0) {
+      const pullAlpha = Math.min(0.56, envSum * 0.36);
+      spatialBase = plateBase * (1 - pullAlpha) + (pvSum / pwSum) * pullAlpha;
+    }
+  }
+
+  const nm = String(comp.name || "");
+  let typoAdj = 0;
+  if (/(别墅|庄园|山庄|天麓)/.test(nm)) typoAdj = 0.18;
+  else if (/(半山|半岛|湾畔|壹号|一号|1号|公馆|天邸|尊府|悦府|华府|御景|豪庭|天鹅堡|珑|玺)/.test(nm)) typoAdj = 0.125;
+  else if (/(新村|旧村|老村|自然村|围村|宿舍|家属|大院|生活区|安置|统建|工业区)/.test(nm) || (!/(华侨|奥运|地球|度假)/.test(nm) && /村$/.test(nm))) typoAdj = -0.175;
+  else if (/(公寓|商务|大厦|广场|soho|中心|写字楼)/i.test(nm)) typoAdj = -0.125;
+  else if (/(花园|华庭|雅苑|名苑|豪园|翠园|尚城|四季|海岸|海景|明珠|国际|名居|雅居|御园|锦园)/.test(nm)) typoAdj = 0.045;
+
+  let amenAdj = 0;
+  if (localCtx?.metros?.length) {
+    let minD2 = Infinity;
+    for (let i = 0; i < localCtx.metros.length; i += 1) {
+      const m = localCtx.metros[i];
+      const d2 = (cPt.x - m.x) ** 2 + (cPt.y - m.y) ** 2;
+      if (d2 < minD2) minD2 = d2;
+    }
+    const dM = Math.sqrt(minD2);
+    if (dM <= 0.058) amenAdj += 0.055;
+    else if (dM <= 0.12) amenAdj += 0.028;
+    else if (dM > 0.28) amenAdj -= 0.032;
+  }
+  if (localCtx?.amenities?.length) {
+    const thr2 = 0.075 * 0.075;
+    for (let i = 0; i < localCtx.amenities.length; i += 1) {
+      const a = localCtx.amenities[i];
+      if ((cPt.x - a.x) ** 2 + (cPt.y - a.y) ** 2 <= thr2) {
+        amenAdj += 0.024;
+        break;
+      }
+    }
+  }
+
+  const sp = comp._projSpan || { w: 0, h: 0 };
+  const span = Math.hypot(sp.w, sp.h);
+  const scaleAdj = span > 0.045 ? 0.02 : (span > 0 && span < 0.010 ? -0.02 : 0);
+  const hashAdj = typeof strHash === "function" ? (((strHash(nm) % 1000) / 1000) - 0.5) * 0.056 : 0;
+  const microMul = Math.max(0.72, Math.min(1.36, 1 + typoAdj + amenAdj + scaleAdj + hashAdj));
+  return Math.max(1500, Math.round((spatialBase * microMul) / 100) * 100);
+}
+
 function renderMicroFootprintsAndPois(sharedBoxes = null) {
   if (!microFootprintLayer || !microPoiLayer) return;
   const minCompScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
@@ -1160,8 +1398,9 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   const inv = 1 / state.scale;
   const budgetFactor = getEffectiveLabelBudgetFactor();
   const distVer = (typeof loadedDetailSources !== "undefined" ? loadedDetailSources.size : 0) + ":" + (typeof coveredProvinces !== "undefined" ? coveredProvinces.size : 0);
-  const colorSig = `${typeof metricMode !== "undefined" ? metricMode : ""}:${typeof rentLayout !== "undefined" ? rentLayout : ""}:${typeof timelineActive !== "undefined" && timelineActive ? tlIndex + tlMode : ""}:${typeof colorScaleMode !== "undefined" ? colorScaleMode : "g"}:${typeof dynamicColorCfg !== "undefined" && dynamicColorCfg ? `${dynamicColorCfg.rangeLow}:${dynamicColorCfg.rangeHigh}` : ""}`;
-  const polySig = `${microDataVersion}:${fangNormVersion}:${colorSig}:${selectedMicroCompound?.key || ""}:${distVer}`;
+  const colorSig = `${typeof metricMode !== "undefined" ? metricMode : ""}:${typeof rentLayout !== "undefined" ? rentLayout : ""}:${typeof timelineActive !== "undefined" && timelineActive ? tlIndex + tlMode : ""}:${typeof colorScaleMode !== "undefined" ? colorScaleMode : "a"}:${typeof dynamicColorCfg !== "undefined" && dynamicColorCfg ? `${dynamicColorCfg.rangeLow}:${dynamicColorCfg.rangeHigh}:${dynamicColorCfg.breaks?.[3] || 0}` : ""}`;
+  const pinHintSig = `${renderedCommPinsByKey.size}:${metroNetworkCache ? 1 : 0}`;
+  const polySig = `${microDataVersion}:${fangNormVersion}:${pinHintSig}:${colorSig}:${selectedMicroCompound?.key || ""}:${distVer}`;
   const polyCacheHit = Boolean(
     lastMicroPolySig === polySig &&
     lastMicroPolyBounds &&
@@ -1177,6 +1416,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     const padX = (vb.maxX - vb.minX) * 0.30;
     const padY = (vb.maxY - vb.minY) * 0.30;
     const padVb = { minX: vb.minX - padX, maxX: vb.maxX + padX, minY: vb.minY - padY, maxY: vb.maxY + padY };
+    const localCtx = buildMicroLocalContext(padVb);
     const polyParts = [];
     const seenComp = new Set();
 
@@ -1190,24 +1430,6 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
         const cKey = comp._key || (comp._key = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`);
         if (seenComp.has(cKey)) continue;
         seenComp.add(cKey);
-
-        if (comp._distVer !== distVer) {
-          const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
-          comp._distId = nd?.id || "";
-          comp._distVer = distVer;
-        }
-        const nearDist = comp._distId ? placeById.get(comp._distId) : null;
-
-        if (comp._matchVer !== fangNormVersion) {
-          comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
-          comp._matchVer = fangNormVersion;
-        }
-        const matched = comp._match;
-        const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
-        const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
-        const fillCol = unitPrice
-          ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
-          : "#38bdf8";
 
         let d = comp._d;
         if (!d || !comp._projSpan) {
@@ -1226,6 +1448,25 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
           comp._projSpan = { w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
         }
 
+        if (comp._distVer !== distVer) {
+          const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
+          comp._distId = nd?.id || "";
+          comp._distVer = distVer;
+        }
+        const nearDist = comp._distId ? placeById.get(comp._distId) : null;
+
+        if (comp._matchVer !== fangNormVersion) {
+          comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
+          comp._matchVer = fangNormVersion;
+        }
+        const matched = comp._match;
+        const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
+        const matchedPrice = matched?.item?.p || matched?.detail?.price || null;
+        const unitPrice = matchedPrice || estimateMicroCompoundPrice(comp, cPt, nearDist, zoneHit, localCtx) || zoneHit?.plate?.p || nearDist?.price || null;
+        const fillCol = unitPrice
+          ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
+          : "#38bdf8";
+
         const isAct = Boolean(selectedMicroCompound && selectedMicroCompound.key === cKey);
         renderedCompoundsByKey.set(cKey, {
           key: cKey,
@@ -1238,11 +1479,12 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
           plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (zoneHit?.plateIdx ?? -1),
           plateName: matched?.plateName || zoneHit?.plate?.n || "",
           unitPrice,
+          priceSource: matchedPrice ? "matched" : "micro-est",
           matchedItem: matched?.item || null,
           matchedDetail: matched?.detail || null,
-          isMatched: Boolean(matched),
+          isMatched: Boolean(matchedPrice),
         });
-        polyParts.push('<path class="resCompound' + (matched ? " matched" : "") + (isAct ? " active" : "") + '" data-compkey="' + escapeHtml(cKey) + '" d="' + d + '" fill="' + fillCol + '"></path>');
+        polyParts.push('<path class="resCompound' + (matchedPrice ? " matched" : "") + (isAct ? " active" : "") + '" data-compkey="' + escapeHtml(cKey) + '" d="' + d + '" fill="' + fillCol + '"></path>');
       }
     }
     microFootprintLayer.innerHTML = polyParts.join("");
@@ -1659,7 +1901,11 @@ if (metroStationLayer) {
     if (!node) return;
     const st = renderedMetroStationsByKey.get(node.dataset.mkey);
     if (st && typeof scheduleHoverRender === "function" && typeof showRichMetroTooltip === "function") {
-      scheduleHoverRender(event, () => showRichMetroTooltip(event, st));
+      scheduleHoverRender(event, () => {
+        if (typeof setHoverHighlight === "function") setHoverHighlight(null);
+        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight("", "");
+        showRichMetroTooltip(event, st);
+      });
     }
   });
   metroStationLayer.addEventListener("mouseleave", () => hideTip());
@@ -1673,7 +1919,11 @@ if (metroLineLayer) {
     const city = metroNetworkCache.cities[Number(pathEl.dataset.mcity)];
     const line = city?.lines?.[Number(pathEl.dataset.mline)];
     if (city && line && typeof scheduleHoverRender === "function" && typeof showRichMetroLineTooltip === "function") {
-      scheduleHoverRender(event, () => showRichMetroLineTooltip(event, city, line));
+      scheduleHoverRender(event, () => {
+        if (typeof setHoverHighlight === "function") setHoverHighlight(null);
+        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight("", "");
+        showRichMetroLineTooltip(event, city, line);
+      });
     }
   });
   metroLineLayer.addEventListener("mouseleave", () => hideTip());
@@ -1693,6 +1943,7 @@ async function inspectCommunityItem(r, dp, item, fly = true) {
   renderXqSubPanel(r, dp);
   renderBuyingAdviceUI(r);
   renderCommunityPins();
+  if (typeof updateEffectiveLayerOpacities === "function") updateEffectiveLayerOpacities();
   if (typeof updateNavBreadcrumb === "function") updateNavBreadcrumb();
   if (fly && det.lng && det.lat) {
     focusLonLat(det.lng, det.lat, Math.max(state.scale, 28), true);
@@ -1735,6 +1986,7 @@ function onTapResidentialCompound(compKey) {
     ensureViewportMicroArea(comp.center[0], comp.center[1]);
     renderXqSubPanel(r, dp);
     renderMicroFootprintsAndPois();
+    if (typeof updateEffectiveLayerOpacities === "function") updateEffectiveLayerOpacities();
     if (typeof updateNavBreadcrumb === "function") updateNavBreadcrumb();
   }
 }
@@ -1747,18 +1999,22 @@ if (communityPinLayer) {
     const xqKey = node.dataset.xqkey || `${node.dataset.xqc}:${node.dataset.xqid}`;
     const pin = renderedCommPinsByKey.get(xqKey);
     if (pin && typeof scheduleHoverRender === "function") {
-      scheduleHoverRender(event, () => showRichCommunityTooltip(event, {
-        key: `xq:${xqKey}`,
-        name: pin.name,
-        price: pin.price,
-        mom: pin.mom,
-        detail: pin,
-        dist: pin.dist || (activeId ? placeById.get(activeId) : null),
-        plateName: pin.plateName,
-        lng: pin.lng,
-        lat: pin.lat,
-        isMatched: true,
-      }));
+      scheduleHoverRender(event, () => {
+        if (typeof setHoverHighlight === "function") setHoverHighlight(null);
+        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight("", "");
+        showRichCommunityTooltip(event, {
+          key: `xq:${xqKey}`,
+          name: pin.name,
+          price: pin.price,
+          mom: pin.mom,
+          detail: pin,
+          dist: pin.dist || (activeId ? placeById.get(activeId) : null),
+          plateName: pin.plateName,
+          lng: pin.lng,
+          lat: pin.lat,
+          isMatched: true,
+        });
+      });
     }
   });
   communityPinLayer.addEventListener("mouseleave", () => hideTip());
@@ -1773,7 +2029,8 @@ if (microFootprintLayer) {
     if (!comp) return;
     if (typeof scheduleHoverRender === "function") {
       scheduleHoverRender(event, () => {
-        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight(comp.d, "");
+        if (typeof setHoverHighlight === "function") setHoverHighlight(null);
+        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight(comp.d, "", "parcel");
         const freshDet = comp.matchedItem
           ? (xqBrowserCache.details[`${comp.matchedItem.c}:${comp.matchedItem.id}`]?.detail || cityShardCache.get(comp.matchedItem.c)?.details?.[comp.matchedItem.id] || comp.matchedDetail)
           : comp.matchedDetail;
@@ -1805,7 +2062,11 @@ if (microPoiLayer) {
     if (!node) return;
     const poi = renderedPoisByKey.get(node.dataset.poikey);
     if (poi && typeof scheduleHoverRender === "function") {
-      scheduleHoverRender(event, () => showRichPoiTooltip(event, poi));
+      scheduleHoverRender(event, () => {
+        if (typeof setHoverHighlight === "function") setHoverHighlight(null);
+        if (typeof setSubHoverHighlight === "function") setSubHoverHighlight("", "");
+        showRichPoiTooltip(event, poi);
+      });
     }
   });
   microPoiLayer.addEventListener("mouseleave", () => hideTip());
@@ -1937,9 +2198,9 @@ function renderMicroCompoundCardHtml(comp, r) {
   const yld = typeof effectiveRentYield === "function" ? effectiveRentYield(r) : 2.1;
   const mRent = uPrice && typeof estMonthlyRentFromUnit === "function" ? estMonthlyRentFromUnit(uPrice, yld) : null;
   return '<div class="xqSpecCard">' +
-    '<div class="plateHead"><span>小区地块 · ' + escapeHtml(comp.name) + '</span><small>实测围合地块</small></div>' +
+    '<div class="plateHead"><span>小区地块 · ' + escapeHtml(comp.name) + '</span><small>' + (comp.isMatched ? "实测围合地块" : "微区位测算") + '</small></div>' +
     '<div style="font-size:12px;color:var(--ink)"><b>' + (uPrice ? fmt(uPrice) + ' 元/㎡' : '待查') + '</b>' +
-      ' <span style="color:var(--ink-muted)">(' + escapeHtml(comp.plateName ? `按所属「${comp.plateName}」板块均价参考` : "按所属区县均价参考") + ')</span></div>' +
+      ' <span style="color:var(--ink-muted)">(' + escapeHtml(comp.plateName ? `基于「${comp.plateName}」板块、地铁配套与社区形态微区位参考` : "基于所属区县与周边配套微区位参考") + ')</span></div>' +
     (uPrice ? '<div style="font-size:11.5px;color:var(--ink-secondary)">' + calcArea + '㎡总价约 <b>' + totWan + '万</b> · 月供 <b>¥' + fmt(mp) + '</b>' + (mRent ? ' · 预估月租 <b>¥' + fmt(mRent) + '</b>' : '') + '</div>' : '') +
     renderLivingCircleCardHtml(comp.center?.[0], comp.center?.[1]) +
   '</div>';
