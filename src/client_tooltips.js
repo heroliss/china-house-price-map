@@ -143,6 +143,30 @@ function showRichCommunityTooltip(event, ctx) {
   positionTooltip(event.clientX, event.clientY, true);
 }
 
+// The same loaded, filtered set feeds the map, directory and station/amenity tooltips.
+function nearbyHomesHtml(lon, lat, view = visibleParcels()) {
+  const radiusKm = 1.2;
+  const homes = new Map();
+  function add(name, price, lng, latitude, estimate) {
+    if (!name || !(price > 0) || !Number.isFinite(price)) return;
+    const km = haversineKm(lon, lat, lng, latitude);
+    if (!Number.isFinite(km) || km > radiusKm) return;
+    const key = name.trim();
+    const old = homes.get(key);
+    if (old && (old.km < km || (old.km === km && !old.estimate))) return;
+    homes.set(key, { name, price, km, estimate });
+  }
+  for (const pin of view.pins) add(pin.name, pin.price, pin.lng, pin.lat, false);
+  for (const c of view.compounds) add(c.name, c.unitPrice, c.center[0], c.center[1], !c.isMatched);
+  if (!homes.size) return "";
+  const items = [...homes.values()].sort((a, b) => a.km - b.km).slice(0, 3);
+  const rows = items.map(c =>
+    `<div class="tipRow"><span>${escapeHtml(c.name)} · ${Math.round(c.km * 1000)} m</span><b>${c.estimate ? "≈" : ""}${fmtWan(c.price, 2)}/㎡</b></div>`
+  ).join("");
+  const note = items.some(c => c.estimate) ? " · ≈ 估算" : "";
+  return `<div class="tipSec"><b>视野内二手参考 · 直线 ${radiusKm} km 内${note}</b>${rows}</div>`;
+}
+
 function showRichMetroTooltip(event, st) {
   if (!st || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "metro", clientX: event.clientX, clientY: event.clientY, st };
@@ -156,26 +180,7 @@ function showRichMetroTooltip(event, st) {
   const zoneHit = nearDist ? resolveStreetZoneAtContentPt(nearDist, st.pt.x, st.pt.y) : null;
   const refPrice = zoneHit?.plate?.p || nearDist?.price || null;
   const badgeHtml = commuteDistBadgeHtml(st.lon, st.lat);
-  const lineChips = (st.lines || []).map(ln =>
-    `<span class="metroLineChip" style="background:${ln.cl}">${escapeHtml(ln.n)}</span>`
-  ).join("");
-
-  const nearComms = [];
-  if (typeof renderedCommPinsByKey !== "undefined") {
-    for (const pin of renderedCommPinsByKey.values()) {
-      const dM = Math.round(haversineKm(st.lon, st.lat, pin.lng, pin.lat) * 1000);
-      if (dM <= 1500) nearComms.push({ name: pin.name, price: pin.price, dM });
-    }
-  }
-  if (nearComms.length < 3 && typeof renderedCompoundsByKey !== "undefined") {
-    for (const comp of renderedCompoundsByKey.values()) {
-      const dM = Math.round(haversineKm(st.lon, st.lat, comp.center[0], comp.center[1]) * 1000);
-      if (dM <= 1200 && !nearComms.some(x => x.name === comp.name)) {
-        nearComms.push({ name: comp.name, price: comp.unitPrice, dM });
-      }
-    }
-  }
-  nearComms.sort((a, b) => a.dM - b.dM);
+  const lineChips = (st.lines || []).map(ln => metroLineChip(ln)).join("");
 
   const crumb = [st.city, nearDist?.name !== nearDist?.city ? nearDist?.name : "", zoneHit?.plate?.n].filter(Boolean).join(" › ");
   const roleTag = st.hub ? "交通枢纽" : st.transfer ? `${st.lines.length}线换乘` : "地铁站";
@@ -186,17 +191,14 @@ function showRichMetroTooltip(event, st) {
     '<div class="tipTitleRow"><strong>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(st.name) : st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
     '<div class="tipAmenityRow" style="margin:0 0 6px">' + lineChips + '</div>' +
     buildBuyRentGridHtml(refPrice, nearDist, { showRelMeter: true }) +
-    (nearComms.length
-      ? '<div class="tipSec"><b>地铁站周边 1.2 km 内的小区</b>' + nearComms.slice(0, 3).map(c =>
-          `<div class="tipRow"><span>${escapeHtml(c.name)} (${c.dM}m · 约${Math.max(1, Math.round(c.dM / 75))}分)</span><b>${c.price ? fmtWan(c.price) + "/㎡" : "--"}</b></div>`
-        ).join("") + '</div>'
-      : '') +
+    nearbyHomesHtml(st.lon, st.lat) +
     '<div class="tipFoot"><span>点击查看地铁口片区与小区（通勤圈模式可设为起点）</span><span>官方线路色</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
 
 function showRichMetroLineTooltip(event, city, line) {
   if (!city || !line || lastPointerType === "touch") return;
+  lastTooltipRenderCtx = null;
   const tipKey = `mline:${city.ad}:${line.n}`;
   if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
     positionTooltip(event.clientX, event.clientY, false);
@@ -206,7 +208,7 @@ function showRichMetroLineTooltip(event, city, line) {
   tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(city.c + " 轨道交通") + '</span><span class="tipBadge">' + (line.pts?.length || 0) + ' 座车站</span></div>' +
-    '<div class="tipTitleRow"><strong>' + escapeHtml(line.fn || line.n) + '</strong><span class="metroLineChip" style="background:' + line.cl + '">' + escapeHtml(line.n) + '</span></div>' +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(line.fn || line.n) + '</strong>' + metroLineChip(line) + '</div>' +
     '<div class="tipFoot"><span>放大地图可查看沿线全部官方色站点与周边房价</span><span>GCJ-02</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
@@ -227,23 +229,6 @@ function showRichPoiTooltip(event, poi) {
   const st = (typeof MICRO_POI_STYLE !== "undefined" && MICRO_POI_STYLE[poi.kind]) || { icon: "点", label: "周边配套" };
   const badgeHtml = commuteDistBadgeHtml(poi.lon, poi.lat);
 
-  const nearComms = [];
-  if (typeof renderedCommPinsByKey !== "undefined") {
-    for (const pin of renderedCommPinsByKey.values()) {
-      const dM = Math.round(haversineKm(poi.lon, poi.lat, pin.lng, pin.lat) * 1000);
-      if (dM <= 1500) nearComms.push({ name: pin.name, price: pin.price, dM });
-    }
-  }
-  if (nearComms.length < 3 && typeof renderedCompoundsByKey !== "undefined") {
-    for (const comp of renderedCompoundsByKey.values()) {
-      const dM = Math.round(haversineKm(poi.lon, poi.lat, comp.center[0], comp.center[1]) * 1000);
-      if (dM <= 1200 && !nearComms.some(x => x.name === comp.name)) {
-        nearComms.push({ name: comp.name, price: comp.unitPrice, dM });
-      }
-    }
-  }
-  nearComms.sort((a, b) => a.dM - b.dM);
-
   const crumb = [nearDist?.city?.replace(/市$/, ""), nearDist?.name !== nearDist?.city ? nearDist?.name : "", zoneHit?.plate?.n].filter(Boolean).join(" › ");
   tooltip.style.display = "block";
   tooltipPlaceId = tipKey;
@@ -251,12 +236,8 @@ function showRichPoiTooltip(event, poi) {
     '<div class="tipCrumb"><span>' + escapeHtml(crumb || "生活配套") + '</span>' + badgeHtml + '</div>' +
     '<div class="tipTitleRow"><strong>' + escapeHtml(poi.name) + '</strong><span class="tipBadge">' + escapeHtml(st.label) + '</span></div>' +
     buildBuyRentGridHtml(refPrice, nearDist, {}) +
-    (nearComms.length
-      ? '<div class="tipSec"><b>附近小区参考：</b>' + nearComms.slice(0, 3).map(c =>
-          `<div class="tipRow"><span>${escapeHtml(c.name)} (${c.dM}m)</span><b>${c.price ? fmtWan(c.price) + "/㎡" : "--"}</b></div>`
-        ).join("") + '</div>'
-      : '') +
-    '<div class="tipFoot"><span>周边1km住房与租住参考</span><span>' + poi.lon.toFixed(4) + '°, ' + poi.lat.toFixed(4) + '°</span></div>';
+    nearbyHomesHtml(poi.lon, poi.lat) +
+    '<div class="tipFoot"><span>所在区域价格参考</span><span>' + poi.lon.toFixed(4) + '°, ' + poi.lat.toFixed(4) + '°</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
 
@@ -327,14 +308,19 @@ function refreshOpenTooltipIfAny() {
   const fakeEvent = { clientX: c.clientX, clientY: c.clientY };
   if (c.type === "street") {
     const r = placeById.get(c.distId);
-    if (r) showRichStreetTooltip(fakeEvent, r, c.plateIdx, projectLonLat(c.gLon, c.gLat));
+    if (r) showRichStreetTooltip(fakeEvent, r, c.plateIdx, projectLonLat(c.gLon, c.gLat), c.fromCapsule);
   } else if (c.type === "comm") {
     const det = c.ctx.detail?.c && c.ctx.detail?.id
       ? (xqBrowserCache.details[`${c.ctx.detail.c}:${c.ctx.detail.id}`]?.detail || c.ctx.detail)
       : c.ctx.detail;
     showRichCommunityTooltip(fakeEvent, { ...c.ctx, detail: det });
-  } else if (c.type === "poi") {
-    showRichPoiTooltip(fakeEvent, c.poi);
+  } else if (c.type === "metro" || c.type === "poi") {
+    // Tile completion can change the nearest homes without moving the pointer.
+    const item = c.type === "metro" ? renderedMetroStationsByKey.get(c.st.key) : renderedPoisByKey.get(c.poi.key);
+    if (!item) { hideTip(); return; }
+    tooltipPlaceId = "";
+    if (c.type === "metro") showRichMetroTooltip(fakeEvent, item);
+    else showRichPoiTooltip(fakeEvent, item);
   }
 }
 

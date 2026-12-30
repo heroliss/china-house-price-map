@@ -542,7 +542,7 @@ ${readSources(STYLES)}
         <p class="layerHelp" id="extrasHint"></p>
         <p class="layerNote">0% 只留边界。自动淡出会在小区密集时减弱区域底色。开关道路底图时分别记住区域设置。</p>
         <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至局部小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
-        <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="清爽中性配色（浅色冰灰/深色暗夜），彻底消除偏红底色干扰">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
+        <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="腾讯地图，随明暗主题切换">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
         <div class="popDivider"></div>
         <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标注大小与密度</span><span>调整 ›</span></button>
         <div class="popActionsGrid">

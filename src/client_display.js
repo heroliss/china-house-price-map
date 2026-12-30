@@ -201,6 +201,7 @@ function refreshAllMapLabelsOnly() {
   if (state.scale >= 150) renderMetroNetwork(sharedPlacedBoxes);
   updateVisibleLabels(sharedPlacedBoxes);
   if (state.scale < 150) renderMetroNetwork(sharedPlacedBoxes);
+  if (lastTooltipRenderCtx?.type === "metro" || lastTooltipRenderCtx?.type === "poi") refreshOpenTooltipIfAny();
   if (commuteActive) renderCommuteOverlay();
 }
 

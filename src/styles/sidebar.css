@@ -311,7 +311,8 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 #selected.overview:has(+ #localDirectory:not([hidden])), #focusedCommunity:empty { display: none; }
 #localDirectory:not([hidden]) { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #localDirectory .quickTitle { gap: 6px; flex-wrap: wrap; }
-#directorySort { width: auto; max-width: 155px; padding: 4px 5px; border: 1px solid var(--line-strong); font-size: 12px; height: 30px; }
+/* WebKit clips the native label when vertical padding consumes its inner line box. */
+#directorySort { width: auto; max-width: 155px; padding: 0 5px; border: 1px solid var(--line-strong); font-size: 12px; height: 30px; border-radius: 7px; color: var(--ink); background: var(--bg-panel); }
 .localEntry { display: grid; width: 100%; grid-template-columns: 12px minmax(0,1fr) auto 108px; align-items: center; gap: 7px; text-align: left; min-height: 40px; color: var(--ink); font-size: 13px; font-weight: 550; padding: 5px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
 .localEntry i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #142a3e21; }
 .localEntry:hover, .localEntry:focus-visible { background: var(--brand-soft); }
@@ -334,7 +335,6 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
   .localEntry b { font-size: 11.5px; }
 }
 
-#directorySort { border-radius: 7px; color: var(--ink); background: var(--bg-panel); }
 .parcelCredit { color: var(--brand-ink); font-size: 11.5px; margin-top: 5px; display: inline-block; }
 .localBudget { display: flex; background: var(--bg-subtle); padding: 10px 0; border-radius: 8px; }
 .localBudget > div { flex: 1; display: grid; text-align: center; gap: 4px; font-size: 13px; align-content: space-between; }

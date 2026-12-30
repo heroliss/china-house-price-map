@@ -3,6 +3,19 @@ const AtlasMath = (() => {
   const priceColors = ["#325da5", "#258ec5", "#0eb5af", "#88cd82", "#f3d35d", "#f89138", "#df4545", "#961c50"];
   const priceBreaks = [0, 4200, 5000, 6000, 7500, 10500, 16000, 30000, 250000];
 
+  // Keep the operator's route colour. Pick the stronger of black and white in linear sRGB.
+  function badgeColors(input) {
+    const cl = typeof input === "string" && /^#[0-9a-f]{6}$/i.test(input) ? input : "#0369a1";
+    const channel = i => {
+      const v = parseInt(cl.slice(i, i + 2), 16) / 255;
+      return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    };
+    const luminance = .2126 * channel(1) + .7152 * channel(3) + .0722 * channel(5);
+    const dark = (luminance + .05) / .05;
+    const light = 1.05 / (luminance + .05);
+    return { cl, ink: dark > light ? "#000000" : "#ffffff" };
+  }
+
   function quantile(sorted, fraction) {
     if (!sorted.length) return null;
     const pos = Math.max(0, Math.min(1, fraction)) * (sorted.length - 1);
@@ -128,6 +141,6 @@ const AtlasMath = (() => {
     return true;
   }
 
-  return { withinLimits, priceColors, priceBreaks, quantile, median, bin, localBreaks, monthsEndingAt, alignedTrends, trendValue, estimatePrice, sliderScale, percent };
+  return { withinLimits, badgeColors, priceColors, priceBreaks, quantile, median, bin, localBreaks, monthsEndingAt, alignedTrends, trendValue, estimatePrice, sliderScale, percent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = AtlasMath;

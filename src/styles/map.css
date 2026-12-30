@@ -69,15 +69,15 @@ svg.dragging .metroStNode, .mapShell.isMoving .metroStNode { pointer-events: non
 [data-theme="dark"] .metroStShield { stroke: rgba(9, 20, 30, 0.85); }
 .metroStTxt { font-size: 10.4px; font-weight: 800; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
 [data-theme="dark"] .metroStTxt { fill: #f8fafc; stroke: rgba(9, 20, 30, 0.95); }
-.metroBadgeTxt { font-size: 8.6px; font-weight: 850; fill: #ffffff; pointer-events: none; }
-.metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+.metroBadgeTxt { font-size: 8.6px; font-weight: 850; pointer-events: none; }
+.metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
 
 .cityLabel, .detailLabel { display: none; dominant-baseline: central; font-size: 12px; font-weight: 620; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
 .cityLabel { font-size: 15px; font-weight: 650; letter-spacing: 1px; opacity: .81; }
 .detailLabel.regionalAnchor { font-size: 15px; font-weight: 800; stroke-width: 3.8px; }
 .detailLabel .anchorName { font-size: 14px; font-weight: 720; stroke-width: 3.3px; }
 .detailLabel .anchorVal { font-size: 12px; font-weight: 620; stroke-width: 2.8px; font-variant-numeric: tabular-nums; }
-.streetModeOn .detailLabel { opacity: 0.50; }
+.streetModeOn .detailLabel { opacity: .87; }
 .plateNode { cursor: pointer; }
 svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
 .plateBg { fill: var(--bg-panel); fill-opacity: 0.68; stroke: var(--brand); stroke-opacity: 0.55; stroke-width: 1.1; stroke-dasharray: 3 2; }

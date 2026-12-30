@@ -320,15 +320,15 @@ svg.dragging .metroStNode, .mapShell.isMoving .metroStNode { pointer-events: non
 [data-theme="dark"] .metroStShield { stroke: rgba(9, 20, 30, 0.85); }
 .metroStTxt { font-size: 10.4px; font-weight: 800; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
 [data-theme="dark"] .metroStTxt { fill: #f8fafc; stroke: rgba(9, 20, 30, 0.95); }
-.metroBadgeTxt { font-size: 8.6px; font-weight: 850; fill: #ffffff; pointer-events: none; }
-.metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+.metroBadgeTxt { font-size: 8.6px; font-weight: 850; pointer-events: none; }
+.metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
 
 .cityLabel, .detailLabel { display: none; dominant-baseline: central; font-size: 12px; font-weight: 620; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
 .cityLabel { font-size: 15px; font-weight: 650; letter-spacing: 1px; opacity: .81; }
 .detailLabel.regionalAnchor { font-size: 15px; font-weight: 800; stroke-width: 3.8px; }
 .detailLabel .anchorName { font-size: 14px; font-weight: 720; stroke-width: 3.3px; }
 .detailLabel .anchorVal { font-size: 12px; font-weight: 620; stroke-width: 2.8px; font-variant-numeric: tabular-nums; }
-.streetModeOn .detailLabel { opacity: 0.50; }
+.streetModeOn .detailLabel { opacity: .87; }
 .plateNode { cursor: pointer; }
 svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
 .plateBg { fill: var(--bg-panel); fill-opacity: 0.68; stroke: var(--brand); stroke-opacity: 0.55; stroke-width: 1.1; stroke-dasharray: 3 2; }
@@ -748,7 +748,8 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 #selected.overview:has(+ #localDirectory:not([hidden])), #focusedCommunity:empty { display: none; }
 #localDirectory:not([hidden]) { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #localDirectory .quickTitle { gap: 6px; flex-wrap: wrap; }
-#directorySort { width: auto; max-width: 155px; padding: 4px 5px; border: 1px solid var(--line-strong); font-size: 12px; height: 30px; }
+/* WebKit clips the native label when vertical padding consumes its inner line box. */
+#directorySort { width: auto; max-width: 155px; padding: 0 5px; border: 1px solid var(--line-strong); font-size: 12px; height: 30px; border-radius: 7px; color: var(--ink); background: var(--bg-panel); }
 .localEntry { display: grid; width: 100%; grid-template-columns: 12px minmax(0,1fr) auto 108px; align-items: center; gap: 7px; text-align: left; min-height: 40px; color: var(--ink); font-size: 13px; font-weight: 550; padding: 5px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
 .localEntry i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #142a3e21; }
 .localEntry:hover, .localEntry:focus-visible { background: var(--brand-soft); }
@@ -771,7 +772,6 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
   .localEntry b { font-size: 11.5px; }
 }
 
-#directorySort { border-radius: 7px; color: var(--ink); background: var(--bg-panel); }
 .parcelCredit { color: var(--brand-ink); font-size: 11.5px; margin-top: 5px; display: inline-block; }
 .localBudget { display: flex; background: var(--bg-subtle); padding: 10px 0; border-radius: 8px; }
 .localBudget > div { flex: 1; display: grid; text-align: center; gap: 4px; font-size: 13px; align-content: space-between; }
@@ -1197,7 +1197,7 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
         <p class="layerHelp" id="extrasHint"></p>
         <p class="layerNote">0% 只留边界。自动淡出会在小区密集时减弱区域底色。开关道路底图时分别记住区域设置。</p>
         <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至局部小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
-        <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="清爽中性配色（浅色冰灰/深色暗夜），彻底消除偏红底色干扰">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
+        <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="腾讯地图，随明暗主题切换">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
         <div class="popDivider"></div>
         <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标注大小与密度</span><span>调整 ›</span></button>
         <div class="popActionsGrid">
@@ -2119,6 +2119,19 @@ const AtlasMath = (() => {
   const priceColors = ["#325da5", "#258ec5", "#0eb5af", "#88cd82", "#f3d35d", "#f89138", "#df4545", "#961c50"];
   const priceBreaks = [0, 4200, 5000, 6000, 7500, 10500, 16000, 30000, 250000];
 
+  // Keep the operator's route colour. Pick the stronger of black and white in linear sRGB.
+  function badgeColors(input) {
+    const cl = typeof input === "string" && /^#[0-9a-f]{6}$/i.test(input) ? input : "#0369a1";
+    const channel = i => {
+      const v = parseInt(cl.slice(i, i + 2), 16) / 255;
+      return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    };
+    const luminance = .2126 * channel(1) + .7152 * channel(3) + .0722 * channel(5);
+    const dark = (luminance + .05) / .05;
+    const light = 1.05 / (luminance + .05);
+    return { cl, ink: dark > light ? "#000000" : "#ffffff" };
+  }
+
   function quantile(sorted, fraction) {
     if (!sorted.length) return null;
     const pos = Math.max(0, Math.min(1, fraction)) * (sorted.length - 1);
@@ -2244,7 +2257,7 @@ const AtlasMath = (() => {
     return true;
   }
 
-  return { withinLimits, priceColors, priceBreaks, quantile, median, bin, localBreaks, monthsEndingAt, alignedTrends, trendValue, estimatePrice, sliderScale, percent };
+  return { withinLimits, badgeColors, priceColors, priceBreaks, quantile, median, bin, localBreaks, monthsEndingAt, alignedTrends, trendValue, estimatePrice, sliderScale, percent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = AtlasMath;
 
@@ -4906,9 +4919,14 @@ async function ensureMetroLoaded() {
   if (metroNetworkCache) return metroNetworkCache;
   if (metroNetworkLoading) return metroNetworkLoading;
   const url = typeof metroUrl !== "undefined" ? metroUrl : "data/china_metro.json";
-  metroNetworkLoading = loadAsset(url, j => Array.isArray(j?.cities) && j.cities.length)
+  metroNetworkLoading = loadAsset(url, j => Array.isArray(j?.cities) && j.cities.length &&
+    j.cities.every(c => Array.isArray(c?.stations) && Array.isArray(c.lines) &&
+      c.lines.every(l => l && typeof l === "object")))
     .then(json => {
       if (json) {
+        for (const city of json.cities) {
+          for (const line of city.lines) Object.assign(line, AtlasMath.badgeColors(line.cl));
+        }
         metroNetworkCache = json;
         microDataVersion += 1;
         invalidateStreetSeedsForVisible();
@@ -4918,6 +4936,11 @@ async function ensureMetroLoaded() {
     })
     .finally(() => { metroNetworkLoading = null; });
   return metroNetworkLoading;
+}
+
+function metroLineChip(line, label) {
+  const { cl, ink } = line || AtlasMath.badgeColors(null);
+  return `<span class="metroLineChip" style="background:${cl};color:${ink}">${escapeHtml(label || line?.n || "地铁")}</span>`;
 }
 
 function buildSmoothMetroPath(rawPts, isLoop) {
@@ -5083,12 +5106,12 @@ function renderMetroNetwork(sharedBoxes = null) {
     const lineObjs = st.ls.slice(0, 3).map(li => city.lines[li]).filter(Boolean);
     const shortName = formatSmartBadgeName(st.n, 22, city.c);
 
-    // Measure exact pill width: [badge1][badge2] + stationName + padding (guaranteed 0 overflow!)
+    // Account for all visible line badges when checking collisions.
     let badgeTotalW = 0;
     const badgeSpecs = lineObjs.map(ln => {
       const bTxt = ln.b.slice(0, 3);
       const bw = Math.max(13, Math.ceil(measureSvgTextPx(bTxt, 8.6, 850) + 6));
-      const spec = { bTxt, bw, cl: ln.cl, xOff: badgeTotalW };
+      const spec = { bTxt, bw, cl: ln.cl, ink: ln.ink, xOff: badgeTotalW };
       badgeTotalW += bw + 2.5;
       return spec;
     });
@@ -5125,7 +5148,7 @@ function renderMetroNetwork(sharedBoxes = null) {
     const badgesMarkup = badgeSpecs.map(bs => {
       const bx = leftX + 3.5 + bs.xOff;
       return '<rect class="metroStShield" x="' + bx.toFixed(1) + '" y="-20.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
-        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-11.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
+        '<text class="metroBadgeTxt" fill="' + bs.ink + '" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-11.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
     }).join("");
     const textX = leftX + 3.5 + badgeTotalW + 2.5;
 
@@ -8924,6 +8947,7 @@ function refreshAllMapLabelsOnly() {
   if (state.scale >= 150) renderMetroNetwork(sharedPlacedBoxes);
   updateVisibleLabels(sharedPlacedBoxes);
   if (state.scale < 150) renderMetroNetwork(sharedPlacedBoxes);
+  if (lastTooltipRenderCtx?.type === "metro" || lastTooltipRenderCtx?.type === "poi") refreshOpenTooltipIfAny();
   if (commuteActive) renderCommuteOverlay();
 }
 
@@ -9103,37 +9127,87 @@ function syncTileStyleUI() {
   if (tileAttributionEl) tileAttributionEl.textContent = baseTileStyle === "clean" ? "底图 © 腾讯地图" : "底图 © 高德地图";
 }
 
-function setBaseTileStyle(nextStyle, silent = false) {
-  if (nextStyle !== "clean" && nextStyle !== "amap") return;
+function setBaseTileStyle(nextStyle) {
+  if (!["clean", "amap"].includes(nextStyle) || nextStyle === baseTileStyle) return;
+  if (tilesVisible) clearTiles();
   baseTileStyle = nextStyle;
   try { localStorage.setItem("atlas-tile-style", baseTileStyle); } catch (_) {}
   syncTileStyleUI();
-  if (tilesVisible) {
-    lastTileKey = "";
-    pendingTileKey = "";
-    requestTileUpdate(true);
-  }
-  if (!silent) {
-    showToast(baseTileStyle === "clean" ? "底图风格：清爽素雅（中性配色，无偏红干扰）" : "底图风格：经典高德标准底图");
-  }
+  if (tilesVisible) requestTileUpdate(true);
+  showToast(baseTileStyle === "clean" ? "道路底图 · 腾讯地图" : "道路底图 · 高德地图");
+}
+
+function setTilesVisible(enabled) {
+  tilesVisible = enabled;
+  toggleTilesButton.classList.toggle("active", enabled);
+  mapShell.classList.toggle("mapTilesOn", enabled);
+  syncLayerControls();
+  requestTileUpdate(true);
+}
+
+let tileDeadline = 0;
+function cancelTileLoad() {
+  tileLoadToken += 1;
+  clearTimeout(tileDeadline);
+  if (pendingTileKey) tileBuffers[1 - activeTileBuffer].replaceChildren();
+  pendingTileKey = "";
 }
 
 function clearTiles() {
-  tileLoadToken += 1; lastTileKey = ""; pendingTileKey = "";
-  tileBuffers.forEach((b, i) => { b.innerHTML = ""; b.classList.toggle("active", i === activeTileBuffer); });
+  cancelTileLoad();
+  lastTileKey = "";
+  for (const buffer of tileBuffers) buffer.replaceChildren();
 }
-function swapTileBuffer(nextIndex, tileKey, markup) {
-  const next = tileBuffers[nextIndex], prev = tileBuffers[activeTileBuffer];
-  next.innerHTML = markup; next.classList.add("active"); prev.classList.remove("active");
-  activeTileBuffer = nextIndex; lastTileKey = tileKey; pendingTileKey = "";
-  setTimeout(() => { if (tileBuffers[activeTileBuffer] !== prev) prev.innerHTML = ""; }, 180);
-}
-function preloadTileUrls(urls, token, onReady) {
-  if (!urls.length) { onReady(); return; }
-  let done = false, loaded = 0;
-  const finish = () => { if (done || token !== tileLoadToken) return; loaded += 1; if (loaded >= urls.length) { done = true; onReady(); } };
-  urls.forEach(url => { const image = new Image(); image.decoding = "async"; image.onload = finish; image.onerror = finish; image.src = url; });
-  setTimeout(() => { if (done || token !== tileLoadToken) return; done = true; onReady(); }, 1800);
+
+// Stage SVG images directly. Preloading a second copy with new Image() can fetch
+// every tile twice. An old request must never replace a newer viewport or style.
+function stageTiles(tileKey, markup) {
+  cancelTileLoad();
+  pendingTileKey = tileKey;
+  const token = tileLoadToken, index = 1 - activeTileBuffer;
+  const next = tileBuffers[index], prev = tileBuffers[activeTileBuffer];
+  next.innerHTML = markup;
+  let remaining = next.childElementCount, loaded = 0, ready = false;
+  const current = () => token === tileLoadToken && pendingTileKey === tileKey && tilesVisible;
+  const finish = () => {
+    if (ready || !current()) return;
+    ready = true;
+    clearTimeout(tileDeadline);
+    if (!loaded) {
+      setTilesVisible(false);
+      showToast("道路底图未能加载，已恢复无底图显示");
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (!current()) return;
+      next.classList.add("active");
+      prev.classList.remove("active");
+      activeTileBuffer = index;
+      lastTileKey = tileKey;
+      pendingTileKey = "";
+      setTimeout(() => {
+        if (token === tileLoadToken && tileBuffers[activeTileBuffer] !== prev) prev.replaceChildren();
+      }, 180);
+    });
+  };
+  const settled = (image, ok) => {
+    image.onload = image.onerror = null;
+    if (!ok) image.remove();
+    if (!current()) return;
+    if (ok) loaded++;
+    if (--remaining === 0) finish();
+  };
+  for (const image of next.children) {
+    image.onload = () => settled(image, true);
+    image.onerror = () => settled(image, false);
+  }
+  if (!remaining) { finish(); return; }
+  // A slow fringe tile need not block a usable map. Allow extra time on a cold connection.
+  tileDeadline = setTimeout(() => {
+    if (!current()) return;
+    if (loaded) finish();
+    else tileDeadline = setTimeout(finish, 5200);
+  }, 1800);
 }
 
 function visibleContentBounds() {
@@ -9148,7 +9222,11 @@ function updateTiles() {
   const b = visibleContentBounds(), nw = svgToLonLat(b.minX, b.minY), se = svgToLonLat(b.maxX, b.maxY);
   const west = Math.max(-180, Math.min(nw[0], se[0])), east = Math.min(180, Math.max(nw[0], se[0]));
   const north = Math.max(-85, Math.min(85, Math.max(nw[1], se[1]))), south = Math.max(-85, Math.min(85, Math.min(nw[1], se[1])));
-  let z = Math.max(4, Math.min(18, Math.round(5.1 + Math.log2(state.scale))));
+  // Match the 256 px source to the projected world at this viewport's scale.
+  // Cap density for raster labels so that they remain legible on small screens.
+  const worldWidth = 360 * projection.scale * state.scale * viewMetrics().scale;
+  const density = clampValue(window.devicePixelRatio || 1, 1, 1.5);
+  let z = clampValue(Math.ceil(Math.log2(worldWidth * density / 256)), 4, 18);
   let x0 = lonToTileX(west, z), x1 = lonToTileX(east, z), y0 = latToTileY(north, z), y1 = latToTileY(south, z);
   const padTiles = 1;
   while ((x1 - x0 + 1 + padTiles * 2) * (y1 - y0 + 1 + padTiles * 2) > 144 && z > 4) { z -= 1; x0 = lonToTileX(west, z); x1 = lonToTileX(east, z); y0 = latToTileY(north, z); y1 = latToTileY(south, z); }
@@ -9156,23 +9234,21 @@ function updateTiles() {
   const xStart = Math.max(0, x0 - padTiles), xEnd = Math.min(n - 1, x1 + padTiles), yStart = Math.max(0, y0 - padTiles), yEnd = Math.min(n - 1, y1 + padTiles);
   const styleTag = baseTileStyle === "clean" ? ("clean-" + (document.documentElement.dataset.theme || "light")) : "amap";
   const tileKey = [styleTag, z, xStart, xEnd, yStart, yEnd].join(":");
-  if (tileKey === lastTileKey || tileKey === pendingTileKey) return;
-  pendingTileKey = tileKey;
-  const token = ++tileLoadToken, tiles = [], urls = [];
+  if (tileKey === pendingTileKey) return;
+  if (tileKey === lastTileKey) {
+    if (pendingTileKey) cancelTileLoad();
+    return;
+  }
+  const tiles = [];
   for (let x = xStart; x <= xEnd; x++) {
     for (let y = yStart; y <= yEnd; y++) {
       const p1 = projectLonLat(tileXToLon(x, z), tileYToLat(y, z)), p2 = projectLonLat(tileXToLon(x + 1, z), tileYToLat(y + 1, z)), url = tileUrl(x, y, z);
       const tw = p2.x - p1.x, th = p2.y - p1.y;
       const seamPad = Math.min(tw * 0.0025, 0.4 / Math.max(1, state.scale));
-      urls.push(url);
       tiles.push('<image class="tileImage" href="' + url + '" x="' + p1.x.toFixed(6) + '" y="' + p1.y.toFixed(6) + '" width="' + (tw + seamPad).toFixed(6) + '" height="' + (th + seamPad).toFixed(6) + '" preserveAspectRatio="none"></image>');
     }
   }
-  const markup = tiles.join(""), nextIndex = activeTileBuffer ? 0 : 1;
-  preloadTileUrls(urls, token, () => {
-    if (token !== tileLoadToken || pendingTileKey !== tileKey || !tilesVisible) return;
-    requestAnimationFrame(() => swapTileBuffer(nextIndex, tileKey, markup));
-  });
+  stageTiles(tileKey, tiles.join(""));
 }
 function requestTileUpdate(immediate = false) {
   if (tileUpdateTimer) { clearTimeout(tileUpdateTimer); tileUpdateTimer = 0; }
@@ -10241,6 +10317,30 @@ function showRichCommunityTooltip(event, ctx) {
   positionTooltip(event.clientX, event.clientY, true);
 }
 
+// The same loaded, filtered set feeds the map, directory and station/amenity tooltips.
+function nearbyHomesHtml(lon, lat, view = visibleParcels()) {
+  const radiusKm = 1.2;
+  const homes = new Map();
+  function add(name, price, lng, latitude, estimate) {
+    if (!name || !(price > 0) || !Number.isFinite(price)) return;
+    const km = haversineKm(lon, lat, lng, latitude);
+    if (!Number.isFinite(km) || km > radiusKm) return;
+    const key = name.trim();
+    const old = homes.get(key);
+    if (old && (old.km < km || (old.km === km && !old.estimate))) return;
+    homes.set(key, { name, price, km, estimate });
+  }
+  for (const pin of view.pins) add(pin.name, pin.price, pin.lng, pin.lat, false);
+  for (const c of view.compounds) add(c.name, c.unitPrice, c.center[0], c.center[1], !c.isMatched);
+  if (!homes.size) return "";
+  const items = [...homes.values()].sort((a, b) => a.km - b.km).slice(0, 3);
+  const rows = items.map(c =>
+    `<div class="tipRow"><span>${escapeHtml(c.name)} · ${Math.round(c.km * 1000)} m</span><b>${c.estimate ? "≈" : ""}${fmtWan(c.price, 2)}/㎡</b></div>`
+  ).join("");
+  const note = items.some(c => c.estimate) ? " · ≈ 估算" : "";
+  return `<div class="tipSec"><b>视野内二手参考 · 直线 ${radiusKm} km 内${note}</b>${rows}</div>`;
+}
+
 function showRichMetroTooltip(event, st) {
   if (!st || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "metro", clientX: event.clientX, clientY: event.clientY, st };
@@ -10254,26 +10354,7 @@ function showRichMetroTooltip(event, st) {
   const zoneHit = nearDist ? resolveStreetZoneAtContentPt(nearDist, st.pt.x, st.pt.y) : null;
   const refPrice = zoneHit?.plate?.p || nearDist?.price || null;
   const badgeHtml = commuteDistBadgeHtml(st.lon, st.lat);
-  const lineChips = (st.lines || []).map(ln =>
-    `<span class="metroLineChip" style="background:${ln.cl}">${escapeHtml(ln.n)}</span>`
-  ).join("");
-
-  const nearComms = [];
-  if (typeof renderedCommPinsByKey !== "undefined") {
-    for (const pin of renderedCommPinsByKey.values()) {
-      const dM = Math.round(haversineKm(st.lon, st.lat, pin.lng, pin.lat) * 1000);
-      if (dM <= 1500) nearComms.push({ name: pin.name, price: pin.price, dM });
-    }
-  }
-  if (nearComms.length < 3 && typeof renderedCompoundsByKey !== "undefined") {
-    for (const comp of renderedCompoundsByKey.values()) {
-      const dM = Math.round(haversineKm(st.lon, st.lat, comp.center[0], comp.center[1]) * 1000);
-      if (dM <= 1200 && !nearComms.some(x => x.name === comp.name)) {
-        nearComms.push({ name: comp.name, price: comp.unitPrice, dM });
-      }
-    }
-  }
-  nearComms.sort((a, b) => a.dM - b.dM);
+  const lineChips = (st.lines || []).map(ln => metroLineChip(ln)).join("");
 
   const crumb = [st.city, nearDist?.name !== nearDist?.city ? nearDist?.name : "", zoneHit?.plate?.n].filter(Boolean).join(" › ");
   const roleTag = st.hub ? "交通枢纽" : st.transfer ? `${st.lines.length}线换乘` : "地铁站";
@@ -10284,17 +10365,14 @@ function showRichMetroTooltip(event, st) {
     '<div class="tipTitleRow"><strong>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(st.name) : st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
     '<div class="tipAmenityRow" style="margin:0 0 6px">' + lineChips + '</div>' +
     buildBuyRentGridHtml(refPrice, nearDist, { showRelMeter: true }) +
-    (nearComms.length
-      ? '<div class="tipSec"><b>地铁站周边 1.2 km 内的小区</b>' + nearComms.slice(0, 3).map(c =>
-          `<div class="tipRow"><span>${escapeHtml(c.name)} (${c.dM}m · 约${Math.max(1, Math.round(c.dM / 75))}分)</span><b>${c.price ? fmtWan(c.price) + "/㎡" : "--"}</b></div>`
-        ).join("") + '</div>'
-      : '') +
+    nearbyHomesHtml(st.lon, st.lat) +
     '<div class="tipFoot"><span>点击查看地铁口片区与小区（通勤圈模式可设为起点）</span><span>官方线路色</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
 
 function showRichMetroLineTooltip(event, city, line) {
   if (!city || !line || lastPointerType === "touch") return;
+  lastTooltipRenderCtx = null;
   const tipKey = `mline:${city.ad}:${line.n}`;
   if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
     positionTooltip(event.clientX, event.clientY, false);
@@ -10304,7 +10382,7 @@ function showRichMetroLineTooltip(event, city, line) {
   tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(city.c + " 轨道交通") + '</span><span class="tipBadge">' + (line.pts?.length || 0) + ' 座车站</span></div>' +
-    '<div class="tipTitleRow"><strong>' + escapeHtml(line.fn || line.n) + '</strong><span class="metroLineChip" style="background:' + line.cl + '">' + escapeHtml(line.n) + '</span></div>' +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(line.fn || line.n) + '</strong>' + metroLineChip(line) + '</div>' +
     '<div class="tipFoot"><span>放大地图可查看沿线全部官方色站点与周边房价</span><span>GCJ-02</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
@@ -10325,23 +10403,6 @@ function showRichPoiTooltip(event, poi) {
   const st = (typeof MICRO_POI_STYLE !== "undefined" && MICRO_POI_STYLE[poi.kind]) || { icon: "点", label: "周边配套" };
   const badgeHtml = commuteDistBadgeHtml(poi.lon, poi.lat);
 
-  const nearComms = [];
-  if (typeof renderedCommPinsByKey !== "undefined") {
-    for (const pin of renderedCommPinsByKey.values()) {
-      const dM = Math.round(haversineKm(poi.lon, poi.lat, pin.lng, pin.lat) * 1000);
-      if (dM <= 1500) nearComms.push({ name: pin.name, price: pin.price, dM });
-    }
-  }
-  if (nearComms.length < 3 && typeof renderedCompoundsByKey !== "undefined") {
-    for (const comp of renderedCompoundsByKey.values()) {
-      const dM = Math.round(haversineKm(poi.lon, poi.lat, comp.center[0], comp.center[1]) * 1000);
-      if (dM <= 1200 && !nearComms.some(x => x.name === comp.name)) {
-        nearComms.push({ name: comp.name, price: comp.unitPrice, dM });
-      }
-    }
-  }
-  nearComms.sort((a, b) => a.dM - b.dM);
-
   const crumb = [nearDist?.city?.replace(/市$/, ""), nearDist?.name !== nearDist?.city ? nearDist?.name : "", zoneHit?.plate?.n].filter(Boolean).join(" › ");
   tooltip.style.display = "block";
   tooltipPlaceId = tipKey;
@@ -10349,12 +10410,8 @@ function showRichPoiTooltip(event, poi) {
     '<div class="tipCrumb"><span>' + escapeHtml(crumb || "生活配套") + '</span>' + badgeHtml + '</div>' +
     '<div class="tipTitleRow"><strong>' + escapeHtml(poi.name) + '</strong><span class="tipBadge">' + escapeHtml(st.label) + '</span></div>' +
     buildBuyRentGridHtml(refPrice, nearDist, {}) +
-    (nearComms.length
-      ? '<div class="tipSec"><b>附近小区参考：</b>' + nearComms.slice(0, 3).map(c =>
-          `<div class="tipRow"><span>${escapeHtml(c.name)} (${c.dM}m)</span><b>${c.price ? fmtWan(c.price) + "/㎡" : "--"}</b></div>`
-        ).join("") + '</div>'
-      : '') +
-    '<div class="tipFoot"><span>周边1km住房与租住参考</span><span>' + poi.lon.toFixed(4) + '°, ' + poi.lat.toFixed(4) + '°</span></div>';
+    nearbyHomesHtml(poi.lon, poi.lat) +
+    '<div class="tipFoot"><span>所在区域价格参考</span><span>' + poi.lon.toFixed(4) + '°, ' + poi.lat.toFixed(4) + '°</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
 
@@ -10425,14 +10482,19 @@ function refreshOpenTooltipIfAny() {
   const fakeEvent = { clientX: c.clientX, clientY: c.clientY };
   if (c.type === "street") {
     const r = placeById.get(c.distId);
-    if (r) showRichStreetTooltip(fakeEvent, r, c.plateIdx, projectLonLat(c.gLon, c.gLat));
+    if (r) showRichStreetTooltip(fakeEvent, r, c.plateIdx, projectLonLat(c.gLon, c.gLat), c.fromCapsule);
   } else if (c.type === "comm") {
     const det = c.ctx.detail?.c && c.ctx.detail?.id
       ? (xqBrowserCache.details[`${c.ctx.detail.c}:${c.ctx.detail.id}`]?.detail || c.ctx.detail)
       : c.ctx.detail;
     showRichCommunityTooltip(fakeEvent, { ...c.ctx, detail: det });
-  } else if (c.type === "poi") {
-    showRichPoiTooltip(fakeEvent, c.poi);
+  } else if (c.type === "metro" || c.type === "poi") {
+    // Tile completion can change the nearest homes without moving the pointer.
+    const item = c.type === "metro" ? renderedMetroStationsByKey.get(c.st.key) : renderedPoisByKey.get(c.poi.key);
+    if (!item) { hideTip(); return; }
+    tooltipPlaceId = "";
+    if (c.type === "metro") showRichMetroTooltip(fakeEvent, item);
+    else showRichPoiTooltip(fakeEvent, item);
   }
 }
 
@@ -10763,11 +10825,10 @@ function renderRows(filterText = "", keepLimit = false) {
 
   const metroRowsHtml = metroHits.map((hit, idx) => {
     const lnTxt = hit.lines.slice(0, 2).map(l => l.n).join("/");
-    const mainCl = hit.lines[0]?.cl || "#0284c7";
     return '<div class="row metroHitRow" data-metro-hit="' + idx + '">' +
       '<span class="rankNum">轨</span>' +
       '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站") + "</span>" +
-      '<span class="metroLineChip" style="background:' + mainCl + '">' + escapeHtml(lnTxt || "地铁") + "</span>" +
+      metroLineChip(hit.lines[0], lnTxt) +
       '<span class="price">' + (hit.hub ? "枢纽" : hit.transfer ? "换乘" : "站点") + "</span>" +
       '<span class="rowDelta"></span>' +
       '<span class="rowBtns"><button type="button" class="iconAct" data-metro-hit="' + idx + '">定位</button></span></div>';
@@ -11118,13 +11179,7 @@ if (toggleFineModeButton) {
     applyTransform({ forceLabels: true });
   };
 }
-toggleTilesButton.onclick = () => {
-  tilesVisible = !tilesVisible;
-  toggleTilesButton.classList.toggle("active", tilesVisible);
-  mapShell.classList.toggle("mapTilesOn", tilesVisible);
-  syncLayerControls();
-  requestTileUpdate(true);
-};
+toggleTilesButton.onclick = () => setTilesVisible(!tilesVisible);
 if (bgFocusBtn) {
   bgFocusBtn.onclick = () => {
     const next = regionBgMode === "auto" ? "micro" : regionBgMode === "micro" ? "macro" : "auto";

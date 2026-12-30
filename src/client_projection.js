@@ -70,37 +70,87 @@ function syncTileStyleUI() {
   if (tileAttributionEl) tileAttributionEl.textContent = baseTileStyle === "clean" ? "底图 © 腾讯地图" : "底图 © 高德地图";
 }
 
-function setBaseTileStyle(nextStyle, silent = false) {
-  if (nextStyle !== "clean" && nextStyle !== "amap") return;
+function setBaseTileStyle(nextStyle) {
+  if (!["clean", "amap"].includes(nextStyle) || nextStyle === baseTileStyle) return;
+  if (tilesVisible) clearTiles();
   baseTileStyle = nextStyle;
   try { localStorage.setItem("atlas-tile-style", baseTileStyle); } catch (_) {}
   syncTileStyleUI();
-  if (tilesVisible) {
-    lastTileKey = "";
-    pendingTileKey = "";
-    requestTileUpdate(true);
-  }
-  if (!silent) {
-    showToast(baseTileStyle === "clean" ? "底图风格：清爽素雅（中性配色，无偏红干扰）" : "底图风格：经典高德标准底图");
-  }
+  if (tilesVisible) requestTileUpdate(true);
+  showToast(baseTileStyle === "clean" ? "道路底图 · 腾讯地图" : "道路底图 · 高德地图");
+}
+
+function setTilesVisible(enabled) {
+  tilesVisible = enabled;
+  toggleTilesButton.classList.toggle("active", enabled);
+  mapShell.classList.toggle("mapTilesOn", enabled);
+  syncLayerControls();
+  requestTileUpdate(true);
+}
+
+let tileDeadline = 0;
+function cancelTileLoad() {
+  tileLoadToken += 1;
+  clearTimeout(tileDeadline);
+  if (pendingTileKey) tileBuffers[1 - activeTileBuffer].replaceChildren();
+  pendingTileKey = "";
 }
 
 function clearTiles() {
-  tileLoadToken += 1; lastTileKey = ""; pendingTileKey = "";
-  tileBuffers.forEach((b, i) => { b.innerHTML = ""; b.classList.toggle("active", i === activeTileBuffer); });
+  cancelTileLoad();
+  lastTileKey = "";
+  for (const buffer of tileBuffers) buffer.replaceChildren();
 }
-function swapTileBuffer(nextIndex, tileKey, markup) {
-  const next = tileBuffers[nextIndex], prev = tileBuffers[activeTileBuffer];
-  next.innerHTML = markup; next.classList.add("active"); prev.classList.remove("active");
-  activeTileBuffer = nextIndex; lastTileKey = tileKey; pendingTileKey = "";
-  setTimeout(() => { if (tileBuffers[activeTileBuffer] !== prev) prev.innerHTML = ""; }, 180);
-}
-function preloadTileUrls(urls, token, onReady) {
-  if (!urls.length) { onReady(); return; }
-  let done = false, loaded = 0;
-  const finish = () => { if (done || token !== tileLoadToken) return; loaded += 1; if (loaded >= urls.length) { done = true; onReady(); } };
-  urls.forEach(url => { const image = new Image(); image.decoding = "async"; image.onload = finish; image.onerror = finish; image.src = url; });
-  setTimeout(() => { if (done || token !== tileLoadToken) return; done = true; onReady(); }, 1800);
+
+// Stage SVG images directly. Preloading a second copy with new Image() can fetch
+// every tile twice. An old request must never replace a newer viewport or style.
+function stageTiles(tileKey, markup) {
+  cancelTileLoad();
+  pendingTileKey = tileKey;
+  const token = tileLoadToken, index = 1 - activeTileBuffer;
+  const next = tileBuffers[index], prev = tileBuffers[activeTileBuffer];
+  next.innerHTML = markup;
+  let remaining = next.childElementCount, loaded = 0, ready = false;
+  const current = () => token === tileLoadToken && pendingTileKey === tileKey && tilesVisible;
+  const finish = () => {
+    if (ready || !current()) return;
+    ready = true;
+    clearTimeout(tileDeadline);
+    if (!loaded) {
+      setTilesVisible(false);
+      showToast("道路底图未能加载，已恢复无底图显示");
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (!current()) return;
+      next.classList.add("active");
+      prev.classList.remove("active");
+      activeTileBuffer = index;
+      lastTileKey = tileKey;
+      pendingTileKey = "";
+      setTimeout(() => {
+        if (token === tileLoadToken && tileBuffers[activeTileBuffer] !== prev) prev.replaceChildren();
+      }, 180);
+    });
+  };
+  const settled = (image, ok) => {
+    image.onload = image.onerror = null;
+    if (!ok) image.remove();
+    if (!current()) return;
+    if (ok) loaded++;
+    if (--remaining === 0) finish();
+  };
+  for (const image of next.children) {
+    image.onload = () => settled(image, true);
+    image.onerror = () => settled(image, false);
+  }
+  if (!remaining) { finish(); return; }
+  // A slow fringe tile need not block a usable map. Allow extra time on a cold connection.
+  tileDeadline = setTimeout(() => {
+    if (!current()) return;
+    if (loaded) finish();
+    else tileDeadline = setTimeout(finish, 5200);
+  }, 1800);
 }
 
 function visibleContentBounds() {
@@ -115,7 +165,11 @@ function updateTiles() {
   const b = visibleContentBounds(), nw = svgToLonLat(b.minX, b.minY), se = svgToLonLat(b.maxX, b.maxY);
   const west = Math.max(-180, Math.min(nw[0], se[0])), east = Math.min(180, Math.max(nw[0], se[0]));
   const north = Math.max(-85, Math.min(85, Math.max(nw[1], se[1]))), south = Math.max(-85, Math.min(85, Math.min(nw[1], se[1])));
-  let z = Math.max(4, Math.min(18, Math.round(5.1 + Math.log2(state.scale))));
+  // Match the 256 px source to the projected world at this viewport's scale.
+  // Cap density for raster labels so that they remain legible on small screens.
+  const worldWidth = 360 * projection.scale * state.scale * viewMetrics().scale;
+  const density = clampValue(window.devicePixelRatio || 1, 1, 1.5);
+  let z = clampValue(Math.ceil(Math.log2(worldWidth * density / 256)), 4, 18);
   let x0 = lonToTileX(west, z), x1 = lonToTileX(east, z), y0 = latToTileY(north, z), y1 = latToTileY(south, z);
   const padTiles = 1;
   while ((x1 - x0 + 1 + padTiles * 2) * (y1 - y0 + 1 + padTiles * 2) > 144 && z > 4) { z -= 1; x0 = lonToTileX(west, z); x1 = lonToTileX(east, z); y0 = latToTileY(north, z); y1 = latToTileY(south, z); }
@@ -123,23 +177,21 @@ function updateTiles() {
   const xStart = Math.max(0, x0 - padTiles), xEnd = Math.min(n - 1, x1 + padTiles), yStart = Math.max(0, y0 - padTiles), yEnd = Math.min(n - 1, y1 + padTiles);
   const styleTag = baseTileStyle === "clean" ? ("clean-" + (document.documentElement.dataset.theme || "light")) : "amap";
   const tileKey = [styleTag, z, xStart, xEnd, yStart, yEnd].join(":");
-  if (tileKey === lastTileKey || tileKey === pendingTileKey) return;
-  pendingTileKey = tileKey;
-  const token = ++tileLoadToken, tiles = [], urls = [];
+  if (tileKey === pendingTileKey) return;
+  if (tileKey === lastTileKey) {
+    if (pendingTileKey) cancelTileLoad();
+    return;
+  }
+  const tiles = [];
   for (let x = xStart; x <= xEnd; x++) {
     for (let y = yStart; y <= yEnd; y++) {
       const p1 = projectLonLat(tileXToLon(x, z), tileYToLat(y, z)), p2 = projectLonLat(tileXToLon(x + 1, z), tileYToLat(y + 1, z)), url = tileUrl(x, y, z);
       const tw = p2.x - p1.x, th = p2.y - p1.y;
       const seamPad = Math.min(tw * 0.0025, 0.4 / Math.max(1, state.scale));
-      urls.push(url);
       tiles.push('<image class="tileImage" href="' + url + '" x="' + p1.x.toFixed(6) + '" y="' + p1.y.toFixed(6) + '" width="' + (tw + seamPad).toFixed(6) + '" height="' + (th + seamPad).toFixed(6) + '" preserveAspectRatio="none"></image>');
     }
   }
-  const markup = tiles.join(""), nextIndex = activeTileBuffer ? 0 : 1;
-  preloadTileUrls(urls, token, () => {
-    if (token !== tileLoadToken || pendingTileKey !== tileKey || !tilesVisible) return;
-    requestAnimationFrame(() => swapTileBuffer(nextIndex, tileKey, markup));
-  });
+  stageTiles(tileKey, tiles.join(""));
 }
 function requestTileUpdate(immediate = false) {
   if (tileUpdateTimer) { clearTimeout(tileUpdateTimer); tileUpdateTimer = 0; }

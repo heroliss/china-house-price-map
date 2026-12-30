@@ -2,6 +2,21 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const A = require("../src/atlas_math");
 
+test("线路原色不变，所有地铁标牌的文字对比度至少为 4.5", () => {
+  const lines = require("../data/china_metro.json").cities.flatMap(city => city.lines);
+  const colors = new Set([...lines.map(line => line.cl), "#757575", "#767676", "#777777", "#000000", "#FFFFFF"]);
+  for (const cl of colors) {
+    const result = A.badgeColors(cl);
+    assert.equal(result.cl, cl);
+    assert.ok(["#000000", "#ffffff"].includes(result.ink));
+    const rgb = cl.slice(1).match(/../g).map(v => parseInt(v, 16) / 255)
+      .map(c => c > .04045 ? ((c + .055) / 1.055) ** 2.4 : c / 12.92);
+    const y = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    assert.ok((result.ink === "#ffffff" ? 1.05 / (.05 + y) : (.05 + y) / .05) >= 4.5, cl);
+  }
+  assert.deepEqual(A.badgeColors('red"'), A.badgeColors(null));
+});
+
 test("中位数正确处理偶数、缺项和零值，不修改样本顺序", () => {
   const values = [10, NaN, 0, null, 4, 5, undefined, Infinity];
   assert.equal(A.median(values), 4.5);

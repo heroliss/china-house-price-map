@@ -26,7 +26,9 @@ test("城市汇总与区县行允许嵌套标记，空值不能串到下一行",
   assert.throws(() => parseCityPage({ name: "测试市" }, "请验证"));
 });
 
-test("JSON 包装的 HTML 正确解包，限制页立即暂停同来源", async () => {
+test("JSON 包装的 HTML 正确解包，限制页暂停同来源且只告警一次", async t => {
+  // 断言模拟来源的警告，避免 GitHub Actions 把测试样例当成本次更新的故障。
+  const warnings = t.mock.method(console, "warn", () => {});
   let calls = 0;
   const client = createSourceClient(async () => {
     if (++calls === 1) return Response.json("<p>测试</p>");
@@ -37,6 +39,8 @@ test("JSON 包装的 HTML 正确解包，限制页立即暂停同来源", async 
   await assert.rejects(get(), { blocked: true });
   await assert.rejects(get(), { blocked: true });
   assert.equal(calls, 2);
+  assert.equal(warnings.mock.callCount(), 1);
+  assert.match(warnings.mock.calls[0].arguments[0], /^::warning::example\.invalid .*验证页/);
 });
 
 test("区县列表分别识别旧版表格和新版卡片，同比分列", () => {

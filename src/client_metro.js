@@ -3,9 +3,14 @@ async function ensureMetroLoaded() {
   if (metroNetworkCache) return metroNetworkCache;
   if (metroNetworkLoading) return metroNetworkLoading;
   const url = typeof metroUrl !== "undefined" ? metroUrl : "data/china_metro.json";
-  metroNetworkLoading = loadAsset(url, j => Array.isArray(j?.cities) && j.cities.length)
+  metroNetworkLoading = loadAsset(url, j => Array.isArray(j?.cities) && j.cities.length &&
+    j.cities.every(c => Array.isArray(c?.stations) && Array.isArray(c.lines) &&
+      c.lines.every(l => l && typeof l === "object")))
     .then(json => {
       if (json) {
+        for (const city of json.cities) {
+          for (const line of city.lines) Object.assign(line, AtlasMath.badgeColors(line.cl));
+        }
         metroNetworkCache = json;
         microDataVersion += 1;
         invalidateStreetSeedsForVisible();
@@ -15,6 +20,11 @@ async function ensureMetroLoaded() {
     })
     .finally(() => { metroNetworkLoading = null; });
   return metroNetworkLoading;
+}
+
+function metroLineChip(line, label) {
+  const { cl, ink } = line || AtlasMath.badgeColors(null);
+  return `<span class="metroLineChip" style="background:${cl};color:${ink}">${escapeHtml(label || line?.n || "地铁")}</span>`;
 }
 
 function buildSmoothMetroPath(rawPts, isLoop) {
@@ -180,12 +190,12 @@ function renderMetroNetwork(sharedBoxes = null) {
     const lineObjs = st.ls.slice(0, 3).map(li => city.lines[li]).filter(Boolean);
     const shortName = formatSmartBadgeName(st.n, 22, city.c);
 
-    // Measure exact pill width: [badge1][badge2] + stationName + padding (guaranteed 0 overflow!)
+    // Account for all visible line badges when checking collisions.
     let badgeTotalW = 0;
     const badgeSpecs = lineObjs.map(ln => {
       const bTxt = ln.b.slice(0, 3);
       const bw = Math.max(13, Math.ceil(measureSvgTextPx(bTxt, 8.6, 850) + 6));
-      const spec = { bTxt, bw, cl: ln.cl, xOff: badgeTotalW };
+      const spec = { bTxt, bw, cl: ln.cl, ink: ln.ink, xOff: badgeTotalW };
       badgeTotalW += bw + 2.5;
       return spec;
     });
@@ -222,7 +232,7 @@ function renderMetroNetwork(sharedBoxes = null) {
     const badgesMarkup = badgeSpecs.map(bs => {
       const bx = leftX + 3.5 + bs.xOff;
       return '<rect class="metroStShield" x="' + bx.toFixed(1) + '" y="-20.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
-        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-11.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
+        '<text class="metroBadgeTxt" fill="' + bs.ink + '" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-11.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
     }).join("");
     const textX = leftX + 3.5 + badgeTotalW + 2.5;
 

@@ -170,11 +170,10 @@ function renderRows(filterText = "", keepLimit = false) {
 
   const metroRowsHtml = metroHits.map((hit, idx) => {
     const lnTxt = hit.lines.slice(0, 2).map(l => l.n).join("/");
-    const mainCl = hit.lines[0]?.cl || "#0284c7";
     return '<div class="row metroHitRow" data-metro-hit="' + idx + '">' +
       '<span class="rankNum">轨</span>' +
       '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站") + "</span>" +
-      '<span class="metroLineChip" style="background:' + mainCl + '">' + escapeHtml(lnTxt || "地铁") + "</span>" +
+      metroLineChip(hit.lines[0], lnTxt) +
       '<span class="price">' + (hit.hub ? "枢纽" : hit.transfer ? "换乘" : "站点") + "</span>" +
       '<span class="rowDelta"></span>' +
       '<span class="rowBtns"><button type="button" class="iconAct" data-metro-hit="' + idx + '">定位</button></span></div>';

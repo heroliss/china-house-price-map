@@ -15,13 +15,7 @@ if (toggleFineModeButton) {
     applyTransform({ forceLabels: true });
   };
 }
-toggleTilesButton.onclick = () => {
-  tilesVisible = !tilesVisible;
-  toggleTilesButton.classList.toggle("active", tilesVisible);
-  mapShell.classList.toggle("mapTilesOn", tilesVisible);
-  syncLayerControls();
-  requestTileUpdate(true);
-};
+toggleTilesButton.onclick = () => setTilesVisible(!tilesVisible);
 if (bgFocusBtn) {
   bgFocusBtn.onclick = () => {
     const next = regionBgMode === "auto" ? "micro" : regionBgMode === "micro" ? "macro" : "auto";
