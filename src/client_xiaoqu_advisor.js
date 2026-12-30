@@ -4,6 +4,7 @@
 
 const communityPinLayer = document.getElementById("communityPinLayer");
 const microFootprintLayer = document.getElementById("microFootprintLayer");
+const compoundLabelLayer = document.getElementById("compoundLabelLayer");
 const microPoiLayer = document.getElementById("microPoiLayer");
 const metroLineLayer = document.getElementById("metroLineLayer");
 const metroStationLayer = document.getElementById("metroStationLayer");
@@ -65,7 +66,10 @@ let microGlobalPauseUntil = 0;
 let microDataVersion = 1;
 const livingCircleMemo = new Map();
 const fangNormIndex = new Map();
+const fangNormByCity = new Map();
 let fangNormVersion = 1;
+let lastMicroPolySig = "";
+let lastMicroPolyBounds = null;
 const svgTextPxCache = new Map();
 let svgTextMeasureCtx = null;
 
@@ -104,32 +108,45 @@ function measureSvgTextPx(text, fontPx = 11, fontWeight = 750) {
   return val;
 }
 
-function formatSmartBadgeName(rawName, maxChars = 8, cityHint = "") {
+function fmtMetroStationTitle(name) {
+  const s = String(name || "").trim();
+  if (!s) return "";
+  return s.endsWith("站") ? s : s + "站";
+}
+
+function formatSmartBadgeName(rawName, maxChars = 28, cityHint = "") {
   let s = String(rawName || "").trim();
   if (!s) return "";
-  // Preserve short subway exit label if present, otherwise drop verbose parenthetical notes
+  // Strip trailing redundant bilingual English translations after CJK names (e.g. HK/Macau OSM nodes)
+  s = s.replace(/^([\u4e00-\u9fff0-9·・()（）\-]{2,}?)\s+[A-Za-z][A-Za-z0-9\s.,'&\-()/]{3,}$/, "$1").trim();
+  // Preserve short subway exit label if present; keep short qualifiers (<=6 chars) in parentheses
   const exitM = s.match(/^([^()（）]+)[(（]([A-Z0-9]{1,3}出?口)[)）]$/i);
   if (exitM) {
     s = `${exitM[1].replace(/站$/, "")}·${exitM[2].replace(/出口/i, "口")}`;
   } else {
-    s = s.replace(/\([^)]*\)|（[^）]*）/g, "").trim() || s;
+    s = s.replace(/[(（]([^()（）]+)[)）]/g, (full, inner) => {
+      const t = inner.trim();
+      if (!t || t.length > 6 || /建设|规划|未开通|暂缓|原名|曾用名|在建|待定/.test(t)) return "";
+      return full;
+    }).trim() || s;
   }
-  if (s.length > 5) {
+  // Only strip redundant macro province/city/district prefixes when names are genuinely verbose (>12 chars)
+  if (s.length > 12) {
     const noProv = s.replace(/^(?:广东省|江苏省|浙江省|四川省|湖北省|湖南省|福建省|山东省|河南省|河北省|陕西省|安徽省|江西省|辽宁省|吉林省|黑龙江省|山西省|云南省|贵州省|海南省|甘肃省|青海省|广西壮族自治区|新疆维吾尔自治区|内蒙古自治区|宁夏回族自治区|西藏自治区)/, "");
-    if (noProv.length >= 3) s = noProv;
+    if (noProv.length >= 4) s = noProv;
   }
-  if (s.length > 5) {
+  if (s.length > 12) {
     const hintPrefix = cityHint ? cityHint.replace(/市$/, "") : "";
-    if (hintPrefix && s.startsWith(hintPrefix + "市") && s.length - hintPrefix.length - 1 >= 3) {
+    if (hintPrefix && s.startsWith(hintPrefix + "市") && s.length - hintPrefix.length - 1 >= 4) {
       s = s.slice(hintPrefix.length + 1);
     } else {
       const noCity = s.replace(/^(?:深圳市|广州市|东莞市|佛山市|惠州市|珠海市|中山市|江门市|肇庆市|北京市|上海市|天津市|重庆市|杭州市|南京市|苏州市|成都市|武汉市|长沙市|西安市|郑州市|济南市|青岛市|宁波市|无锡市|合肥市|福州市|厦门市|沈阳市|大连市)/, "");
-      if (noCity.length >= 3) s = noCity;
+      if (noCity.length >= 4) s = noCity;
     }
   }
-  if (s.length > maxChars) {
+  if (s.length > 12) {
     const noDist = s.replace(/^(?:南山区|福田区|罗湖区|宝安区|龙岗区|龙华区|坪山区|光明区|盐田区|大鹏新区|天河区|海珠区|越秀区|荔湾区|白云区|番禺区|浦东新区|海淀区|朝阳区|西城区|东城区)/, "");
-    if (noDist.length >= 3) s = noDist;
+    if (noDist.length >= 4) s = noDist;
   }
   if (s.length > maxChars) return s.slice(0, maxChars - 1) + "…";
   return s;
@@ -213,14 +230,24 @@ function rememberPlateCommunities(slug, items, sf = 1, meta = {}) {
   const prev = plateCommunitiesMemory.get(slug) || {};
   const merged = { ...prev, ...meta, items, sf, ts: Date.now() };
   plateCommunitiesMemory.set(slug, merged);
+  const slugCode = slug.split("_")[0] || "";
+  let addedNew = false;
   for (let i = 0; i < items.length; i += 1) {
     const it = items[i];
     const norm = it._norm || (it._norm = normalizeCommName(it.n));
     if (norm.length >= 2) {
-      fangNormIndex.set(norm, { item: it, plateName: merged.plateName || "", pIdx: merged.pIdx ?? -1, sf });
+      const entry = { item: it, plateName: merged.plateName || "", pIdx: merged.pIdx ?? -1, sf };
+      if (!fangNormIndex.has(norm)) addedNew = true;
+      fangNormIndex.set(norm, entry);
+      const cCode = it.c || slugCode;
+      if (cCode) {
+        let cityMap = fangNormByCity.get(cCode);
+        if (!cityMap) { cityMap = new Map(); fangNormByCity.set(cCode, cityMap); }
+        cityMap.set(norm, entry);
+      }
     }
   }
-  fangNormVersion += 1;
+  if (addedNew) fangNormVersion += 1;
 }
 
 function getKnownPlateCommunities(slug, sf = 1) {
@@ -371,7 +398,6 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
     const html = await fetchCorsHtml(target);
     const det = parseCommunityDetailHtml(html, cityCode, xqId, 1);
     xqBrowserCache.details[cacheKey] = { ts: Date.now(), detail: det };
-    fangNormVersion += 1;
     persistXqBrowserCache();
     return scaleDet(det);
   } catch (_) {}
@@ -552,7 +578,8 @@ function microCellKeyForGcj(gLon, gLat) {
 
 function ensureViewportMicroArea(forceGcjLon = null, forceGcjLat = null) {
   if (!fineModeEnabled && forceGcjLon === null) return;
-  if (forceGcjLon === null && state.scale < 24) return;
+  const minMicroScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
+  if (forceGcjLon === null && state.scale < minMicroScale) return;
   const step = 0.03;
   const targets = [];
 
@@ -613,7 +640,8 @@ function ensureViewportMicroArea(forceGcjLon = null, forceGcjLat = null) {
 
 function scheduleViewportMicroArea() {
   if (microAreaFetchTimer) clearTimeout(microAreaFetchTimer);
-  if (!fineModeEnabled || state.scale < 24) return;
+  const minMicroScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
+  if (!fineModeEnabled || state.scale < minMicroScale) return;
   microAreaFetchTimer = setTimeout(() => {
     microAreaFetchTimer = 0;
     ensureViewportMicroArea();
@@ -665,7 +693,7 @@ function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
       const maxR = bucket === "subway" ? Math.max(1.5, radiusKm) : radiusKm;
       if (dKm <= maxR) {
         out.hasData = true;
-        const cleanN = p._short || (p._short = formatSmartBadgeName(p.name, 10));
+        const cleanN = p._short || (p._short = formatSmartBadgeName(p.name, 24));
         if (seen[bucket].has(cleanN)) continue;
         seen[bucket].add(cleanN);
         out[bucket].push({ name: p.name, shortName: p.kind === "rail" ? `${cleanN}[铁路]` : cleanN, distM: Math.round(dKm * 1000) });
@@ -786,7 +814,6 @@ function drainMicroDetailQueue() {
         const det = await loadCommunityDetailHybrid(task.item.c, task.item.id, task.sf, task.item);
         if (det?.lng && det?.lat) {
           microDetailBlockCount = 0;
-          fangNormVersion += 1;
           if (typeof invalidateStreetSeedsForDistrict === "function" && task.distId) {
             invalidateStreetSeedsForDistrict(task.distId);
           }
@@ -880,15 +907,25 @@ function findMatchingFangCommunityForName(rawName, nearDist) {
     return { item: it, detail: det, plateName: direct.plateName, pIdx: direct.pIdx, sf: direct.sf };
   }
   if (normTarget.length >= 3) {
-    for (const [ni, entry] of fangNormIndex.entries()) {
-      if (ni.length >= 3 && (normTarget.includes(ni) || ni.includes(normTarget))) {
-        const it = entry.item;
-        const det = xqBrowserCache.details[`${it.c}:${it.id}`]?.detail || cityShardCache.get(it.c)?.details?.[it.id] || null;
-        return { item: it, detail: det, plateName: entry.plateName, pIdx: entry.pIdx, sf: entry.sf };
+    const cInfo = nearDist && typeof resolveFangCityInfo === "function" ? resolveFangCityInfo(nearDist) : null;
+    const searchPool = (cInfo?.code && fangNormByCity.get(cInfo.code)) || (fangNormIndex.size <= 350 ? fangNormIndex : null);
+    if (searchPool) {
+      for (const [ni, entry] of searchPool.entries()) {
+        if (ni.length >= 3 && (normTarget.includes(ni) || ni.includes(normTarget))) {
+          const it = entry.item;
+          const det = xqBrowserCache.details[`${it.c}:${it.id}`]?.detail || cityShardCache.get(it.c)?.details?.[it.id] || null;
+          return { item: it, detail: det, plateName: entry.plateName, pIdx: entry.pIdx, sf: entry.sf };
+        }
       }
     }
   }
   return null;
+}
+
+function getViewportLabelFactor() {
+  const rect = typeof viewMetrics === "function" ? viewMetrics().rect : null;
+  if (!rect || !rect.width || !rect.height) return 1;
+  return Math.max(1, Math.min(1.65, (rect.width * rect.height) / (1280 * 800)));
 }
 
 // Render Community Pins onto #communityPinLayer across ALL visible hydrated plates/districts
@@ -907,7 +944,7 @@ function renderCommunityPins(sharedBoxes = null) {
     if (!det?.lng || !det?.lat) return;
     const key = `${det.c || item?.c || ""}:${det.id || item?.id || ""}`;
     if (!key || key === ":") return;
-    const pt = projectLonLat(det.lng, det.lat);
+    const pt = det._pt || (det._pt = projectLonLat(det.lng, det.lat));
     if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) return;
     const existing = candMap.get(key);
     if (existing && existing.priority >= (extra.priority || 1)) return;
@@ -971,7 +1008,8 @@ function renderCommunityPins(sharedBoxes = null) {
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   const htmlParts = [];
-  const maxPins = state.scale >= 45 ? 28 : state.scale >= 24 ? 18 : 10;
+  const vpFactor = getViewportLabelFactor();
+  const maxPins = Math.round((state.scale >= 45 ? 34 : state.scale >= 24 ? 22 : 12) * vpFactor);
 
   for (let i = 0; i < candidates.length && htmlParts.length < maxPins; i += 1) {
     const xq = candidates[i];
@@ -979,7 +1017,7 @@ function renderCommunityPins(sharedBoxes = null) {
     const valStr = isRent && xq.price && typeof estMonthlyRentFromUnit === "function"
       ? fmtRentShort(estMonthlyRentFromUnit(xq.price, xq.estRentYield || effectiveRentYield(nearDist)))
       : (xq.price ? fmtWan(xq.price) : "");
-    const cleanCommName = formatSmartBadgeName(xq.name, 8, nearDist?.city || "");
+    const cleanCommName = formatSmartBadgeName(xq.name, 26, nearDist?.city || "");
     const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
@@ -1007,86 +1045,187 @@ function renderCommunityPins(sharedBoxes = null) {
   communityPinLayer.innerHTML = htmlParts.join("");
 }
 
-// Render OSM Residential Compound Polygons (#microFootprintLayer) & Living Amenities (#microPoiLayer)
+// Render OSM Residential Compound Polygons (#microFootprintLayer), On-Parcel Labels (#compoundLabelLayer) & Living Amenities (#microPoiLayer)
+function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
+  if (!compoundLabelLayer) return;
+  const minLblScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 20 : 34;
+  if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size) {
+    if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
+    return;
+  }
+
+  const pinNormSet = new Set();
+  for (const pin of renderedCommPinsByKey.values()) {
+    const nm = normalizeCommName(pin.name);
+    if (nm) pinNormSet.add(nm);
+  }
+  const pxScale = (typeof viewMetrics === "function" ? (viewMetrics().scale || 1) : 1) * state.scale;
+  const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
+  const cands = [];
+  for (const c of renderedCompoundsByKey.values()) {
+    if (!c.cPt || c.cPt.x < vb.minX || c.cPt.x > vb.maxX || c.cPt.y < vb.minY || c.cPt.y > vb.maxY) continue;
+    const norm = c._norm || (c._norm = normalizeCommName(c.name));
+    if (norm && pinNormSet.has(norm)) continue;
+    const sp = c.projSpan || { w: 0, h: 0 };
+    const spanPx = Math.max(sp.w, sp.h) * pxScale;
+    const minSpanPx = state.scale >= 320 ? 12 : state.scale >= 160 ? 6 : 3.0;
+    if (spanPx < (c.isMatched ? minSpanPx * 0.6 : minSpanPx)) continue;
+    cands.push({ c, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
+  }
+  if (!cands.length) {
+    if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
+    return;
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const maxLabels = Math.round((state.scale >= 65 ? 42 : 26) * (vpFactor || 1));
+  const parts = [];
+  const usedNorms = new Set(pinNormSet);
+
+  for (let i = 0; i < cands.length && parts.length < maxLabels; i += 1) {
+    const c = cands[i].c;
+    const norm = c._norm;
+    if (norm && usedNorms.has(norm)) continue;
+    const cleanN = formatSmartBadgeName(c.name, 26, c.dist?.city || "");
+    if (!cleanN) continue;
+    const valStr = isRent && c.unitPrice && typeof estMonthlyRentFromUnit === "function"
+      ? fmtRentShort(estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist)))
+      : (c.unitPrice ? fmtWan(c.unitPrice) : "");
+    const fullTxt = valStr ? `${cleanN} ${valStr}` : cleanN;
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 760) + 14);
+    const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
+    const box = { minX: sx - w / 2 - 2.5, maxX: sx + w / 2 + 2.5, minY: sy - 10, maxY: sy + 10 };
+    let hit = false;
+    for (let j = 0; j < placedBoxes.length; j += 1) {
+      const b = placedBoxes[j];
+      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+    }
+    if (hit) continue;
+    placedBoxes.push(box);
+    if (norm) usedNorms.add(norm);
+    const labelMarkup = valStr
+      ? `${escapeHtml(cleanN)} <tspan class="compLabelVal">${escapeHtml(valStr)}</tspan>`
+      : escapeHtml(cleanN);
+    parts.push(
+      '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="5"></rect>' +
+      '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
+    );
+  }
+  compoundLabelLayer.innerHTML = parts.join("");
+}
+
 function renderMicroFootprintsAndPois(sharedBoxes = null) {
   if (!microFootprintLayer || !microPoiLayer) return;
-  renderedCompoundsByKey.clear();
-  renderedPoisByKey.clear();
+  const minCompScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
 
-  if (!fineModeEnabled || state.scale < 24 || !microCellCache.size) {
+  if (!fineModeEnabled || state.scale < minCompScale || !microCellCache.size) {
+    renderedCompoundsByKey.clear();
+    renderedPoisByKey.clear();
+    lastMicroPolySig = "";
+    lastMicroPolyBounds = null;
     if (microFootprintLayer.innerHTML) microFootprintLayer.innerHTML = "";
+    if (compoundLabelLayer && compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
     if (microPoiLayer.innerHTML) microPoiLayer.innerHTML = "";
     return;
   }
 
   const vb = visibleContentBounds();
   const inv = 1 / state.scale;
-  const polyParts = [];
-  const seenComp = new Set();
+  const vpFactor = getViewportLabelFactor();
   const distVer = (typeof loadedDetailSources !== "undefined" ? loadedDetailSources.size : 0) + ":" + (typeof coveredProvinces !== "undefined" ? coveredProvinces.size : 0);
+  const colorSig = `${typeof metricMode !== "undefined" ? metricMode : ""}:${typeof rentLayout !== "undefined" ? rentLayout : ""}:${typeof timelineActive !== "undefined" && timelineActive ? tlIndex + tlMode : ""}:${typeof colorScaleMode !== "undefined" ? colorScaleMode : "g"}:${typeof dynamicColorCfg !== "undefined" && dynamicColorCfg ? `${dynamicColorCfg.rangeLow}:${dynamicColorCfg.rangeHigh}` : ""}`;
+  const polySig = `${microDataVersion}:${fangNormVersion}:${colorSig}:${selectedMicroCompound?.key || ""}:${distVer}`;
+  const polyCacheHit = Boolean(
+    lastMicroPolySig === polySig &&
+    lastMicroPolyBounds &&
+    vb.minX >= lastMicroPolyBounds.minX &&
+    vb.maxX <= lastMicroPolyBounds.maxX &&
+    vb.minY >= lastMicroPolyBounds.minY &&
+    vb.maxY <= lastMicroPolyBounds.maxY &&
+    renderedCompoundsByKey.size > 0
+  );
 
-  for (const cell of microCellCache.values()) {
-    for (let i = 0; i < (cell.res?.length || 0); i += 1) {
-      const comp = cell.res[i];
-      if (!comp?.pts || comp.pts.length < 3 || !comp.center) continue;
-      // Compute & cache projected center + SVG polygon path ONCE per compound
-      const cPt = comp._cPt || (comp._cPt = projectLonLat(comp.center[0], comp.center[1]));
-      if (cPt.x < vb.minX - 0.5 || cPt.x > vb.maxX + 0.5 || cPt.y < vb.minY - 0.5 || cPt.y > vb.maxY + 0.5) continue;
-      const cKey = comp._key || (comp._key = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`);
-      if (seenComp.has(cKey)) continue;
-      seenComp.add(cKey);
+  if (!polyCacheHit) {
+    renderedCompoundsByKey.clear();
+    const padX = (vb.maxX - vb.minX) * 0.30;
+    const padY = (vb.maxY - vb.minY) * 0.30;
+    const padVb = { minX: vb.minX - padX, maxX: vb.maxX + padX, minY: vb.minY - padY, maxY: vb.maxY + padY };
+    const polyParts = [];
+    const seenComp = new Set();
 
-      if (comp._distVer !== distVer) {
-        const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
-        comp._distId = nd?.id || "";
-        comp._distVer = distVer;
-      }
-      const nearDist = comp._distId ? placeById.get(comp._distId) : null;
+    for (const cell of microCellCache.values()) {
+      for (let i = 0; i < (cell.res?.length || 0); i += 1) {
+        const comp = cell.res[i];
+        if (!comp?.pts || comp.pts.length < 3 || !comp.center) continue;
+        // Compute & cache projected center + SVG polygon path + projected span ONCE per compound
+        const cPt = comp._cPt || (comp._cPt = projectLonLat(comp.center[0], comp.center[1]));
+        if (cPt.x < padVb.minX - 0.5 || cPt.x > padVb.maxX + 0.5 || cPt.y < padVb.minY - 0.5 || cPt.y > padVb.maxY + 0.5) continue;
+        const cKey = comp._key || (comp._key = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`);
+        if (seenComp.has(cKey)) continue;
+        seenComp.add(cKey);
 
-      if (comp._matchVer !== fangNormVersion) {
-        comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
-        comp._matchVer = fangNormVersion;
-      }
-      const matched = comp._match;
-      const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
-      const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
-      const fillCol = unitPrice
-        ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
-        : "#38bdf8";
-
-      let d = comp._d;
-      if (!d) {
-        d = "";
-        for (let j = 0; j < comp.pts.length; j += 1) {
-          const pt = projectLonLat(comp.pts[j][0], comp.pts[j][1]);
-          d += (j === 0 ? "M" : "L") + pt.x.toFixed(4) + " " + pt.y.toFixed(4);
+        if (comp._distVer !== distVer) {
+          const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
+          comp._distId = nd?.id || "";
+          comp._distVer = distVer;
         }
-        d += "Z";
-        comp._d = d;
+        const nearDist = comp._distId ? placeById.get(comp._distId) : null;
+
+        if (comp._matchVer !== fangNormVersion) {
+          comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
+          comp._matchVer = fangNormVersion;
+        }
+        const matched = comp._match;
+        const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
+        const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
+        const fillCol = unitPrice
+          ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
+          : "#38bdf8";
+
+        let d = comp._d;
+        if (!d || !comp._projSpan) {
+          d = "";
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (let j = 0; j < comp.pts.length; j += 1) {
+            const pt = projectLonLat(comp.pts[j][0], comp.pts[j][1]);
+            if (pt.x < minX) minX = pt.x;
+            if (pt.x > maxX) maxX = pt.x;
+            if (pt.y < minY) minY = pt.y;
+            if (pt.y > maxY) maxY = pt.y;
+            d += (j === 0 ? "M" : "L") + pt.x.toFixed(4) + " " + pt.y.toFixed(4);
+          }
+          d += "Z";
+          comp._d = d;
+          comp._projSpan = { w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+        }
+
+        const isAct = Boolean(selectedMicroCompound && selectedMicroCompound.key === cKey);
+        renderedCompoundsByKey.set(cKey, {
+          key: cKey,
+          name: comp.name,
+          center: comp.center,
+          cPt,
+          d,
+          projSpan: comp._projSpan,
+          dist: nearDist,
+          plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (zoneHit?.plateIdx ?? -1),
+          plateName: matched?.plateName || zoneHit?.plate?.n || "",
+          unitPrice,
+          matchedItem: matched?.item || null,
+          matchedDetail: matched?.detail || null,
+          isMatched: Boolean(matched),
+        });
+        polyParts.push('<path class="resCompound' + (matched ? " matched" : "") + (isAct ? " active" : "") + '" data-compkey="' + escapeHtml(cKey) + '" d="' + d + '" fill="' + fillCol + '"></path>');
       }
-
-      const isAct = Boolean(selectedMicroCompound && selectedMicroCompound.key === cKey);
-      renderedCompoundsByKey.set(cKey, {
-        key: cKey,
-        name: comp.name,
-        center: comp.center,
-        cPt,
-        d,
-        dist: nearDist,
-        plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (zoneHit?.plateIdx ?? -1),
-        plateName: matched?.plateName || zoneHit?.plate?.n || "",
-        unitPrice,
-        matchedItem: matched?.item || null,
-        matchedDetail: matched?.detail || null,
-        isMatched: Boolean(matched),
-      });
-      polyParts.push('<path class="resCompound' + (isAct ? " active" : "") + '" data-compkey="' + escapeHtml(cKey) + '" d="' + d + '" fill="' + fillCol + '"></path>');
     }
+    microFootprintLayer.innerHTML = polyParts.join("");
+    lastMicroPolySig = polySig;
+    lastMicroPolyBounds = padVb;
+    if (typeof applyMicroLayerFilterDimming === "function") applyMicroLayerFilterDimming();
   }
-  microFootprintLayer.innerHTML = polyParts.join("");
-  if (typeof applyMicroLayerFilterDimming === "function") applyMicroLayerFilterDimming();
 
-  // Render crisp, zero-overflow living amenity badges sharing the unified screen collision registry
+  // Render crisp, full-name, zero-overflow living amenity badges sharing the unified screen collision registry
+  renderedPoisByKey.clear();
   const poiParts = [];
   const placedPoiBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   if (!Array.isArray(sharedBoxes)) {
@@ -1114,10 +1253,10 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     }
   }
   poiCands.sort((a, b) => b.prio - a.prio);
-  const maxPois = state.scale >= 60 ? 34 : 20;
+  const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * vpFactor);
   for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
     const p = poiCands[i];
-    const shortN = p._badge || (p._badge = formatSmartBadgeName(p.name, 8));
+    const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
     const txtPx = measureSvgTextPx(shortN, 10, 750);
     const w = Math.ceil(19 + txtPx + 9);
     const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
@@ -1140,6 +1279,9 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     );
   }
   microPoiLayer.innerHTML = poiParts.join("");
+
+  // Render full-name on-parcel community labels after higher-priority pins, metro & POIs
+  renderCompoundParcelLabels(vb, inv, placedPoiBoxes, vpFactor);
 }
 
 // ============================================================================
@@ -1208,6 +1350,15 @@ function prepareMetroCityGeometry(city) {
   for (let i = 0; i < city.lines.length; i += 1) {
     const ln = city.lines[i];
     ln._d = buildSmoothMetroPath(ln.pts, !!ln.lo);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let p = 0; p < (ln.pts?.length || 0); p += 1) {
+      const pt = projectLonLat(ln.pts[p][0], ln.pts[p][1]);
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    if (Number.isFinite(minX)) ln._bbox = { minX, maxX, minY, maxY };
     const mid = ln.pts[Math.floor(ln.pts.length / 2)];
     ln._midPt = mid ? projectLonLat(mid[0], mid[1]) : null;
   }
@@ -1312,14 +1463,15 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   stCands.sort((a, b) => b.prio - a.prio);
-  const maxStLabels = state.scale >= 55 ? 42 : state.scale >= 24 ? 28 : 16;
+  const vpFactor = getViewportLabelFactor();
+  const maxStLabels = Math.round((state.scale >= 55 ? 44 : state.scale >= 24 ? 30 : 18) * vpFactor);
 
   for (let i = 0; i < stCands.length && labelParts.length < maxStLabels; i += 1) {
     const item = stCands[i];
     const { city, cityIdx, st, si, pt, primaryLn } = item;
     const key = `${cityIdx}:${si}`;
     const lineObjs = st.ls.slice(0, 3).map(li => city.lines[li]).filter(Boolean);
-    const shortName = formatSmartBadgeName(st.n, 7, city.c);
+    const shortName = formatSmartBadgeName(st.n, 22, city.c);
 
     // Measure exact pill width: [badge1][badge2] + stationName + padding (guaranteed 0 overflow!)
     let badgeTotalW = 0;
@@ -1452,7 +1604,7 @@ function onTapMetroStation(mKey) {
     }
   }
   const lnTxt = st.lines.map(l => l.n).join(" / ");
-  showToast(`🚇 ${st.name}站（${lnTxt}）· 已定位周边片区与小区`);
+  showToast(`🚇 ${fmtMetroStationTitle(st.name)}（${lnTxt}）· 已定位周边片区与小区`);
 }
 
 if (metroStationLayer) {
@@ -1577,12 +1729,15 @@ if (microFootprintLayer) {
     if (typeof scheduleHoverRender === "function") {
       scheduleHoverRender(event, () => {
         if (typeof setSubHoverHighlight === "function") setSubHoverHighlight(comp.d, "");
+        const freshDet = comp.matchedItem
+          ? (xqBrowserCache.details[`${comp.matchedItem.c}:${comp.matchedItem.id}`]?.detail || cityShardCache.get(comp.matchedItem.c)?.details?.[comp.matchedItem.id] || comp.matchedDetail)
+          : comp.matchedDetail;
         showRichCommunityTooltip(event, {
           key: `comp:${comp.key}`,
           name: comp.name,
           price: comp.unitPrice,
-          mom: comp.matchedItem?.m || comp.matchedDetail?.mom || "",
-          detail: comp.matchedDetail,
+          mom: comp.matchedItem?.m || freshDet?.mom || "",
+          detail: freshDet,
           dist: comp.dist,
           plateName: comp.plateName,
           lng: comp.center[0],

@@ -211,9 +211,11 @@ function updateNavBreadcrumb() {
       crumbs.push({ label: sp.n, action: "plate" });
     }
     if (selectedCommunityDetail?.name) {
-      crumbs.push({ label: selectedCommunityDetail.name.slice(0, 8), action: "xq" });
+      const cn = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(selectedCommunityDetail.name, 24) : selectedCommunityDetail.name;
+      crumbs.push({ label: cn, action: "xq" });
     } else if (typeof selectedMicroCompound !== "undefined" && selectedMicroCompound?.name) {
-      crumbs.push({ label: selectedMicroCompound.name.slice(0, 8), action: "xq" });
+      const cn = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(selectedMicroCompound.name, 24) : selectedMicroCompound.name;
+      crumbs.push({ label: cn, action: "xq" });
     }
   } else if (state.scale >= 24) {
     crumbs.push({ label: "小区与生活圈视野", action: "none" });

@@ -32,7 +32,9 @@
     --label-halo: rgba(255, 255, 255, 0.94);
     --hud-shadow: 0 8px 24px rgba(15, 34, 45, 0.11);
     --overlay-opacity: 0.30;
-    --compound-fill-opacity: 0.22;
+    --effective-overlay-opacity: 0.86;
+    --compound-fill-opacity: 0.24;
+    --street-border-opacity: 0.74;
     --label-scale: 1.38;
     --inv-scale: 1;
   }
@@ -182,8 +184,7 @@
   /* SVG Map Paths & Labels */
   .detailDataset { transition: opacity 0.16s; }
   .detailDataset.hidden { display: none; }
-  #priceOverlay { transition: opacity 0.15s; }
-  .mapTilesOn #priceOverlay, .customOpacityOn #priceOverlay { opacity: var(--overlay-opacity); }
+  #priceOverlay { opacity: var(--effective-overlay-opacity, var(--overlay-opacity)); transition: opacity 0.22s ease; }
   .region { stroke: var(--region-stroke); stroke-width: 0.85; vector-effect: non-scaling-stroke; paint-order: fill stroke; stroke-linejoin: round; stroke-linecap: round; fill-rule: evenodd; cursor: pointer; transition: opacity 0.14s; }
   svg.dragging .region, .mapShell.isMoving .region { transition: none; pointer-events: none; }
   .coveredByDetail { visibility: hidden; pointer-events: none; }
@@ -199,14 +200,26 @@
 
   .streetZone { cursor: pointer; stroke: none; fill-opacity: 0.88; transition: fill-opacity 0.14s; }
   svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none; transition: none; }
-  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: 0.72; vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; }
-  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: 0.78; }
-  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: 0.78; }
+  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: var(--street-border-opacity, 0.74); vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; transition: stroke-opacity 0.2s; }
+  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
+  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
 
-  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: #0284c7; stroke-width: 1.15; stroke-opacity: 0.78; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.12s, stroke-width 0.12s; }
-  [data-theme="dark"] .resCompound { stroke: #38bdf8; }
-  .resCompound:hover, .resCompound.active { fill-opacity: 0.44; stroke: #fbbf24; stroke-width: 2.1; stroke-opacity: 1; }
+  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
+  [data-theme="dark"] .resCompound { stroke: rgba(226, 241, 252, 0.62); }
+  .microFocusActive .resCompound { stroke: rgba(15, 34, 45, 0.74); stroke-width: 1.38; }
+  [data-theme="dark"] .microFocusActive .resCompound { stroke: rgba(240, 249, 255, 0.78); stroke-width: 1.38; }
+  .resCompound.matched { stroke-width: 1.65; }
+  .resCompound:hover, .resCompound.active { fill-opacity: 0.76 !important; stroke: #fbbf24 !important; stroke-width: 2.4 !important; }
   svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
+
+  .compLabelNode { pointer-events: none; }
+  .compLabelBg { fill: rgba(15, 34, 45, 0.84); stroke: rgba(255, 255, 255, 0.28); stroke-width: 0.9; }
+  [data-theme="light"] .compLabelBg { fill: rgba(255, 255, 255, 0.90); stroke: rgba(15, 34, 45, 0.22); }
+  .compLabelNode.matched .compLabelBg { stroke: var(--brand); stroke-width: 1.2; }
+  .compLabelTxt { font-size: 10px; font-weight: 750; fill: #f1f7fb; }
+  [data-theme="light"] .compLabelTxt { fill: #0f222d; }
+  .compLabelVal { fill: #7dd3fc; font-weight: 800; }
+  [data-theme="light"] .compLabelVal { fill: #085066; }
 
   .microPoiNode { cursor: pointer; }
   svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
@@ -240,10 +253,9 @@
   .plateTxt { font-size: 11px; font-weight: 750; fill: var(--ink); pointer-events: none; }
   .plateValSpan { fill: var(--brand-ink); font-weight: 800; }
 
-  .tileBuffer { opacity: 0; transition: opacity 0.16s ease; isolation: isolate; }
+  .tileBuffer { opacity: 0; transition: opacity 0.16s ease; }
   .tileBuffer.active { opacity: 0.92; }
-  [data-theme="dark"] .tileBuffer { filter: brightness(0.78) contrast(1.06) saturate(0.88); }
-  [data-theme="dark"] .tileBuffer.active { opacity: 0.95; }
+  [data-theme="dark"] .tileBuffer.active { opacity: 0.64; }
   .tileImage { opacity: 1; image-rendering: auto; }
 
   /* Legend & South China Sea Inset */
@@ -264,6 +276,12 @@
   .scaleModeBtn:hover { border-color: var(--brand); color: var(--ink); }
   .scaleModeBtn.active { border-color: var(--brand); background: var(--brand); color: #ffffff; }
   [data-theme="dark"] .scaleModeBtn.active { color: #06131c; }
+  .bgFocusActive { border-color: #10b981 !important; background: rgba(16, 185, 129, 0.16) !important; color: #047857 !important; }
+  [data-theme="dark"] .bgFocusActive { color: #6ee7b7 !important; background: rgba(16, 185, 129, 0.18) !important; }
+  .bgSegRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ink-secondary); }
+  .bgSegBtns { display: inline-grid; grid-template-columns: repeat(3, 1fr); gap: 3px; flex: 1 1 auto; }
+  .bgSegBtns .scaleModeBtn { height: 25px; padding: 0 4px; text-align: center; border-radius: 7px; }
+  .legendFootLeft { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .homoHintBtn { border: 1px solid var(--accent); background: rgba(217, 119, 6, 0.14); color: var(--accent); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 10.8px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   [data-theme="dark"] .homoHintBtn { color: #fcd34d; background: rgba(251, 191, 36, 0.16); }
   .dualRangeBar { margin-top: 7px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
@@ -679,6 +697,7 @@
       <div id="displayPopover" class="popoverPanel hudCard">
         <div class="popRow"><label for="labelScale">标注字号</label><input id="labelScale" type="range" min="60" max="190" value="100"><span id="labelScaleValue">100%</span></div>
         <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="30"><span id="overlayOpacityValue">30%</span></div>
+        <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleLabels" title="显示或隐藏地图文字标注" aria-label="切换标注">标注显示</button>
@@ -776,6 +795,7 @@
         <g id="cityLabels"><text class="cityLabel" x="870.7" y="490.3" text-anchor="middle">北京</text><text class="cityLabel" x="886.7" y="510.1" text-anchor="middle">天津</text><text class="cityLabel" x="850.4" y="529.6" text-anchor="middle">河北</text><text class="cityLabel" x="801.3" y="545.7" text-anchor="middle">山西</text><text class="cityLabel" x="792.9" y="421.2" text-anchor="middle">内蒙古</text><text class="cityLabel" x="977.2" y="464.6" text-anchor="middle">辽宁</text><text class="cityLabel" x="1034.7" y="411.9" text-anchor="middle">吉林</text><text class="cityLabel" x="1063.5" y="325.1" text-anchor="middle">黑龙江</text><text class="cityLabel" x="956.6" y="676.6" text-anchor="middle">上海</text><text class="cityLabel" x="922.3" y="642.1" text-anchor="middle">江苏</text><text class="cityLabel" x="934.1" y="717.1" text-anchor="middle">浙江</text><text class="cityLabel" x="885.1" y="664.1" text-anchor="middle">安徽</text><text class="cityLabel" x="897.7" y="776.3" text-anchor="middle">福建</text><text class="cityLabel" x="858.8" y="746.9" text-anchor="middle">江西</text><text class="cityLabel" x="899.4" y="572.2" text-anchor="middle">山东</text><text class="cityLabel" x="823.3" y="622.8" text-anchor="middle">河南</text><text class="cityLabel" x="801.3" y="681" text-anchor="middle">湖北</text><text class="cityLabel" x="791.2" y="746.9" text-anchor="middle">湖南</text><text class="cityLabel" x="819.1" y="817.4" text-anchor="middle">广东</text><text class="cityLabel" x="742.1" y="818.3" text-anchor="middle">广西</text><text class="cityLabel" x="758.2" y="901.9" text-anchor="middle">海南</text><text class="cityLabel" x="724.4" y="699.6" text-anchor="middle">重庆</text><text class="cityLabel" x="642.3" y="688.9" text-anchor="middle">四川</text><text class="cityLabel" x="709.1" y="762.2" text-anchor="middle">贵州</text><text class="cityLabel" x="618.7" y="797.9" text-anchor="middle">云南</text><text class="cityLabel" x="397.1" y="677" text-anchor="middle">西藏</text><text class="cityLabel" x="743.8" y="596.1" text-anchor="middle">陕西</text><text class="cityLabel" x="657.6" y="569" text-anchor="middle">甘肃</text><text class="cityLabel" x="529" y="585.8" text-anchor="middle">青海</text><text class="cityLabel" x="697.3" y="552.1" text-anchor="middle">宁夏</text><text class="cityLabel" x="349.7" y="460.1" text-anchor="middle">新疆</text><text class="cityLabel" x="947.6" y="819.2" text-anchor="middle">台湾</text><text class="cityLabel" x="841.1" y="850.4" text-anchor="middle">香港</text><text class="cityLabel" x="814" y="854.6" text-anchor="middle">澳门</text></g>
         <g id="detailLabels"><text class="detailLabel" data-id="r0" x="875.4" y="484.3" data-min-scale="1.25" text-anchor="middle">北京 5.5万</text><text class="detailLabel" data-id="r1" x="887.4" y="514" data-min-scale="1.67" text-anchor="middle">天津 1.7万</text><text class="detailLabel" data-id="r2" x="838.6" y="537.8" data-min-scale="1.35" text-anchor="middle">石家庄 0.99万</text><text class="detailLabel" data-id="r3" x="901.6" y="497" data-min-scale="1.25" text-anchor="middle">唐山 0.76万</text><text class="detailLabel" data-id="r4" x="918.4" y="487.9" data-min-scale="2.03" text-anchor="middle">秦皇岛 0.79万</text><text class="detailLabel" data-id="r5" x="841.5" y="568.3" data-min-scale="1.25" text-anchor="middle">邯郸 0.81万</text><text class="detailLabel" data-id="r6" x="836.6" y="554.7" data-min-scale="1.25" text-anchor="middle">邢台 0.62万</text><text class="detailLabel" data-id="r7" x="850" y="515" data-min-scale="1.25" text-anchor="middle">保定 0.64万</text><text class="detailLabel" data-id="r8" x="847.6" y="474.2" data-min-scale="1.25" text-anchor="middle">张家口 0.58万</text><text class="detailLabel" data-id="r9" x="890.2" y="463.4" data-min-scale="1.25" text-anchor="middle">承德 0.67万</text><text class="detailLabel" data-id="r10" x="881.8" y="532.5" data-min-scale="1.25" text-anchor="middle">沧州 0.78万</text><text class="detailLabel" data-id="r11" x="872.7" y="511.9" data-min-scale="2.8" text-anchor="middle">廊坊 0.85万</text><text class="detailLabel" data-id="r12" x="859.3" y="543.2" data-min-scale="1.63" text-anchor="middle">衡水 0.62万</text><text class="detailLabel" data-id="r13" x="801.9" y="538.4" data-min-scale="1.38" text-anchor="middle">太原 0.93万</text><text class="detailLabel" data-id="r14" x="826.2" y="499.6" data-min-scale="1.25" text-anchor="middle">大同 0.6万</text><text class="detailLabel" data-id="r15" x="823.2" y="537" data-min-scale="2.02" text-anchor="middle">阳泉 0.44万</text><text class="detailLabel" data-id="r16" x="813.8" y="569.5" data-min-scale="1.3" text-anchor="middle">长治 0.81万</text><text class="detailLabel" data-id="r17" x="808.3" y="587.6" data-min-scale="1.35" text-anchor="middle">晋城 0.73万</text><text class="detailLabel" data-id="r18" x="805.9" y="505.7" data-min-scale="1.35" text-anchor="middle">朔州 0.45万</text><text class="detailLabel" data-id="r19" x="814" y="550.5" data-min-scale="1.25" text-anchor="middle">晋中 0.56万</text><text class="detailLabel" data-id="r20" x="778.8" y="596.1" data-min-scale="1.25" text-anchor="middle">运城 0.54万</text><text class="detailLabel" data-id="r21" x="804" y="521" data-min-scale="1.25" text-anchor="middle">忻州 0.6万</text><text class="detailLabel" data-id="r22" x="785.8" y="574.7" data-min-scale="1.25" text-anchor="middle">临汾 0.63万</text><text class="detailLabel" data-id="r23" x="785.3" y="551.3" data-min-scale="1.25" text-anchor="middle">吕梁 0.6万</text><text class="detailLabel" data-id="r24" x="786.4" y="474.7" data-min-scale="1.69" text-anchor="middle">呼和浩特 0.76万</text><text class="detailLabel" data-id="r25" x="764.9" y="448.8" data-min-scale="1.25" text-anchor="middle">包头 0.6万</text><text class="detailLabel" data-id="r26" x="708.7" y="503.2" data-min-scale="3.84" text-anchor="middle">乌海 0.5万</text><text class="detailLabel" data-id="r27" x="912.6" y="420.3" data-min-scale="1.25" text-anchor="middle">赤峰 0.56万</text><text class="detailLabel" data-id="r28" x="964.2" y="411.2" data-min-scale="1.25" text-anchor="middle">通辽 0.55万</text><text class="detailLabel" data-id="r29" x="736.6" y="502.6" data-min-scale="1.25" text-anchor="middle">鄂尔多斯 0.77万</text><text class="detailLabel" data-id="r30" x="954.9" y="278.1" data-min-scale="1.25" text-anchor="middle">呼伦贝尔 0.52万</text><text class="detailLabel" data-id="r31" x="713.1" y="458.9" data-min-scale="1.25" text-anchor="middle">巴彦淖尔 0.46万</text><text class="detailLabel" data-id="r32" x="813.5" y="468" data-min-scale="1.25" text-anchor="middle">乌兰察布 0.36万</text><text class="detailLabel" data-id="r33" x="964.9" y="338.5" data-min-scale="1.25" text-anchor="middle">兴安 0.5万</text><text class="detailLabel" data-id="r34" x="841.7" y="409.4" data-min-scale="1.25" text-anchor="middle">锡林郭勒 0.49万</text><text class="detailLabel" data-id="r35" x="627.4" y="478.3" data-min-scale="1.25" text-anchor="middle">阿拉善 0.33万</text><text class="detailLabel" data-id="r36" x="989.3" y="454.3" data-min-scale="1.7" text-anchor="middle">沈阳 0.81万</text><text class="detailLabel" data-id="r37" x="966.4" y="502.1" data-min-scale="1.25" text-anchor="middle">大连 0.93万</text><text class="detailLabel" data-id="r38" x="987.3" y="483.1" data-min-scale="1.44" text-anchor="middle">鞍山 0.41万</text><text class="detailLabel" data-id="r39" x="1012.1" y="451.9" data-min-scale="1.25" text-anchor="middle">抚顺 0.41万</text><text class="detailLabel" data-id="r40" x="999.6" y="465.3" data-min-scale="1.25" text-anchor="middle">本溪 0.45万</text><text class="detailLabel" data-id="r41" x="1008.4" y="477.3" data-min-scale="1.25" text-anchor="middle">丹东 0.52万</text><text class="detailLabel" data-id="r42" x="953.2" y="464.1" data-min-scale="1.25" text-anchor="middle">锦州 0.54万</text><text class="detailLabel" data-id="r43" x="975.1" y="486.3" data-min-scale="2.13" text-anchor="middle">营口 0.42万</text><text class="detailLabel" data-id="r44" x="958.8" y="445.2" data-min-scale="1.25" text-anchor="middle">阜新 0.44万</text><text class="detailLabel" data-id="r45" x="988.4" y="465.6" data-min-scale="2.08" text-anchor="middle">辽阳 0.44万</text><text class="detailLabel" data-id="r46" x="965.7" y="470.1" data-min-scale="2.42" text-anchor="middle">盘锦 0.42万</text><text class="detailLabel" data-id="r47" x="1001.1" y="438.7" data-min-scale="1.37" text-anchor="middle">铁岭 0.37万</text><text class="detailLabel" data-id="r48" x="941.1" y="456.1" data-min-scale="1.25" text-anchor="middle">朝阳 0.45万</text><text class="detailLabel" data-id="r49" x="933.8" y="483.1" data-min-scale="1.45" text-anchor="middle">葫芦岛 0.48万</text><text class="detailLabel" data-id="r50" x="1025.5" y="392.5" data-min-scale="1.25" text-anchor="middle">长春 0.72万</text><text class="detailLabel" data-id="r51" x="1047.4" y="412.2" data-min-scale="1.25" text-anchor="middle">吉林 0.56万</text><text class="detailLabel" data-id="r52" x="1004.3" y="414.9" data-min-scale="1.25" text-anchor="middle">四平 0.35万</text><text class="detailLabel" data-id="r53" x="1021.9" y="429" data-min-scale="2.26" text-anchor="middle">辽源 0.36万</text><text class="detailLabel" data-id="r54" x="1033.1" y="440.1" data-min-scale="1.52" text-anchor="middle">通化 0.46万</text><text class="detailLabel" data-id="r55" x="1054.9" y="447.1" data-min-scale="1.25" text-anchor="middle">白山 0.35万</text><text class="detailLabel" data-id="r56" x="1010.3" y="377.2" data-min-scale="1.25" text-anchor="middle">松原 0.4万</text><text class="detailLabel" data-id="r57" x="982.5" y="372.2" data-min-scale="1.25" text-anchor="middle">白城 0.46万</text><text class="detailLabel" data-id="r58" x="1077.4" y="425.5" data-min-scale="1.25" text-anchor="middle">延边 0.45万</text><text class="detailLabel" data-id="r59" x="1066.3" y="363.3" data-min-scale="1.25" text-anchor="middle">哈尔滨 0.87万</text><text class="detailLabel" data-id="r60" x="1022.8" y="308.5" data-min-scale="1.25" text-anchor="middle">齐齐哈尔 0.5万</text><text class="detailLabel" data-id="r61" x="1143.5" y="365.3" data-min-scale="1.25" text-anchor="middle">鸡西 0.51万</text><text class="detailLabel" data-id="r62" x="1109.6" y="312.3" data-min-scale="1.25" text-anchor="middle">鹤岗 0.24万</text><text class="detailLabel" data-id="r63" x="1130.5" y="342.2" data-min-scale="1.25" text-anchor="middle">双鸭山 0.32万</text><text class="detailLabel" data-id="r64" x="1009" y="338.8" data-min-scale="1.25" text-anchor="middle">大庆 0.51万</text><text class="detailLabel" data-id="r65" x="1087.3" y="320.4" data-min-scale="1.25" text-anchor="middle">伊春 0.44万</text><text class="detailLabel" data-id="r66" x="1168" y="305.9" data-min-scale="1.25" text-anchor="middle">佳木斯 0.34万</text><text class="detailLabel" data-id="r67" x="1124.1" y="353.8" data-min-scale="1.45" text-anchor="middle">七台河 0.36万</text><text class="detailLabel" data-id="r68" x="1098.9" y="388.2" data-min-scale="1.25" text-anchor="middle">牡丹江 0.46万</text><text class="detailLabel" data-id="r69" x="1052.3" y="280" data-min-scale="1.25" text-anchor="middle">黑河 0.38万</text><text class="detailLabel" data-id="r70" x="1032.7" y="334.6" data-min-scale="1.25" text-anchor="middle">绥化 0.4万</text><text class="detailLabel" data-id="r71" x="1002.6" y="190.3" data-min-scale="1.25" text-anchor="middle">大兴安岭 0.28万</text><text class="detailLabel" data-id="r72" x="955.9" y="679.6" data-min-scale="1.99" text-anchor="middle">上海 6万</text><text class="detailLabel" data-id="r73" x="911.3" y="659.9" data-min-scale="2.58" text-anchor="middle">南京 2.3万</text><text class="detailLabel" data-id="r74" x="938.1" y="668.3" data-min-scale="2.09" text-anchor="middle">无锡 1.3万</text><text class="detailLabel" data-id="r75" x="893.5" y="616.3" data-min-scale="1.25" text-anchor="middle">徐州 0.72万</text><text class="detailLabel" data-id="r76" x="929.6" y="667.2" data-min-scale="2.13" text-anchor="middle">常州 1.1万</text><text class="detailLabel" data-id="r77" x="940" y="678.1" data-min-scale="1.56" text-anchor="middle">苏州 1.7万</text><text class="detailLabel" data-id="r78" x="950" y="657.8" data-min-scale="1.28" text-anchor="middle">南通 1万</text><text class="detailLabel" data-id="r79" x="921.4" y="611.8" data-min-scale="1.87" text-anchor="middle">连云港 0.79万</text><text class="detailLabel" data-id="r80" x="915.8" y="630" data-min-scale="1.57" text-anchor="middle">淮安 0.53万</text><text class="detailLabel" data-id="r81" x="932.7" y="626.5" data-min-scale="1.49" text-anchor="middle">盐城 0.74万</text><text class="detailLabel" data-id="r82" x="924" y="647.2" data-min-scale="2.51" text-anchor="middle">扬州 1万</text><text class="detailLabel" data-id="r83" x="924.3" y="660.2" data-min-scale="2.26" text-anchor="middle">镇江 0.68万</text><text class="detailLabel" data-id="r84" x="933.3" y="654.8" data-min-scale="2.48" text-anchor="middle">泰州 0.92万</text><text class="detailLabel" data-id="r85" x="905.1" y="630.5" data-min-scale="1.84" text-anchor="middle">宿迁 0.66万</text><text class="detailLabel" data-id="r86" x="923.7" y="700.3" data-min-scale="1.25" text-anchor="middle">杭州 3.3万</text><text class="detailLabel" data-id="r87" x="957" y="705.1" data-min-scale="1.78" text-anchor="middle">宁波 1.7万</text><text class="detailLabel" data-id="r88" x="944.6" y="736" data-min-scale="1.39" text-anchor="middle">温州 1.4万</text><text class="detailLabel" data-id="r89" x="944.8" y="688.5" data-min-scale="2.31" text-anchor="middle">嘉兴 1.3万</text><text class="detailLabel" data-id="r90" x="929.2" y="685.4" data-min-scale="1.81" text-anchor="middle">湖州 0.93万</text><text class="detailLabel" data-id="r91" x="943.3" y="703.3" data-min-scale="1.69" text-anchor="middle">绍兴 1.3万</text><text class="detailLabel" data-id="r92" x="930.8" y="717.8" data-min-scale="1.46" text-anchor="middle">金华 1.5万</text><text class="detailLabel" data-id="r93" x="909.4" y="722.6" data-min-scale="1.72" text-anchor="middle">衢州 1.2万</text><text class="detailLabel" data-id="r94" x="966.4" y="698.9" data-min-scale="3.84" text-anchor="middle">舟山 1.1万</text><text class="detailLabel" data-id="r95" x="949" y="723.6" data-min-scale="1.53" text-anchor="middle">台州 1.5万</text><text class="detailLabel" data-id="r96" x="921.3" y="738.7" data-min-scale="1.31" text-anchor="middle">丽水 1.4万</text><text class="detailLabel" data-id="r97" x="888.6" y="663" data-min-scale="1.77" text-anchor="middle">合肥 1.4万</text><text class="detailLabel" data-id="r98" x="903.8" y="677.4" data-min-scale="1.81" text-anchor="middle">芜湖 0.96万</text><text class="detailLabel" data-id="r99" x="883.1" y="640.5" data-min-scale="1.69" text-anchor="middle">蚌埠 0.61万</text><text class="detailLabel" data-id="r100" x="877.2" y="654.2" data-min-scale="2.65" text-anchor="middle">淮南 0.5万</text><text class="detailLabel" data-id="r101" x="902.7" y="666.1" data-min-scale="2.68" text-anchor="middle">马鞍山 0.71万</text><text class="detailLabel" data-id="r102" x="875.7" y="627.1" data-min-scale="3.76" text-anchor="middle">淮北 0.55万</text><text class="detailLabel" data-id="r103" x="885.8" y="684.2" data-min-scale="2.1" text-anchor="middle">铜陵 0.53万</text><text class="detailLabel" data-id="r104" x="869.3" y="687.4" data-min-scale="1.63" text-anchor="middle">安庆 0.61万</text><text class="detailLabel" data-id="r105" x="899" y="702.5" data-min-scale="1.34" text-anchor="middle">黄山 0.72万</text><text class="detailLabel" data-id="r106" x="897.6" y="650.4" data-min-scale="1.25" text-anchor="middle">滁州 0.5万</text><text class="detailLabel" data-id="r107" x="856.9" y="643.6" data-min-scale="1.3" text-anchor="middle">阜阳 0.61万</text><text class="detailLabel" data-id="r108" x="887.2" y="624.3" data-min-scale="1.25" text-anchor="middle">宿州 0.49万</text><text class="detailLabel" data-id="r109" x="869.2" y="668.1" data-min-scale="1.25" text-anchor="middle">六安 0.51万</text><text class="detailLabel" data-id="r110" x="867" y="632.3" data-min-scale="1.77" text-anchor="middle">亳州 0.57万</text><text class="detailLabel" data-id="r111" x="892.5" y="691.6" data-min-scale="1.53" text-anchor="middle">池州 0.66万</text><text class="detailLabel" data-id="r112" x="912.2" y="687.2" data-min-scale="1.35" text-anchor="middle">宣城 0.6万</text><text class="detailLabel" data-id="r113" x="917.6" y="775.1" data-min-scale="1.44" text-anchor="middle">福州 2万</text><text class="detailLabel" data-id="r114" x="900.1" y="801.4" data-min-scale="3.84" text-anchor="middle">厦门 3.1万</text><text class="detailLabel" data-id="r115" x="911.8" y="787.4" data-min-scale="2.45" text-anchor="middle">莆田 1万</text><text class="detailLabel" data-id="r116" x="885.8" y="771.5" data-min-scale="1.25" text-anchor="middle">三明 0.89万</text><text class="detailLabel" data-id="r117" x="900.2" y="791.8" data-min-scale="1.54" text-anchor="middle">泉州 1.1万</text><text class="detailLabel" data-id="r118" x="888.6" y="808.5" data-min-scale="1.79" text-anchor="middle">漳州 1.1万</text><text class="detailLabel" data-id="r119" x="900.2" y="751.9" data-min-scale="1.25" text-anchor="middle">南平 0.71万</text><text class="detailLabel" data-id="r120" x="876.5" y="790.6" data-min-scale="1.25" text-anchor="middle">龙岩 0.82万</text><text class="detailLabel" data-id="r121" x="923.2" y="758.8" data-min-scale="1.25" text-anchor="middle">宁德 1.2万</text><text class="detailLabel" data-id="r122" x="863.9" y="727" data-min-scale="2.01" text-anchor="middle">南昌 0.95万</text><text class="detailLabel" data-id="r123" x="885.2" y="709.1" data-min-scale="3.53" text-anchor="middle">景德镇 0.55万</text><text class="detailLabel" data-id="r124" x="827.7" y="747.2" data-min-scale="3.23" text-anchor="middle">萍乡 0.49万</text><text class="detailLabel" data-id="r125" x="859.1" y="712.6" data-min-scale="1.25" text-anchor="middle">九江 0.72万</text><text class="detailLabel" data-id="r126" x="844.6" y="742.3" data-min-scale="2.46" text-anchor="middle">新余 0.54万</text><text class="detailLabel" data-id="r127" x="882.2" y="734.8" data-min-scale="2.91" text-anchor="middle">鹰潭 0.53万</text><text class="detailLabel" data-id="r128" x="851.7" y="785.6" data-min-scale="1.25" text-anchor="middle">赣州 0.79万</text><text class="detailLabel" data-id="r129" x="841.5" y="758.9" data-min-scale="1.25" text-anchor="middle">吉安 0.6万</text><text class="detailLabel" data-id="r130" x="847.4" y="730.1" data-min-scale="1.25" text-anchor="middle">宜春 0.59万</text><text class="detailLabel" data-id="r131" x="871.3" y="748.7" data-min-scale="1.32" text-anchor="middle">抚州 0.54万</text><text class="detailLabel" data-id="r132" x="894.6" y="732.1" data-min-scale="1.25" text-anchor="middle">上饶 0.58万</text><text class="detailLabel" data-id="r133" x="885.5" y="563.4" data-min-scale="1.3" text-anchor="middle">济南 1.2万</text><text class="detailLabel" data-id="r134" x="935.8" y="565.2" data-min-scale="1.54" text-anchor="middle">青岛 1.5万</text><text class="detailLabel" data-id="r135" x="896.7" y="566.8" data-min-scale="2.34" text-anchor="middle">淄博 0.66万</text><text class="detailLabel" data-id="r136" x="888" y="600.7" data-min-scale="2.22" text-anchor="middle">枣庄 0.66万</text><text class="detailLabel" data-id="r137" x="909.8" y="541.6" data-min-scale="1.9" text-anchor="middle">东营 0.59万</text><text class="detailLabel" data-id="r138" x="944.2" y="548.7" data-min-scale="1.25" text-anchor="middle">烟台 0.71万</text><text class="detailLabel" data-id="r139" x="916" y="567.9" data-min-scale="1.25" text-anchor="middle">潍坊 0.57万</text><text class="detailLabel" data-id="r140" x="873.4" y="592.6" data-min-scale="1.32" text-anchor="middle">济宁 0.63万</text><text class="detailLabel" data-id="r141" x="881.2" y="578.4" data-min-scale="1.25" text-anchor="middle">泰安 0.75万</text><text class="detailLabel" data-id="r142" x="967.1" y="553.5" data-min-scale="1.48" text-anchor="middle">威海 0.66万</text><text class="detailLabel" data-id="r143" x="918.7" y="588.8" data-min-scale="2.13" text-anchor="middle">日照 0.64万</text><text class="detailLabel" data-id="r144" x="900" y="594.1" data-min-scale="1.27" text-anchor="middle">临沂 0.68万</text><text class="detailLabel" data-id="r145" x="875" y="553.1" data-min-scale="1.25" text-anchor="middle">德州 0.61万</text><text class="detailLabel" data-id="r146" x="862" y="569.9" data-min-scale="1.78" text-anchor="middle">聊城 0.79万</text><text class="detailLabel" data-id="r147" x="896.7" y="541" data-min-scale="2.02" text-anchor="middle">滨州 0.58万</text><text class="detailLabel" data-id="r148" x="858.8" y="597.1" data-min-scale="1.43" text-anchor="middle">菏泽 0.52万</text><text class="detailLabel" data-id="r149" x="823.7" y="608" data-min-scale="1.51" text-anchor="middle">郑州 0.96万</text><text class="detailLabel" data-id="r150" x="839.6" y="608.3" data-min-scale="1.66" text-anchor="middle">开封 0.63万</text><text class="detailLabel" data-id="r151" x="797.3" y="617.3" data-min-scale="1.25" text-anchor="middle">洛阳 0.74万</text><text class="detailLabel" data-id="r152" x="812.6" y="623.6" data-min-scale="1.84" text-anchor="middle">平顶山 0.53万</text><text class="detailLabel" data-id="r153" x="828.5" y="576.7" data-min-scale="1.68" text-anchor="middle">安阳 0.58万</text><text class="detailLabel" data-id="r154" x="835.1" y="587.3" data-min-scale="3" text-anchor="middle">鹤壁 0.66万</text><text class="detailLabel" data-id="r155" x="830.7" y="594.8" data-min-scale="1.39" text-anchor="middle">新乡 0.52万</text><text class="detailLabel" data-id="r156" x="815.5" y="597.9" data-min-scale="2.1" text-anchor="middle">焦作 0.57万</text><text class="detailLabel" data-id="r157" x="848.9" y="586.1" data-min-scale="1.85" text-anchor="middle">濮阳 0.61万</text><text class="detailLabel" data-id="r158" x="827.1" y="618.4" data-min-scale="1.79" text-anchor="middle">许昌 0.56万</text><text class="detailLabel" data-id="r159" x="828.5" y="627.8" data-min-scale="2.7" text-anchor="middle">漯河 0.48万</text><text class="detailLabel" data-id="r160" x="777" y="614.3" data-min-scale="1.59" text-anchor="middle">三门峡 0.45万</text><text class="detailLabel" data-id="r161" x="801.1" y="640.2" data-min-scale="1.25" text-anchor="middle">南阳 0.54万</text><text class="detailLabel" data-id="r162" x="862.6" y="615" data-min-scale="1.25" text-anchor="middle">商丘 0.54万</text><text class="detailLabel" data-id="r163" x="847.8" y="660.7" data-min-scale="1.25" text-anchor="middle">信阳 0.56万</text><text class="detailLabel" data-id="r164" x="842.2" y="627" data-min-scale="1.45" text-anchor="middle">周口 0.43万</text><text class="detailLabel" data-id="r165" x="832.8" y="640.4" data-min-scale="1.25" text-anchor="middle">驻马店 0.5万</text><text class="detailLabel" data-id="r166" x="803.1" y="598.5" data-min-scale="3.07" text-anchor="middle">济源 0.66万</text><text class="detailLabel" data-id="r167" x="834.4" y="690.3" data-min-scale="1.65" text-anchor="middle">武汉 1.2万</text><text class="detailLabel" data-id="r168" x="847.5" y="702.1" data-min-scale="2.31" text-anchor="middle">黄石 0.49万</text><text class="detailLabel" data-id="r169" x="774.7" y="649.7" data-min-scale="1.25" text-anchor="middle">十堰 0.63万</text><text class="detailLabel" data-id="r170" x="782.2" y="685.7" data-min-scale="1.25" text-anchor="middle">宜昌 0.63万</text><text class="detailLabel" data-id="r171" x="791.3" y="662.5" data-min-scale="1.25" text-anchor="middle">襄阳 0.66万</text><text class="detailLabel" data-id="r172" x="842.6" y="692.1" data-min-scale="3.84" text-anchor="middle">鄂州 0.44万</text><text class="detailLabel" data-id="r173" x="805" y="678.5" data-min-scale="1.39" text-anchor="middle">荆门 0.43万</text><text class="detailLabel" data-id="r174" x="827.2" y="678.6" data-min-scale="1.78" text-anchor="middle">孝感 0.46万</text><text class="detailLabel" data-id="r175" x="802.7" y="702.1" data-min-scale="1.25" text-anchor="middle">荆州 0.48万</text><text class="detailLabel" data-id="r176" x="854.5" y="691.2" data-min-scale="1.31" text-anchor="middle">黄冈 0.55万</text><text class="detailLabel" data-id="r177" x="832" y="707.1" data-min-scale="1.59" text-anchor="middle">咸宁 0.38万</text><text class="detailLabel" data-id="r178" x="820.4" y="665.7" data-min-scale="1.62" text-anchor="middle">随州 0.48万</text><text class="detailLabel" data-id="r179" x="750.2" y="700" data-min-scale="1.25" text-anchor="middle">恩施 0.55万</text><text class="detailLabel" data-id="r180" x="822.6" y="695.7" data-min-scale="2.58" text-anchor="middle">仙桃 0.44万</text><text class="detailLabel" data-id="r181" x="809.2" y="694" data-min-scale="3.84" text-anchor="middle">潜江 0.49万</text><text class="detailLabel" data-id="r182" x="816.6" y="688.1" data-min-scale="2.59" text-anchor="middle">天门 0.4万</text><text class="detailLabel" data-id="r183" x="770.2" y="669.5" data-min-scale="2.55" text-anchor="middle">神农架 0.62万</text><text class="detailLabel" data-id="r184" x="818.5" y="734.4" data-min-scale="1.25" text-anchor="middle">长沙 0.96万</text><text class="detailLabel" data-id="r185" x="818.4" y="746.4" data-min-scale="1.99" text-anchor="middle">株洲 0.47万</text><text class="detailLabel" data-id="r186" x="809.2" y="744.9" data-min-scale="2.08" text-anchor="middle">湘潭 0.43万</text><text class="detailLabel" data-id="r187" x="806.2" y="759.8" data-min-scale="1.31" text-anchor="middle">衡阳 0.49万</text><text class="detailLabel" data-id="r188" x="774.8" y="761.9" data-min-scale="1.25" text-anchor="middle">邵阳 0.44万</text><text class="detailLabel" data-id="r189" x="817.6" y="718.8" data-min-scale="1.25" text-anchor="middle">岳阳 0.56万</text><text class="detailLabel" data-id="r190" x="792.2" y="714.8" data-min-scale="1.25" text-anchor="middle">常德 0.48万</text><text class="detailLabel" data-id="r191" x="771.2" y="713.6" data-min-scale="1.62" text-anchor="middle">张家界 0.59万</text><text class="detailLabel" data-id="r192" x="804.8" y="718.9" data-min-scale="1.25" text-anchor="middle">益阳 0.49万</text><text class="detailLabel" data-id="r193" x="817.1" y="779.7" data-min-scale="1.25" text-anchor="middle">郴州 0.54万</text><text class="detailLabel" data-id="r194" x="791.3" y="773.4" data-min-scale="1.51" text-anchor="middle">永州 0.43万</text><text class="detailLabel" data-id="r195" x="761.6" y="749.6" data-min-scale="1.25" text-anchor="middle">怀化 0.4万</text><text class="detailLabel" data-id="r196" x="784.3" y="742.7" data-min-scale="1.29" text-anchor="middle">娄底 0.48万</text><text class="detailLabel" data-id="r197" x="758.8" y="722.5" data-min-scale="1.86" text-anchor="middle">湘西 0.4万</text><text class="detailLabel" data-id="r198" x="821.8" y="826.1" data-min-scale="2.06" text-anchor="middle">广州 3.8万</text><text class="detailLabel" data-id="r199" x="826.7" y="798.5" data-min-scale="1.25" text-anchor="middle">韶关 0.49万</text><text class="detailLabel" data-id="r200" x="828.8" y="839.5" data-min-scale="2.59" text-anchor="middle">深圳 6.9万</text><text class="detailLabel" data-id="r201" x="817.6" y="849.5" data-min-scale="3.84" text-anchor="middle">珠海 1.9万</text><text class="detailLabel" data-id="r202" x="871.5" y="829" data-min-scale="3.37" text-anchor="middle">汕头 1.1万</text><text class="detailLabel" data-id="r203" x="813" y="832.8" data-min-scale="2.26" text-anchor="middle">佛山 1.2万</text><text class="detailLabel" data-id="r204" x="807.7" y="846.2" data-min-scale="1.8" text-anchor="middle">江门 0.66万</text><text class="detailLabel" data-id="r205" x="765" y="862.1" data-min-scale="2.29" text-anchor="middle">湛江 0.9万</text><text class="detailLabel" data-id="r206" x="778.6" y="851.2" data-min-scale="1.67" text-anchor="middle">茂名 0.65万</text><text class="detailLabel" data-id="r207" x="800.9" y="822.3" data-min-scale="1.49" text-anchor="middle">肇庆 0.67万</text><text class="detailLabel" data-id="r208" x="835.1" y="825.8" data-min-scale="1.41" text-anchor="middle">惠州 0.82万</text><text class="detailLabel" data-id="r209" x="866.1" y="811.7" data-min-scale="1.4" text-anchor="middle">梅州 0.68万</text><text class="detailLabel" data-id="r210" x="856.7" y="831.9" data-min-scale="1.74" text-anchor="middle">汕尾 0.73万</text><text class="detailLabel" data-id="r211" x="846.4" y="813.8" data-min-scale="1.68" text-anchor="middle">河源 0.51万</text><text class="detailLabel" data-id="r212" x="791.5" y="851.8" data-min-scale="2.09" text-anchor="middle">阳江 0.52万</text><text class="detailLabel" data-id="r213" x="815.4" y="815.1" data-min-scale="1.25" text-anchor="middle">清远 0.43万</text><text class="detailLabel" data-id="r214" x="825.7" y="834" data-min-scale="3.07" text-anchor="middle">东莞 1.8万</text><text class="detailLabel" data-id="r215" x="819.8" y="841.4" data-min-scale="3.84" text-anchor="middle">中山 0.85万</text><text class="detailLabel" data-id="r216" x="877.1" y="817.7" data-min-scale="2.76" text-anchor="middle">潮州 0.8万</text><text class="detailLabel" data-id="r217" x="864.2" y="825.3" data-min-scale="2.21" text-anchor="middle">揭阳 0.7万</text><text class="detailLabel" data-id="r218" x="790.2" y="835.8" data-min-scale="1.55" text-anchor="middle">云浮 0.43万</text><text class="detailLabel" data-id="r219" x="736.6" y="830.8" data-min-scale="1.25" text-anchor="middle">南宁 0.92万</text><text class="detailLabel" data-id="r220" x="752" y="804.3" data-min-scale="1.43" text-anchor="middle">柳州 0.61万</text><text class="detailLabel" data-id="r221" x="768.6" y="789.9" data-min-scale="1.25" text-anchor="middle">桂林 0.56万</text><text class="detailLabel" data-id="r222" x="779.2" y="827" data-min-scale="1.68" text-anchor="middle">梧州 0.46万</text><text class="detailLabel" data-id="r223" x="751.3" y="857.4" data-min-scale="2.42" text-anchor="middle">北海 0.49万</text><text class="detailLabel" data-id="r224" x="727.4" y="852.6" data-min-scale="2.37" text-anchor="middle">防城港 0.4万</text><text class="detailLabel" data-id="r225" x="743.1" y="849" data-min-scale="1.35" text-anchor="middle">钦州 0.48万</text><text class="detailLabel" data-id="r226" x="766.2" y="826.6" data-min-scale="1.56" text-anchor="middle">贵港 0.5万</text><text class="detailLabel" data-id="r227" x="766.2" y="841.7" data-min-scale="1.68" text-anchor="middle">玉林 0.48万</text><text class="detailLabel" data-id="r228" x="703.4" y="810.8" data-min-scale="1.25" text-anchor="middle">百色 0.44万</text><text class="detailLabel" data-id="r229" x="784.7" y="807.1" data-min-scale="1.52" text-anchor="middle">贺州 0.46万</text><text class="detailLabel" data-id="r230" x="730.7" y="803.7" data-min-scale="1.25" text-anchor="middle">河池 0.37万</text><text class="detailLabel" data-id="r231" x="756.4" y="819.2" data-min-scale="1.25" text-anchor="middle">来宾 0.43万</text><text class="detailLabel" data-id="r232" x="714.8" y="842.7" data-min-scale="1.46" text-anchor="middle">崇左 0.37万</text><text class="detailLabel" data-id="r233" x="770.4" y="889.8" data-min-scale="3.73" text-anchor="middle">海口 1.2万</text><text class="detailLabel" data-id="r234" x="751.8" y="916.5" data-min-scale="2.58" text-anchor="middle">三亚 2.6万</text><text class="detailLabel" data-id="r235" x="835" y="1102.2" data-min-scale="3.46" text-anchor="middle">三沙 0.98万</text><text class="detailLabel" data-id="r236" x="751.4" y="894.4" data-min-scale="2.7" text-anchor="middle">儋州 0.67万</text><text class="detailLabel" data-id="r237" x="754.2" y="908.7" data-min-scale="4.48" text-anchor="middle">五指山 0.84万</text><text class="detailLabel" data-id="r238" x="770.6" y="901.5" data-min-scale="3.69" text-anchor="middle">琼海 0.75万</text><text class="detailLabel" data-id="r239" x="776.5" y="893.4" data-min-scale="3.76" text-anchor="middle">文昌 0.75万</text><text class="detailLabel" data-id="r240" x="767.9" y="908.6" data-min-scale="3.8" text-anchor="middle">万宁 1.3万</text><text class="detailLabel" data-id="r241" x="742.4" y="905.6" data-min-scale="3.84" text-anchor="middle">东方 0.94万</text><text class="detailLabel" data-id="r242" x="768.1" y="896.2" data-min-scale="3.84" text-anchor="middle">定安 0.88万</text><text class="detailLabel" data-id="r243" x="763.1" y="899.8" data-min-scale="3.84" text-anchor="middle">屯昌 0.65万</text><text class="detailLabel" data-id="r244" x="762.3" y="894.1" data-min-scale="3.84" text-anchor="middle">澄迈 0.74万</text><text class="detailLabel" data-id="r245" x="758" y="892.1" data-min-scale="3.84" text-anchor="middle">临高 0.61万</text><text class="detailLabel" data-id="r246" x="750.7" y="901.7" data-min-scale="4.57" text-anchor="middle">白沙黎族 0.84万</text><text class="detailLabel" data-id="r247" x="743.9" y="899.6" data-min-scale="4.61" text-anchor="middle">昌江黎族 0.68万</text><text class="detailLabel" data-id="r248" x="744.6" y="912.9" data-min-scale="3.94" text-anchor="middle">乐东黎族 1万</text><text class="detailLabel" data-id="r249" x="762.2" y="914.7" data-min-scale="4.8" text-anchor="middle">陵水黎族 2.2万</text><text class="detailLabel" data-id="r250" x="756.1" y="913.3" data-min-scale="3.84" text-anchor="middle">保亭 1万</text><text class="detailLabel" data-id="r251" x="760.8" y="905.4" data-min-scale="3.59" text-anchor="middle">琼中 0.47万</text><text class="detailLabel" data-id="r252" x="707.7" y="712.5" data-min-scale="1.25" text-anchor="middle">重庆 0.91万</text><text class="detailLabel" data-id="r253" x="656.8" y="688.3" data-min-scale="1.25" text-anchor="middle">成都 1.4万</text><text class="detailLabel" data-id="r254" x="676.3" y="716" data-min-scale="1.86" text-anchor="middle">自贡 0.53万</text><text class="detailLabel" data-id="r255" x="621.8" y="766.2" data-min-scale="2.89" text-anchor="middle">攀枝花 0.57万</text><text class="detailLabel" data-id="r256" x="688.7" y="739.4" data-min-scale="1.84" text-anchor="middle">泸州 0.53万</text><text class="detailLabel" data-id="r257" x="668.3" y="678.4" data-min-scale="1.65" text-anchor="middle">德阳 0.57万</text><text class="detailLabel" data-id="r258" x="672.9" y="664.1" data-min-scale="1.25" text-anchor="middle">绵阳 0.71万</text><text class="detailLabel" data-id="r259" x="693.3" y="656.5" data-min-scale="1.25" text-anchor="middle">广元 0.61万</text><text class="detailLabel" data-id="r260" x="686.8" y="689.5" data-min-scale="2.42" text-anchor="middle">遂宁 0.55万</text><text class="detailLabel" data-id="r261" x="677.4" y="706.5" data-min-scale="1.93" text-anchor="middle">内江 0.52万</text><text class="detailLabel" data-id="r262" x="653.8" y="716.6" data-min-scale="1.69" text-anchor="middle">乐山 0.49万</text><text class="detailLabel" data-id="r263" x="698.3" y="677.1" data-min-scale="1.49" text-anchor="middle">南充 0.51万</text><text class="detailLabel" data-id="r264" x="658.1" y="699.2" data-min-scale="1.35" text-anchor="middle">眉山 0.57万</text><text class="detailLabel" data-id="r265" x="675.1" y="731.3" data-min-scale="1.3" text-anchor="middle">宜宾 0.65万</text><text class="detailLabel" data-id="r266" x="705.1" y="690.6" data-min-scale="1.71" text-anchor="middle">广安 0.47万</text><text class="detailLabel" data-id="r267" x="728.3" y="666.4" data-min-scale="1.25" text-anchor="middle">达州 0.54万</text><text class="detailLabel" data-id="r268" x="638.4" y="702.3" data-min-scale="1.55" text-anchor="middle">雅安 0.52万</text><text class="detailLabel" data-id="r269" x="712.8" y="661.2" data-min-scale="1.62" text-anchor="middle">巴中 0.48万</text><text class="detailLabel" data-id="r270" x="681.7" y="699.5" data-min-scale="1.72" text-anchor="middle">资阳 0.44万</text><text class="detailLabel" data-id="r271" x="635.3" y="659.1" data-min-scale="1.25" text-anchor="middle">阿坝 0.68万</text><text class="detailLabel" data-id="r272" x="600.7" y="690.6" data-min-scale="1.25" text-anchor="middle">甘孜 0.76万</text><text class="detailLabel" data-id="r273" x="633.1" y="739.1" data-min-scale="1.25" text-anchor="middle">凉山 0.84万</text><text class="detailLabel" data-id="r274" x="706.6" y="760.5" data-min-scale="1.97" text-anchor="middle">贵阳 0.73万</text><text class="detailLabel" data-id="r275" x="673.3" y="777.9" data-min-scale="1.87" text-anchor="middle">六盘水 0.48万</text><text class="detailLabel" data-id="r276" x="710.2" y="739.7" data-min-scale="1.25" text-anchor="middle">遵义 0.49万</text><text class="detailLabel" data-id="r277" x="693.2" y="779.8" data-min-scale="1.72" text-anchor="middle">安顺 0.42万</text><text class="detailLabel" data-id="r278" x="689.8" y="757" data-min-scale="1.25" text-anchor="middle">毕节 0.52万</text><text class="detailLabel" data-id="r279" x="736.1" y="741" data-min-scale="1.32" text-anchor="middle">铜仁 0.43万</text><text class="detailLabel" data-id="r280" x="683.4" y="788.5" data-min-scale="1.32" text-anchor="middle">黔西南 0.44万</text><text class="detailLabel" data-id="r281" x="735.9" y="765.2" data-min-scale="1.25" text-anchor="middle">黔东南 0.42万</text><text class="detailLabel" data-id="r282" x="716" y="777" data-min-scale="1.25" text-anchor="middle">黔南 0.37万</text><text class="detailLabel" data-id="r283" x="642.7" y="783.2" data-min-scale="1.51" text-anchor="middle">昆明 1.1万</text><text class="detailLabel" data-id="r284" x="663" y="792.9" data-min-scale="1.28" text-anchor="middle">曲靖 0.45万</text><text class="detailLabel" data-id="r285" x="624.4" y="815.1" data-min-scale="1.25" text-anchor="middle">玉溪 0.56万</text><text class="detailLabel" data-id="r286" x="577.5" y="799.4" data-min-scale="1.25" text-anchor="middle">保山 0.53万</text><text class="detailLabel" data-id="r287" x="658.4" y="742.8" data-min-scale="1.25" text-anchor="middle">昭通 0.53万</text><text class="detailLabel" data-id="r288" x="604.5" y="759.1" data-min-scale="1.25" text-anchor="middle">丽江 0.72万</text><text class="detailLabel" data-id="r289" x="611.2" y="830.3" data-min-scale="1.25" text-anchor="middle">普洱 0.68万</text><text class="detailLabel" data-id="r290" x="583.5" y="820.8" data-min-scale="1.25" text-anchor="middle">临沧 0.6万</text><text class="detailLabel" data-id="r291" x="620.4" y="784.9" data-min-scale="1.29" text-anchor="middle">楚雄 0.4万</text><text class="detailLabel" data-id="r292" x="644.7" y="826.1" data-min-scale="1.25" text-anchor="middle">红河 0.51万</text><text class="detailLabel" data-id="r293" x="671.5" y="819" data-min-scale="1.25" text-anchor="middle">文山 0.51万</text><text class="detailLabel" data-id="r294" x="611.5" y="848.4" data-min-scale="1.6" text-anchor="middle">西双版纳 0.63万</text><text class="detailLabel" data-id="r295" x="588.8" y="779.4" data-min-scale="1.25" text-anchor="middle">大理 1.3万</text><text class="detailLabel" data-id="r296" x="561.6" y="806.4" data-min-scale="1.89" text-anchor="middle">德宏 0.62万</text><text class="detailLabel" data-id="r297" x="579.6" y="764.1" data-min-scale="1.5" text-anchor="middle">怒江 0.55万</text><text class="detailLabel" data-id="r298" x="581.1" y="742.8" data-min-scale="1.32" text-anchor="middle">迪庆 0.5万</text><text class="detailLabel" data-id="r299" x="444.3" y="697.7" data-min-scale="1.25" text-anchor="middle">拉萨 1.2万</text><text class="detailLabel" data-id="r300" x="388.4" y="718.6" data-min-scale="1.25" text-anchor="middle">日喀则 0.8万</text><text class="detailLabel" data-id="r301" x="550.3" y="682" data-min-scale="1.25" text-anchor="middle">昌都 0.69万</text><text class="detailLabel" data-id="r302" x="505.4" y="711.7" data-min-scale="1.25" text-anchor="middle">林芝 0.77万</text><text class="detailLabel" data-id="r303" x="476.1" y="744" data-min-scale="1.25" text-anchor="middle">山南 0.61万</text><text class="detailLabel" data-id="r304" x="391.2" y="648.8" data-min-scale="1.25" text-anchor="middle">那曲 0.54万</text><text class="detailLabel" data-id="r305" x="295" y="632.2" data-min-scale="1.25" text-anchor="middle">阿里 0.57万</text><text class="detailLabel" data-id="r306" x="748.5" y="616.3" data-min-scale="1.25" text-anchor="middle">西安 1.2万</text><text class="detailLabel" data-id="r307" x="744.6" y="597.9" data-min-scale="2.49" text-anchor="middle">铜川 0.44万</text><text class="detailLabel" data-id="r308" x="717.7" y="613.7" data-min-scale="1.31" text-anchor="middle">宝鸡 0.46万</text><text class="detailLabel" data-id="r309" x="735.6" y="608.5" data-min-scale="1.49" text-anchor="middle">咸阳 0.62万</text><text class="detailLabel" data-id="r310" x="760" y="601.3" data-min-scale="1.38" text-anchor="middle">渭南 0.5万</text><text class="detailLabel" data-id="r311" x="757.1" y="575" data-min-scale="1.25" text-anchor="middle">延安 0.51万</text><text class="detailLabel" data-id="r312" x="714.5" y="637.3" data-min-scale="1.25" text-anchor="middle">汉中 0.59万</text><text class="detailLabel" data-id="r313" x="755.3" y="536.1" data-min-scale="1.25" text-anchor="middle">榆林 1.3万</text><text class="detailLabel" data-id="r314" x="743.7" y="649.8" data-min-scale="1.25" text-anchor="middle">安康 0.56万</text><text class="detailLabel" data-id="r315" x="763.3" y="628.3" data-min-scale="1.25" text-anchor="middle">商洛 0.55万</text><text class="detailLabel" data-id="r316" x="654" y="570.5" data-min-scale="1.25" text-anchor="middle">兰州 0.96万</text><text class="detailLabel" data-id="r317" x="562.6" y="496.7" data-min-scale="4" text-anchor="middle">嘉峪关 0.48万</text><text class="detailLabel" data-id="r318" x="627.7" y="528.2" data-min-scale="1.63" text-anchor="middle">金昌 0.53万</text><text class="detailLabel" data-id="r319" x="673.4" y="563.6" data-min-scale="1.25" text-anchor="middle">白银 0.48万</text><text class="detailLabel" data-id="r320" x="692.4" y="608" data-min-scale="1.25" text-anchor="middle">天水 0.64万</text><text class="detailLabel" data-id="r321" x="644.3" y="547.3" data-min-scale="1.25" text-anchor="middle">武威 0.62万</text><text class="detailLabel" data-id="r322" x="598" y="515.7" data-min-scale="1.25" text-anchor="middle">张掖 0.37万</text><text class="detailLabel" data-id="r323" x="717.8" y="595.6" data-min-scale="1.25" text-anchor="middle">平凉 0.56万</text><text class="detailLabel" data-id="r324" x="517.2" y="492.6" data-min-scale="1.25" text-anchor="middle">酒泉 0.57万</text><text class="detailLabel" data-id="r325" x="724.7" y="579.2" data-min-scale="1.25" text-anchor="middle">庆阳 0.72万</text><text class="detailLabel" data-id="r326" x="670.4" y="594.4" data-min-scale="1.25" text-anchor="middle">定西 0.55万</text><text class="detailLabel" data-id="r327" x="681.7" y="629" data-min-scale="1.25" text-anchor="middle">陇南 0.84万</text><text class="detailLabel" data-id="r328" x="648.6" y="588" data-min-scale="1.93" text-anchor="middle">临夏 0.63万</text><text class="detailLabel" data-id="r329" x="640" y="603.4" data-min-scale="1.25" text-anchor="middle">甘南 0.53万</text><text class="detailLabel" data-id="r330" x="618.6" y="566.8" data-min-scale="2.17" text-anchor="middle">西宁 0.87万</text><text class="detailLabel" data-id="r331" x="632.9" y="572.5" data-min-scale="1.61" text-anchor="middle">海东 0.5万</text><text class="detailLabel" data-id="r332" x="599.5" y="543.8" data-min-scale="1.25" text-anchor="middle">海北 0.43万</text><text class="detailLabel" data-id="r333" x="618.2" y="608" data-min-scale="1.44" text-anchor="middle">黄南 0.49万</text><text class="detailLabel" data-id="r334" x="594.3" y="575.9" data-min-scale="1.25" text-anchor="middle">海南 0.51万</text><text class="detailLabel" data-id="r335" x="583.4" y="618.3" data-min-scale="1.25" text-anchor="middle">果洛 0.44万</text><text class="detailLabel" data-id="r336" x="513" y="621.4" data-min-scale="1.25" text-anchor="middle">玉树 0.49万</text><text class="detailLabel" data-id="r337" x="474.7" y="553" data-min-scale="1.25" text-anchor="middle">海西 0.42万</text><text class="detailLabel" data-id="r338" x="698.9" y="526.2" data-min-scale="2.13" text-anchor="middle">银川 0.69万</text><text class="detailLabel" data-id="r339" x="704.4" y="515.7" data-min-scale="2.64" text-anchor="middle">石嘴山 0.42万</text><text class="detailLabel" data-id="r340" x="701.5" y="549.4" data-min-scale="1.25" text-anchor="middle">吴忠 0.58万</text><text class="detailLabel" data-id="r341" x="699.9" y="579.3" data-min-scale="1.39" text-anchor="middle">固原 0.57万</text><text class="detailLabel" data-id="r342" x="684.3" y="549.2" data-min-scale="1.25" text-anchor="middle">中卫 0.5万</text><text class="detailLabel" data-id="r343" x="384.7" y="408.1" data-min-scale="1.39" text-anchor="middle">乌鲁木齐 0.85万</text><text class="detailLabel" data-id="r344" x="339.8" y="367.1" data-min-scale="2.1" text-anchor="middle">克拉玛依 0.53万</text><text class="detailLabel" data-id="r345" x="421" y="439.6" data-min-scale="1.25" text-anchor="middle">吐鲁番 0.39万</text><text class="detailLabel" data-id="r346" x="479.1" y="405.8" data-min-scale="1.25" text-anchor="middle">哈密 0.47万</text><text class="detailLabel" data-id="r347" x="425" y="396.6" data-min-scale="1.25" text-anchor="middle">昌吉 0.51万</text><text class="detailLabel" data-id="r348" x="305.4" y="390.6" data-min-scale="1.48" text-anchor="middle">博尔塔拉 0.37万</text><text class="detailLabel" data-id="r349" x="382.9" y="524.4" data-min-scale="1.25" text-anchor="middle">巴音郭楞 0.44万</text><text class="detailLabel" data-id="r350" x="293.4" y="451.8" data-min-scale="1.25" text-anchor="middle">阿克苏 0.51万</text><text class="detailLabel" data-id="r351" x="163.3" y="511.6" data-min-scale="1.25" text-anchor="middle">克孜勒苏 0.48万</text><text class="detailLabel" data-id="r352" x="197" y="560.1" data-min-scale="1.25" text-anchor="middle">喀什 0.53万</text><text class="detailLabel" data-id="r353" x="291.3" y="548.7" data-min-scale="1.25" text-anchor="middle">和田 0.49万</text><text class="detailLabel" data-id="r354" x="290.2" y="412.3" data-min-scale="1.25" text-anchor="middle">伊犁 0.65万</text><text class="detailLabel" data-id="r355" x="319.5" y="351.4" data-min-scale="1.25" text-anchor="middle">塔城 0.29万</text><text class="detailLabel" data-id="r356" x="414.9" y="347.4" data-min-scale="1.25" text-anchor="middle">阿勒泰 0.56万</text><text class="detailLabel" data-id="r357" x="357.3" y="394.8" data-min-scale="4.48" text-anchor="middle">石河子 0.56万</text><text class="detailLabel" data-id="r358" x="277.3" y="480.3" data-min-scale="1.91" text-anchor="middle">阿拉尔 0.38万</text><text class="detailLabel" data-id="r359" x="240.3" y="496.8" data-min-scale="3.18" text-anchor="middle">图木舒克 0.38万</text><text class="detailLabel" data-id="r360" x="383.2" y="394.1" data-min-scale="4.48" text-anchor="middle">五家渠 0.4万</text><text class="detailLabel" data-id="r361" x="389.7" y="324.1" data-min-scale="2.82" text-anchor="middle">北屯 0.46万</text><text class="detailLabel" data-id="r362" x="385.8" y="478.4" data-min-scale="1.84" text-anchor="middle">铁门关 0.44万</text><text class="detailLabel" data-id="r363" x="296.8" y="383.2" data-min-scale="3.62" text-anchor="middle">双河 0.45万</text><text class="detailLabel" data-id="r364" x="265.2" y="403.3" data-min-scale="4.8" text-anchor="middle">可克达拉 0.51万</text><text class="detailLabel" data-id="r365" x="228.9" y="543.7" data-min-scale="3.84" text-anchor="middle">昆玉 0.42万</text><text class="detailLabel" data-id="r366" x="337.6" y="385.4" data-min-scale="4.48" text-anchor="middle">胡杨河 0.43万</text><text class="detailLabel" data-id="r367" x="487.1" y="432.5" data-min-scale="3.84" text-anchor="middle">新星 0.47万</text><text class="detailLabel" data-id="r368" x="296.6" y="357.2" data-min-scale="3.84" text-anchor="middle">白杨 0.43万</text><text class="detailLabel" data-id="r369" x="945.4" y="821.9" data-min-scale="1.25" text-anchor="middle">台湾 3万</text><text class="detailLabel" data-id="r370" x="832.2" y="843.8" data-min-scale="3.84" text-anchor="middle">香港 11.7万</text><text class="detailLabel" data-id="r371" x="822.7" y="848.2" data-min-scale="3.84" text-anchor="middle">澳门 5.7万</text></g>
         <g id="dynamicLabels"></g>
+        <g id="compoundLabelLayer"></g>
         <g id="microPoiLayer"></g>
         <g id="metroStationLayer"></g>
         <g id="streetPlateLayer"></g>
@@ -808,7 +828,7 @@
         <span id="rangeMaxVal" class="rangeEndVal">9.0万+</span>
       </div>
       <div class="legendFoot">
-        <span>实线：实测 · <i class="dashSample"></i>虚线：沿用市均</span>
+        <span class="legendFootLeft"><button type="button" id="bgFocusBtn" class="scaleModeBtn" title="局部放大时自动淡出大区域背景色，把颜色焦点让给小区地块；点击可手动切换">底色:自动淡出</button><span id="legendLineSample">实线:实测 · <i class="dashSample"></i>市均</span></span>
         <span class="legendHint"><span id="legendFilterTip">拖动首尾滑块或点色块调色差</span><button id="clearBinFilter" class="linkBtn" style="display:none" type="button">重置筛选</button></span>
       </div>
     </div>
@@ -900,7 +920,7 @@
       <b>多源融合与同源标尺校准：</b>城市与区县二手挂牌均价以禧泰数据/中国房价行情为主标尺，深度融合聚汇数据（368 城 + <b>1027 个核心区县</b>独立实测在售新房均价、同比、租售比、房价收入比、十年峰值回撤及 1380 条月度走势）与房天下核心街道/商圈样本（3783 个街道板块均经同城配对中位系数校准）。<br>
       <b>港澳台细分折算：</b>香港 18 区按差估署（RVD）与中原指数（CCL）折算人民币/㎡；澳门 8 堂区按统计暨普查局（DSEC）折算；台湾细化至 366 个乡镇市区，按内政部实价登录折算。<br>
       <b>空间决策工具箱：</b>支持 <b>八维着色切换</b>（含四户型实时月租参考、十年峰值回撤与一二手价差）、<b>买房/租房双视角与3步新手智能找房</b>、<b>任意起点+随缩放13档自适应通勤圈（800km至100m）</b>、<b>近12个月时光机动态回放</b> 及 <b>多区域走势同图指数对比</b>。<br>
-      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 13:35 北京时间。
+      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 2026-12-30 13:53 北京时间。
     </div>
     </div>
   </aside>
@@ -1303,6 +1323,7 @@ if (typeof module !== "undefined" && module.exports) {
 
 const communityPinLayer = document.getElementById("communityPinLayer");
 const microFootprintLayer = document.getElementById("microFootprintLayer");
+const compoundLabelLayer = document.getElementById("compoundLabelLayer");
 const microPoiLayer = document.getElementById("microPoiLayer");
 const metroLineLayer = document.getElementById("metroLineLayer");
 const metroStationLayer = document.getElementById("metroStationLayer");
@@ -1364,7 +1385,10 @@ let microGlobalPauseUntil = 0;
 let microDataVersion = 1;
 const livingCircleMemo = new Map();
 const fangNormIndex = new Map();
+const fangNormByCity = new Map();
 let fangNormVersion = 1;
+let lastMicroPolySig = "";
+let lastMicroPolyBounds = null;
 const svgTextPxCache = new Map();
 let svgTextMeasureCtx = null;
 
@@ -1403,32 +1427,45 @@ function measureSvgTextPx(text, fontPx = 11, fontWeight = 750) {
   return val;
 }
 
-function formatSmartBadgeName(rawName, maxChars = 8, cityHint = "") {
+function fmtMetroStationTitle(name) {
+  const s = String(name || "").trim();
+  if (!s) return "";
+  return s.endsWith("站") ? s : s + "站";
+}
+
+function formatSmartBadgeName(rawName, maxChars = 28, cityHint = "") {
   let s = String(rawName || "").trim();
   if (!s) return "";
-  // Preserve short subway exit label if present, otherwise drop verbose parenthetical notes
+  // Strip trailing redundant bilingual English translations after CJK names (e.g. HK/Macau OSM nodes)
+  s = s.replace(/^([\u4e00-\u9fff0-9·・()（）\-]{2,}?)\s+[A-Za-z][A-Za-z0-9\s.,'&\-()/]{3,}$/, "$1").trim();
+  // Preserve short subway exit label if present; keep short qualifiers (<=6 chars) in parentheses
   const exitM = s.match(/^([^()（）]+)[(（]([A-Z0-9]{1,3}出?口)[)）]$/i);
   if (exitM) {
     s = `${exitM[1].replace(/站$/, "")}·${exitM[2].replace(/出口/i, "口")}`;
   } else {
-    s = s.replace(/\([^)]*\)|（[^）]*）/g, "").trim() || s;
+    s = s.replace(/[(（]([^()（）]+)[)）]/g, (full, inner) => {
+      const t = inner.trim();
+      if (!t || t.length > 6 || /建设|规划|未开通|暂缓|原名|曾用名|在建|待定/.test(t)) return "";
+      return full;
+    }).trim() || s;
   }
-  if (s.length > 5) {
+  // Only strip redundant macro province/city/district prefixes when names are genuinely verbose (>12 chars)
+  if (s.length > 12) {
     const noProv = s.replace(/^(?:广东省|江苏省|浙江省|四川省|湖北省|湖南省|福建省|山东省|河南省|河北省|陕西省|安徽省|江西省|辽宁省|吉林省|黑龙江省|山西省|云南省|贵州省|海南省|甘肃省|青海省|广西壮族自治区|新疆维吾尔自治区|内蒙古自治区|宁夏回族自治区|西藏自治区)/, "");
-    if (noProv.length >= 3) s = noProv;
+    if (noProv.length >= 4) s = noProv;
   }
-  if (s.length > 5) {
+  if (s.length > 12) {
     const hintPrefix = cityHint ? cityHint.replace(/市$/, "") : "";
-    if (hintPrefix && s.startsWith(hintPrefix + "市") && s.length - hintPrefix.length - 1 >= 3) {
+    if (hintPrefix && s.startsWith(hintPrefix + "市") && s.length - hintPrefix.length - 1 >= 4) {
       s = s.slice(hintPrefix.length + 1);
     } else {
       const noCity = s.replace(/^(?:深圳市|广州市|东莞市|佛山市|惠州市|珠海市|中山市|江门市|肇庆市|北京市|上海市|天津市|重庆市|杭州市|南京市|苏州市|成都市|武汉市|长沙市|西安市|郑州市|济南市|青岛市|宁波市|无锡市|合肥市|福州市|厦门市|沈阳市|大连市)/, "");
-      if (noCity.length >= 3) s = noCity;
+      if (noCity.length >= 4) s = noCity;
     }
   }
-  if (s.length > maxChars) {
+  if (s.length > 12) {
     const noDist = s.replace(/^(?:南山区|福田区|罗湖区|宝安区|龙岗区|龙华区|坪山区|光明区|盐田区|大鹏新区|天河区|海珠区|越秀区|荔湾区|白云区|番禺区|浦东新区|海淀区|朝阳区|西城区|东城区)/, "");
-    if (noDist.length >= 3) s = noDist;
+    if (noDist.length >= 4) s = noDist;
   }
   if (s.length > maxChars) return s.slice(0, maxChars - 1) + "…";
   return s;
@@ -1512,14 +1549,24 @@ function rememberPlateCommunities(slug, items, sf = 1, meta = {}) {
   const prev = plateCommunitiesMemory.get(slug) || {};
   const merged = { ...prev, ...meta, items, sf, ts: Date.now() };
   plateCommunitiesMemory.set(slug, merged);
+  const slugCode = slug.split("_")[0] || "";
+  let addedNew = false;
   for (let i = 0; i < items.length; i += 1) {
     const it = items[i];
     const norm = it._norm || (it._norm = normalizeCommName(it.n));
     if (norm.length >= 2) {
-      fangNormIndex.set(norm, { item: it, plateName: merged.plateName || "", pIdx: merged.pIdx ?? -1, sf });
+      const entry = { item: it, plateName: merged.plateName || "", pIdx: merged.pIdx ?? -1, sf };
+      if (!fangNormIndex.has(norm)) addedNew = true;
+      fangNormIndex.set(norm, entry);
+      const cCode = it.c || slugCode;
+      if (cCode) {
+        let cityMap = fangNormByCity.get(cCode);
+        if (!cityMap) { cityMap = new Map(); fangNormByCity.set(cCode, cityMap); }
+        cityMap.set(norm, entry);
+      }
     }
   }
-  fangNormVersion += 1;
+  if (addedNew) fangNormVersion += 1;
 }
 
 function getKnownPlateCommunities(slug, sf = 1) {
@@ -1670,7 +1717,6 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
     const html = await fetchCorsHtml(target);
     const det = parseCommunityDetailHtml(html, cityCode, xqId, 1);
     xqBrowserCache.details[cacheKey] = { ts: Date.now(), detail: det };
-    fangNormVersion += 1;
     persistXqBrowserCache();
     return scaleDet(det);
   } catch (_) {}
@@ -1851,7 +1897,8 @@ function microCellKeyForGcj(gLon, gLat) {
 
 function ensureViewportMicroArea(forceGcjLon = null, forceGcjLat = null) {
   if (!fineModeEnabled && forceGcjLon === null) return;
-  if (forceGcjLon === null && state.scale < 24) return;
+  const minMicroScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
+  if (forceGcjLon === null && state.scale < minMicroScale) return;
   const step = 0.03;
   const targets = [];
 
@@ -1912,7 +1959,8 @@ function ensureViewportMicroArea(forceGcjLon = null, forceGcjLat = null) {
 
 function scheduleViewportMicroArea() {
   if (microAreaFetchTimer) clearTimeout(microAreaFetchTimer);
-  if (!fineModeEnabled || state.scale < 24) return;
+  const minMicroScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
+  if (!fineModeEnabled || state.scale < minMicroScale) return;
   microAreaFetchTimer = setTimeout(() => {
     microAreaFetchTimer = 0;
     ensureViewportMicroArea();
@@ -1964,7 +2012,7 @@ function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
       const maxR = bucket === "subway" ? Math.max(1.5, radiusKm) : radiusKm;
       if (dKm <= maxR) {
         out.hasData = true;
-        const cleanN = p._short || (p._short = formatSmartBadgeName(p.name, 10));
+        const cleanN = p._short || (p._short = formatSmartBadgeName(p.name, 24));
         if (seen[bucket].has(cleanN)) continue;
         seen[bucket].add(cleanN);
         out[bucket].push({ name: p.name, shortName: p.kind === "rail" ? `${cleanN}[铁路]` : cleanN, distM: Math.round(dKm * 1000) });
@@ -2085,7 +2133,6 @@ function drainMicroDetailQueue() {
         const det = await loadCommunityDetailHybrid(task.item.c, task.item.id, task.sf, task.item);
         if (det?.lng && det?.lat) {
           microDetailBlockCount = 0;
-          fangNormVersion += 1;
           if (typeof invalidateStreetSeedsForDistrict === "function" && task.distId) {
             invalidateStreetSeedsForDistrict(task.distId);
           }
@@ -2179,15 +2226,25 @@ function findMatchingFangCommunityForName(rawName, nearDist) {
     return { item: it, detail: det, plateName: direct.plateName, pIdx: direct.pIdx, sf: direct.sf };
   }
   if (normTarget.length >= 3) {
-    for (const [ni, entry] of fangNormIndex.entries()) {
-      if (ni.length >= 3 && (normTarget.includes(ni) || ni.includes(normTarget))) {
-        const it = entry.item;
-        const det = xqBrowserCache.details[`${it.c}:${it.id}`]?.detail || cityShardCache.get(it.c)?.details?.[it.id] || null;
-        return { item: it, detail: det, plateName: entry.plateName, pIdx: entry.pIdx, sf: entry.sf };
+    const cInfo = nearDist && typeof resolveFangCityInfo === "function" ? resolveFangCityInfo(nearDist) : null;
+    const searchPool = (cInfo?.code && fangNormByCity.get(cInfo.code)) || (fangNormIndex.size <= 350 ? fangNormIndex : null);
+    if (searchPool) {
+      for (const [ni, entry] of searchPool.entries()) {
+        if (ni.length >= 3 && (normTarget.includes(ni) || ni.includes(normTarget))) {
+          const it = entry.item;
+          const det = xqBrowserCache.details[`${it.c}:${it.id}`]?.detail || cityShardCache.get(it.c)?.details?.[it.id] || null;
+          return { item: it, detail: det, plateName: entry.plateName, pIdx: entry.pIdx, sf: entry.sf };
+        }
       }
     }
   }
   return null;
+}
+
+function getViewportLabelFactor() {
+  const rect = typeof viewMetrics === "function" ? viewMetrics().rect : null;
+  if (!rect || !rect.width || !rect.height) return 1;
+  return Math.max(1, Math.min(1.65, (rect.width * rect.height) / (1280 * 800)));
 }
 
 // Render Community Pins onto #communityPinLayer across ALL visible hydrated plates/districts
@@ -2206,7 +2263,7 @@ function renderCommunityPins(sharedBoxes = null) {
     if (!det?.lng || !det?.lat) return;
     const key = `${det.c || item?.c || ""}:${det.id || item?.id || ""}`;
     if (!key || key === ":") return;
-    const pt = projectLonLat(det.lng, det.lat);
+    const pt = det._pt || (det._pt = projectLonLat(det.lng, det.lat));
     if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) return;
     const existing = candMap.get(key);
     if (existing && existing.priority >= (extra.priority || 1)) return;
@@ -2270,7 +2327,8 @@ function renderCommunityPins(sharedBoxes = null) {
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   const htmlParts = [];
-  const maxPins = state.scale >= 45 ? 28 : state.scale >= 24 ? 18 : 10;
+  const vpFactor = getViewportLabelFactor();
+  const maxPins = Math.round((state.scale >= 45 ? 34 : state.scale >= 24 ? 22 : 12) * vpFactor);
 
   for (let i = 0; i < candidates.length && htmlParts.length < maxPins; i += 1) {
     const xq = candidates[i];
@@ -2278,7 +2336,7 @@ function renderCommunityPins(sharedBoxes = null) {
     const valStr = isRent && xq.price && typeof estMonthlyRentFromUnit === "function"
       ? fmtRentShort(estMonthlyRentFromUnit(xq.price, xq.estRentYield || effectiveRentYield(nearDist)))
       : (xq.price ? fmtWan(xq.price) : "");
-    const cleanCommName = formatSmartBadgeName(xq.name, 8, nearDist?.city || "");
+    const cleanCommName = formatSmartBadgeName(xq.name, 26, nearDist?.city || "");
     const fullTxt = valStr ? `${cleanCommName} ${valStr}` : cleanCommName;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 11, 800) + 18);
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
@@ -2306,86 +2364,187 @@ function renderCommunityPins(sharedBoxes = null) {
   communityPinLayer.innerHTML = htmlParts.join("");
 }
 
-// Render OSM Residential Compound Polygons (#microFootprintLayer) & Living Amenities (#microPoiLayer)
+// Render OSM Residential Compound Polygons (#microFootprintLayer), On-Parcel Labels (#compoundLabelLayer) & Living Amenities (#microPoiLayer)
+function renderCompoundParcelLabels(vb, inv, placedBoxes, vpFactor) {
+  if (!compoundLabelLayer) return;
+  const minLblScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 20 : 34;
+  if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size) {
+    if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
+    return;
+  }
+
+  const pinNormSet = new Set();
+  for (const pin of renderedCommPinsByKey.values()) {
+    const nm = normalizeCommName(pin.name);
+    if (nm) pinNormSet.add(nm);
+  }
+  const pxScale = (typeof viewMetrics === "function" ? (viewMetrics().scale || 1) : 1) * state.scale;
+  const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
+  const cands = [];
+  for (const c of renderedCompoundsByKey.values()) {
+    if (!c.cPt || c.cPt.x < vb.minX || c.cPt.x > vb.maxX || c.cPt.y < vb.minY || c.cPt.y > vb.maxY) continue;
+    const norm = c._norm || (c._norm = normalizeCommName(c.name));
+    if (norm && pinNormSet.has(norm)) continue;
+    const sp = c.projSpan || { w: 0, h: 0 };
+    const spanPx = Math.max(sp.w, sp.h) * pxScale;
+    const minSpanPx = state.scale >= 320 ? 12 : state.scale >= 160 ? 6 : 3.0;
+    if (spanPx < (c.isMatched ? minSpanPx * 0.6 : minSpanPx)) continue;
+    cands.push({ c, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
+  }
+  if (!cands.length) {
+    if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
+    return;
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const maxLabels = Math.round((state.scale >= 65 ? 42 : 26) * (vpFactor || 1));
+  const parts = [];
+  const usedNorms = new Set(pinNormSet);
+
+  for (let i = 0; i < cands.length && parts.length < maxLabels; i += 1) {
+    const c = cands[i].c;
+    const norm = c._norm;
+    if (norm && usedNorms.has(norm)) continue;
+    const cleanN = formatSmartBadgeName(c.name, 26, c.dist?.city || "");
+    if (!cleanN) continue;
+    const valStr = isRent && c.unitPrice && typeof estMonthlyRentFromUnit === "function"
+      ? fmtRentShort(estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist)))
+      : (c.unitPrice ? fmtWan(c.unitPrice) : "");
+    const fullTxt = valStr ? `${cleanN} ${valStr}` : cleanN;
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 760) + 14);
+    const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
+    const box = { minX: sx - w / 2 - 2.5, maxX: sx + w / 2 + 2.5, minY: sy - 10, maxY: sy + 10 };
+    let hit = false;
+    for (let j = 0; j < placedBoxes.length; j += 1) {
+      const b = placedBoxes[j];
+      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+    }
+    if (hit) continue;
+    placedBoxes.push(box);
+    if (norm) usedNorms.add(norm);
+    const labelMarkup = valStr
+      ? `${escapeHtml(cleanN)} <tspan class="compLabelVal">${escapeHtml(valStr)}</tspan>`
+      : escapeHtml(cleanN);
+    parts.push(
+      '<g class="compLabelNode' + (c.isMatched ? " matched" : "") + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-8.5" width="' + w + '" height="17" rx="5"></rect>' +
+      '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
+    );
+  }
+  compoundLabelLayer.innerHTML = parts.join("");
+}
+
 function renderMicroFootprintsAndPois(sharedBoxes = null) {
   if (!microFootprintLayer || !microPoiLayer) return;
-  renderedCompoundsByKey.clear();
-  renderedPoisByKey.clear();
+  const minCompScale = (typeof regionBgMode !== "undefined" && regionBgMode === "micro") ? 16 : 24;
 
-  if (!fineModeEnabled || state.scale < 24 || !microCellCache.size) {
+  if (!fineModeEnabled || state.scale < minCompScale || !microCellCache.size) {
+    renderedCompoundsByKey.clear();
+    renderedPoisByKey.clear();
+    lastMicroPolySig = "";
+    lastMicroPolyBounds = null;
     if (microFootprintLayer.innerHTML) microFootprintLayer.innerHTML = "";
+    if (compoundLabelLayer && compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
     if (microPoiLayer.innerHTML) microPoiLayer.innerHTML = "";
     return;
   }
 
   const vb = visibleContentBounds();
   const inv = 1 / state.scale;
-  const polyParts = [];
-  const seenComp = new Set();
+  const vpFactor = getViewportLabelFactor();
   const distVer = (typeof loadedDetailSources !== "undefined" ? loadedDetailSources.size : 0) + ":" + (typeof coveredProvinces !== "undefined" ? coveredProvinces.size : 0);
+  const colorSig = `${typeof metricMode !== "undefined" ? metricMode : ""}:${typeof rentLayout !== "undefined" ? rentLayout : ""}:${typeof timelineActive !== "undefined" && timelineActive ? tlIndex + tlMode : ""}:${typeof colorScaleMode !== "undefined" ? colorScaleMode : "g"}:${typeof dynamicColorCfg !== "undefined" && dynamicColorCfg ? `${dynamicColorCfg.rangeLow}:${dynamicColorCfg.rangeHigh}` : ""}`;
+  const polySig = `${microDataVersion}:${fangNormVersion}:${colorSig}:${selectedMicroCompound?.key || ""}:${distVer}`;
+  const polyCacheHit = Boolean(
+    lastMicroPolySig === polySig &&
+    lastMicroPolyBounds &&
+    vb.minX >= lastMicroPolyBounds.minX &&
+    vb.maxX <= lastMicroPolyBounds.maxX &&
+    vb.minY >= lastMicroPolyBounds.minY &&
+    vb.maxY <= lastMicroPolyBounds.maxY &&
+    renderedCompoundsByKey.size > 0
+  );
 
-  for (const cell of microCellCache.values()) {
-    for (let i = 0; i < (cell.res?.length || 0); i += 1) {
-      const comp = cell.res[i];
-      if (!comp?.pts || comp.pts.length < 3 || !comp.center) continue;
-      // Compute & cache projected center + SVG polygon path ONCE per compound
-      const cPt = comp._cPt || (comp._cPt = projectLonLat(comp.center[0], comp.center[1]));
-      if (cPt.x < vb.minX - 0.5 || cPt.x > vb.maxX + 0.5 || cPt.y < vb.minY - 0.5 || cPt.y > vb.maxY + 0.5) continue;
-      const cKey = comp._key || (comp._key = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`);
-      if (seenComp.has(cKey)) continue;
-      seenComp.add(cKey);
+  if (!polyCacheHit) {
+    renderedCompoundsByKey.clear();
+    const padX = (vb.maxX - vb.minX) * 0.30;
+    const padY = (vb.maxY - vb.minY) * 0.30;
+    const padVb = { minX: vb.minX - padX, maxX: vb.maxX + padX, minY: vb.minY - padY, maxY: vb.maxY + padY };
+    const polyParts = [];
+    const seenComp = new Set();
 
-      if (comp._distVer !== distVer) {
-        const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
-        comp._distId = nd?.id || "";
-        comp._distVer = distVer;
-      }
-      const nearDist = comp._distId ? placeById.get(comp._distId) : null;
+    for (const cell of microCellCache.values()) {
+      for (let i = 0; i < (cell.res?.length || 0); i += 1) {
+        const comp = cell.res[i];
+        if (!comp?.pts || comp.pts.length < 3 || !comp.center) continue;
+        // Compute & cache projected center + SVG polygon path + projected span ONCE per compound
+        const cPt = comp._cPt || (comp._cPt = projectLonLat(comp.center[0], comp.center[1]));
+        if (cPt.x < padVb.minX - 0.5 || cPt.x > padVb.maxX + 0.5 || cPt.y < padVb.minY - 0.5 || cPt.y > padVb.maxY + 0.5) continue;
+        const cKey = comp._key || (comp._key = `${comp.name}:${comp.center[0].toFixed(4)}:${comp.center[1].toFixed(4)}`);
+        if (seenComp.has(cKey)) continue;
+        seenComp.add(cKey);
 
-      if (comp._matchVer !== fangNormVersion) {
-        comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
-        comp._matchVer = fangNormVersion;
-      }
-      const matched = comp._match;
-      const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
-      const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
-      const fillCol = unitPrice
-        ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
-        : "#38bdf8";
-
-      let d = comp._d;
-      if (!d) {
-        d = "";
-        for (let j = 0; j < comp.pts.length; j += 1) {
-          const pt = projectLonLat(comp.pts[j][0], comp.pts[j][1]);
-          d += (j === 0 ? "M" : "L") + pt.x.toFixed(4) + " " + pt.y.toFixed(4);
+        if (comp._distVer !== distVer) {
+          const nd = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(cPt.x, cPt.y) : null;
+          comp._distId = nd?.id || "";
+          comp._distVer = distVer;
         }
-        d += "Z";
-        comp._d = d;
+        const nearDist = comp._distId ? placeById.get(comp._distId) : null;
+
+        if (comp._matchVer !== fangNormVersion) {
+          comp._match = findMatchingFangCommunityForName(comp.name, nearDist);
+          comp._matchVer = fangNormVersion;
+        }
+        const matched = comp._match;
+        const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
+        const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
+        const fillCol = unitPrice
+          ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
+          : "#38bdf8";
+
+        let d = comp._d;
+        if (!d || !comp._projSpan) {
+          d = "";
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (let j = 0; j < comp.pts.length; j += 1) {
+            const pt = projectLonLat(comp.pts[j][0], comp.pts[j][1]);
+            if (pt.x < minX) minX = pt.x;
+            if (pt.x > maxX) maxX = pt.x;
+            if (pt.y < minY) minY = pt.y;
+            if (pt.y > maxY) maxY = pt.y;
+            d += (j === 0 ? "M" : "L") + pt.x.toFixed(4) + " " + pt.y.toFixed(4);
+          }
+          d += "Z";
+          comp._d = d;
+          comp._projSpan = { w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+        }
+
+        const isAct = Boolean(selectedMicroCompound && selectedMicroCompound.key === cKey);
+        renderedCompoundsByKey.set(cKey, {
+          key: cKey,
+          name: comp.name,
+          center: comp.center,
+          cPt,
+          d,
+          projSpan: comp._projSpan,
+          dist: nearDist,
+          plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (zoneHit?.plateIdx ?? -1),
+          plateName: matched?.plateName || zoneHit?.plate?.n || "",
+          unitPrice,
+          matchedItem: matched?.item || null,
+          matchedDetail: matched?.detail || null,
+          isMatched: Boolean(matched),
+        });
+        polyParts.push('<path class="resCompound' + (matched ? " matched" : "") + (isAct ? " active" : "") + '" data-compkey="' + escapeHtml(cKey) + '" d="' + d + '" fill="' + fillCol + '"></path>');
       }
-
-      const isAct = Boolean(selectedMicroCompound && selectedMicroCompound.key === cKey);
-      renderedCompoundsByKey.set(cKey, {
-        key: cKey,
-        name: comp.name,
-        center: comp.center,
-        cPt,
-        d,
-        dist: nearDist,
-        plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (zoneHit?.plateIdx ?? -1),
-        plateName: matched?.plateName || zoneHit?.plate?.n || "",
-        unitPrice,
-        matchedItem: matched?.item || null,
-        matchedDetail: matched?.detail || null,
-        isMatched: Boolean(matched),
-      });
-      polyParts.push('<path class="resCompound' + (isAct ? " active" : "") + '" data-compkey="' + escapeHtml(cKey) + '" d="' + d + '" fill="' + fillCol + '"></path>');
     }
+    microFootprintLayer.innerHTML = polyParts.join("");
+    lastMicroPolySig = polySig;
+    lastMicroPolyBounds = padVb;
+    if (typeof applyMicroLayerFilterDimming === "function") applyMicroLayerFilterDimming();
   }
-  microFootprintLayer.innerHTML = polyParts.join("");
-  if (typeof applyMicroLayerFilterDimming === "function") applyMicroLayerFilterDimming();
 
-  // Render crisp, zero-overflow living amenity badges sharing the unified screen collision registry
+  // Render crisp, full-name, zero-overflow living amenity badges sharing the unified screen collision registry
+  renderedPoisByKey.clear();
   const poiParts = [];
   const placedPoiBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
   if (!Array.isArray(sharedBoxes)) {
@@ -2413,10 +2572,10 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     }
   }
   poiCands.sort((a, b) => b.prio - a.prio);
-  const maxPois = state.scale >= 60 ? 34 : 20;
+  const maxPois = Math.round((state.scale >= 60 ? 38 : 24) * vpFactor);
   for (let i = 0; i < poiCands.length && poiParts.length < maxPois; i += 1) {
     const p = poiCands[i];
-    const shortN = p._badge || (p._badge = formatSmartBadgeName(p.name, 8));
+    const shortN = p._badgeFull || (p._badgeFull = formatSmartBadgeName(p.name, 26));
     const txtPx = measureSvgTextPx(shortN, 10, 750);
     const w = Math.ceil(19 + txtPx + 9);
     const sx = state.x + p.pt.x * state.scale, sy = state.y + p.pt.y * state.scale;
@@ -2439,6 +2598,9 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     );
   }
   microPoiLayer.innerHTML = poiParts.join("");
+
+  // Render full-name on-parcel community labels after higher-priority pins, metro & POIs
+  renderCompoundParcelLabels(vb, inv, placedPoiBoxes, vpFactor);
 }
 
 // ============================================================================
@@ -2507,6 +2669,15 @@ function prepareMetroCityGeometry(city) {
   for (let i = 0; i < city.lines.length; i += 1) {
     const ln = city.lines[i];
     ln._d = buildSmoothMetroPath(ln.pts, !!ln.lo);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let p = 0; p < (ln.pts?.length || 0); p += 1) {
+      const pt = projectLonLat(ln.pts[p][0], ln.pts[p][1]);
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    if (Number.isFinite(minX)) ln._bbox = { minX, maxX, minY, maxY };
     const mid = ln.pts[Math.floor(ln.pts.length / 2)];
     ln._midPt = mid ? projectLonLat(mid[0], mid[1]) : null;
   }
@@ -2611,14 +2782,15 @@ function renderMetroNetwork(sharedBoxes = null) {
   }
 
   stCands.sort((a, b) => b.prio - a.prio);
-  const maxStLabels = state.scale >= 55 ? 42 : state.scale >= 24 ? 28 : 16;
+  const vpFactor = getViewportLabelFactor();
+  const maxStLabels = Math.round((state.scale >= 55 ? 44 : state.scale >= 24 ? 30 : 18) * vpFactor);
 
   for (let i = 0; i < stCands.length && labelParts.length < maxStLabels; i += 1) {
     const item = stCands[i];
     const { city, cityIdx, st, si, pt, primaryLn } = item;
     const key = `${cityIdx}:${si}`;
     const lineObjs = st.ls.slice(0, 3).map(li => city.lines[li]).filter(Boolean);
-    const shortName = formatSmartBadgeName(st.n, 7, city.c);
+    const shortName = formatSmartBadgeName(st.n, 22, city.c);
 
     // Measure exact pill width: [badge1][badge2] + stationName + padding (guaranteed 0 overflow!)
     let badgeTotalW = 0;
@@ -2751,7 +2923,7 @@ function onTapMetroStation(mKey) {
     }
   }
   const lnTxt = st.lines.map(l => l.n).join(" / ");
-  showToast(`🚇 ${st.name}站（${lnTxt}）· 已定位周边片区与小区`);
+  showToast(`🚇 ${fmtMetroStationTitle(st.name)}（${lnTxt}）· 已定位周边片区与小区`);
 }
 
 if (metroStationLayer) {
@@ -2876,12 +3048,15 @@ if (microFootprintLayer) {
     if (typeof scheduleHoverRender === "function") {
       scheduleHoverRender(event, () => {
         if (typeof setSubHoverHighlight === "function") setSubHoverHighlight(comp.d, "");
+        const freshDet = comp.matchedItem
+          ? (xqBrowserCache.details[`${comp.matchedItem.c}:${comp.matchedItem.id}`]?.detail || cityShardCache.get(comp.matchedItem.c)?.details?.[comp.matchedItem.id] || comp.matchedDetail)
+          : comp.matchedDetail;
         showRichCommunityTooltip(event, {
           key: `comp:${comp.key}`,
           name: comp.name,
           price: comp.unitPrice,
-          mom: comp.matchedItem?.m || comp.matchedDetail?.mom || "",
-          detail: comp.matchedDetail,
+          mom: comp.matchedItem?.m || freshDet?.mom || "",
+          detail: freshDet,
           dist: comp.dist,
           plateName: comp.plateName,
           lng: comp.center[0],
@@ -3912,9 +4087,11 @@ function updateNavBreadcrumb() {
       crumbs.push({ label: sp.n, action: "plate" });
     }
     if (selectedCommunityDetail?.name) {
-      crumbs.push({ label: selectedCommunityDetail.name.slice(0, 8), action: "xq" });
+      const cn = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(selectedCommunityDetail.name, 24) : selectedCommunityDetail.name;
+      crumbs.push({ label: cn, action: "xq" });
     } else if (typeof selectedMicroCompound !== "undefined" && selectedMicroCompound?.name) {
-      crumbs.push({ label: selectedMicroCompound.name.slice(0, 8), action: "xq" });
+      const cn = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(selectedMicroCompound.name, 24) : selectedMicroCompound.name;
+      crumbs.push({ label: cn, action: "xq" });
     }
   } else if (state.scale >= 24) {
     crumbs.push({ label: "小区与生活圈视野", action: "none" });
@@ -5245,6 +5422,7 @@ const hoverHighlight = document.getElementById("hoverHighlight"), hoverSubHighli
 const tooltip = document.getElementById("tooltip"), selected = document.getElementById("selected"), rows = document.getElementById("rows"), search = document.getElementById("search"), searchClear = document.getElementById("searchClear"), provFilter = document.getElementById("provFilter"), cityLabels = document.getElementById("cityLabels");
 const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter"), legendFilterTipEl = document.getElementById("legendFilterTip");
 const scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
+const bgFocusBtn = document.getElementById("bgFocusBtn"), bgModeAutoBtn = document.getElementById("bgModeAuto"), bgModeMicroBtn = document.getElementById("bgModeMicro"), bgModeMacroBtn = document.getElementById("bgModeMacro"), legendLineSampleEl = document.getElementById("legendLineSample");
 const rangeMinSlider = document.getElementById("rangeMinSlider"), rangeMaxSlider = document.getElementById("rangeMaxSlider"), dualTrackFill = document.getElementById("dualTrackFill"), rangeMinValEl = document.getElementById("rangeMinVal"), rangeMaxValEl = document.getElementById("rangeMaxVal");
 const scaleBadge = document.getElementById("scaleBadge"), toastEl = document.getElementById("toast");
 const compareDock = document.getElementById("compareDock"), compareSheet = document.getElementById("compareSheet"), compareCountEl = document.getElementById("compareCount");
@@ -5302,6 +5480,8 @@ let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowM
 let colorScaleMode = "global"; // "global" | "viewport" | "custom"
 let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
 let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
+let regionBgMode = "auto"; // "auto" | "micro" | "macro"
+let customOpacityTouched = false, lastFocusMix = 0;
 const mountedDistrictClips = new Set();
 let lastStreetZoneKey = "";
 let detailDatasetEls = [], rowEls = [], underlaySealItems = [], coveredProvinces = new Set();
@@ -5623,6 +5803,7 @@ function fastRecolorVisibleMap() {
       const c = renderedCompoundsByKey.get(el.dataset.compkey);
       if (c?.unitPrice) el.setAttribute("fill", metricColorForUnitPrice(c.unitPrice, c.dist));
     }
+    if (typeof lastMicroPolySig !== "undefined") lastMicroPolySig = "";
   }
   if (streetPlateLayer) {
     const nodes = streetPlateLayer.querySelectorAll(".plateNode");
@@ -5897,7 +6078,7 @@ function medianNum(arr) {
   return s[Math.floor(s.length / 2)];
 }
 
-function updateKPIs(filteredList) {
+function updateKPIs(filteredList, opts = {}) {
   const hasExplicitFilter = Boolean(search.value.trim() || provFilter.value || budgetActive || smartActive || activeBin >= 0 || scopeMode !== "all");
   let sample = [];
   let scopeLabel = "全国城市基准 (372城)";
@@ -5955,7 +6136,7 @@ function updateKPIs(filteredList) {
     document.getElementById("kpiPti").textContent = medI ? medI.toFixed(1) + " 年" : "--";
     document.getElementById("kpiCount").textContent = fmt(sample.length) + " 个";
   }
-  updateLegendDistBar(sample);
+  if (!opts || !opts.skipDistBar) updateLegendDistBar(sample);
 }
 
 async function ensureTrendsLoaded() {
@@ -6476,11 +6657,68 @@ function copyShareLink(r) {
   }
 }
 
-function applyOverlayOpacity() {
+function computeMicroFocusMix() {
+  if (!fineModeEnabled || regionBgMode === "macro") return 0;
+  if (regionBgMode === "micro") return state.scale >= 14 ? 1 : 0;
+  const compCnt = typeof renderedCompoundsByKey !== "undefined" ? renderedCompoundsByKey.size : 0;
+  const pinCnt = typeof renderedCommPinsByKey !== "undefined" ? renderedCommPinsByKey.size : 0;
+  if (state.scale <= 22 || (compCnt < 2 && pinCnt < 4)) return 0;
+  const zoomT = Math.max(0, Math.min(1, (state.scale - 22) / 22));
+  const dataW = compCnt >= 4 ? 1 : compCnt >= 1 ? 0.85 : 0.45;
+  return zoomT * dataW;
+}
+
+function updateEffectiveLayerOpacities() {
+  const mix = computeMicroFocusMix();
+  lastFocusMix = mix;
+  const baseMacro = (tilesVisible || customOpacityTouched) ? overlayOpacity : Math.max(overlayOpacity, 0.86);
+  let effMacro = overlayOpacity <= 0.005 ? 0 : baseMacro * (1 - mix);
+  if (effMacro < 0.012) effMacro = 0;
   document.documentElement.style.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
-  const compFill = overlayOpacity <= 0.01 ? 0 : Math.min(0.52, 0.10 + overlayOpacity * 0.40);
-  document.documentElement.style.setProperty("--compound-fill-opacity", compFill.toFixed(3));
+  document.documentElement.style.setProperty("--effective-overlay-opacity", effMacro.toFixed(3));
+  const opMul = overlayOpacity <= 0.005 ? 0 : Math.max(0.35, Math.min(1.85, overlayOpacity / 0.30));
+  const baseComp = tilesVisible ? (0.24 + 0.28 * mix) : (0.30 + 0.34 * mix);
+  const effComp = opMul === 0 ? 0 : Math.min(0.85, baseComp * opMul);
+  document.documentElement.style.setProperty("--compound-fill-opacity", effComp.toFixed(3));
+  document.documentElement.style.setProperty("--street-border-opacity", (0.76 - 0.42 * mix).toFixed(2));
+  if (mapShell) mapShell.classList.toggle("microFocusActive", mix >= 0.55);
+
+  if (bgFocusBtn) {
+    const isFocusOn = mix >= 0.55 || regionBgMode === "micro";
+    bgFocusBtn.classList.toggle("bgFocusActive", isFocusOn);
+    bgFocusBtn.classList.toggle("active", regionBgMode === "macro");
+    if (regionBgMode === "micro") bgFocusBtn.textContent = "底色:仅小区";
+    else if (regionBgMode === "macro") bgFocusBtn.textContent = "底色:常显";
+    else bgFocusBtn.textContent = mix >= 0.55 ? "已淡出底色·聚焦小区" : "底色:自动淡出";
+  }
+  if (legendLineSampleEl) legendLineSampleEl.style.display = mix >= 0.55 ? "none" : "";
+  if (bgModeAutoBtn) bgModeAutoBtn.classList.toggle("active", regionBgMode === "auto");
+  if (bgModeMicroBtn) bgModeMicroBtn.classList.toggle("active", regionBgMode === "micro");
+  if (bgModeMacroBtn) bgModeMacroBtn.classList.toggle("active", regionBgMode === "macro");
+}
+
+function setRegionBgMode(nextMode, silent = false) {
+  if (nextMode !== "auto" && nextMode !== "micro" && nextMode !== "macro") return;
+  regionBgMode = nextMode;
+  if (typeof lastMicroPolySig !== "undefined") lastMicroPolySig = "";
+  updateEffectiveLayerOpacities();
+  if (nextMode === "micro" && typeof ensureViewportMicroArea === "function" && state.scale >= 16) {
+    ensureViewportMicroArea();
+  }
+  scheduleTransform({ forceLabels: true });
+  if (!silent) {
+    const msg = nextMode === "auto"
+      ? "区域底色：自动淡出（放大看小区时自动关闭大区底色）"
+      : nextMode === "micro"
+        ? "区域底色：仅看小区色（已关闭大区域背景填充）"
+        : "区域底色：始终保留（放大时继续叠加区县与街道底色）";
+    showToast(msg);
+  }
+}
+
+function applyOverlayOpacity() {
   overlayOpacityValue.textContent = Math.round(overlayOpacity * 100) + "%";
+  updateEffectiveLayerOpacities();
 }
 function applyLabelScale() {
   document.documentElement.style.setProperty("--label-scale", labelScale.toFixed(2));
@@ -7006,7 +7244,8 @@ function renderStreetSubRegions(vbOverride = null) {
 
   for (let i = 0; i < places.length; i += 1) {
     const r = places[i];
-    if (!r.sk || r.dataLevel === "city" || !r.el || r.el.closest(".hidden")) continue;
+    if (!r.sk || r.dataLevel === "city" || !r.el || !coveredProvinces.has(r.province)) continue;
+    if (r.cx < vb.minX - 32 || r.cx > vb.maxX + 32 || r.cy < vb.minY - 32 || r.cy > vb.maxY + 32) continue;
     const geo = getDistrictGeoCache(r);
     if (!geo || !intersects(vb, geo.bbox)) continue;
     const screenSpan = Math.max(geo.bbox.maxX - geo.bbox.minX, geo.bbox.maxY - geo.bbox.minY) * pxScale;
@@ -7082,7 +7321,8 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
   const visibleDists = [];
   for (let i = 0; i < places.length; i += 1) {
     const r = places[i];
-    if (!r.sk || r.dataLevel === "city" || !r.el || r.el.closest(".hidden")) continue;
+    if (!r.sk || r.dataLevel === "city" || !r.el || !coveredProvinces.has(r.province)) continue;
+    if (r.cx < vb.minX - 32 || r.cx > vb.maxX + 32 || r.cy < vb.minY - 32 || r.cy > vb.maxY + 32) continue;
     const geo = getDistrictGeoCache(r);
     if (!geo || !intersects(vb, geo.bbox)) continue;
     const subInfo = getDistrictSubItems(r);
@@ -7119,7 +7359,7 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       const capVal = pl.isOfficialOnly
         ? ""
         : (isRentCap ? fmtRentShort(estMonthlyRentFromUnit(pl.p, effectiveRentYield(r))) : fmtWan(pl.p));
-      const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 8, r.city) : pl.n;
+      const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 22, r.city) : pl.n;
       const txt = capVal ? `${cleanPlName} ${capVal}` : cleanPlName;
       const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11, 780) : Math.ceil(txt.length * 10.5);
       const capW = Math.ceil(15.5 + txtPx + 9);
@@ -7163,11 +7403,16 @@ function updateVisibleLabels(sharedBoxes = null) {
     cityLabels.style.display = "none";
     labelItems.forEach(item => { if (!item.isCity) item.el.style.display = "none"; });
     if (streetPlateLayer) streetPlateLayer.innerHTML = "";
+    if (typeof compoundLabelLayer !== "undefined" && compoundLabelLayer) compoundLabelLayer.innerHTML = "";
     return placedBoxes;
   }
   cityLabels.style.display = state.scale < 2.6 ? "" : "none";
   const vb = visibleContentBounds();
   const inverse = 1 / state.scale;
+  const hideMacroDistLabels = fineModeEnabled && state.scale >= 36 && (
+    regionBgMode === "micro" ||
+    (regionBgMode === "auto" && (lastFocusMix >= 0.65 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 2)))
+  );
   const candidates = [];
 
   for (let i = 0; i < labelItems.length; i += 1) {
@@ -7178,16 +7423,23 @@ function updateVisibleLabels(sharedBoxes = null) {
       }
       continue;
     }
+    if (hideMacroDistLabels) {
+      if (item.el.style.display !== "none") item.el.style.display = "none";
+      continue;
+    }
     // Hide base city label once detail district layer is visible over that province
     if (!item.isDetail && fineModeEnabled && coveredProvinces.has(item.place?.province) && state.scale >= 4.4) {
-      item.el.style.display = "none";
+      if (item.el.style.display !== "none") item.el.style.display = "none";
+      continue;
+    }
+    if (item.isDetail && (!fineModeEnabled || state.scale < 2.8 || !coveredProvinces.has(item.place?.province))) {
+      if (item.el.style.display !== "none") item.el.style.display = "none";
       continue;
     }
     if (state.scale < item.minScale || item.x < vb.minX || item.x > vb.maxX || item.y < vb.minY || item.y > vb.maxY) {
       if (item.el.style.display !== "none") item.el.style.display = "none";
       continue;
     }
-    if (item.el.closest(".hidden")) continue;
     candidates.push(item);
   }
 
@@ -7203,8 +7455,8 @@ function updateVisibleLabels(sharedBoxes = null) {
     const item = candidates[i];
     const sx = state.x + item.x * state.scale;
     const sy = state.y + item.y * state.scale;
-    const textLen = (item.el.textContent || "").length;
-    const halfW = (textLen * fontPx * 0.42) + 4;
+    const txt = item.el.textContent || "";
+    const halfW = (typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, fontPx, 750) * 0.5 : txt.length * fontPx * 0.52) + 4;
     const halfH = fontPx * 0.68 + 2;
     const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
     let collided = false;
@@ -7292,7 +7544,7 @@ function renderCommuteOverlay(hoverSvgPt = null) {
   commuteRingLayer.innerHTML = html;
 
   if (commuteOriginLayer) {
-    const shortOrigin = String(name || "起点").slice(0, 8);
+    const shortOrigin = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(name || "起点", 22) : String(name || "起点").slice(0, 22);
     const tagTxt = `起点·${shortOrigin} (可拖)`;
     const tagW = Math.ceil((typeof measureSvgTextPx === "function" ? measureSvgTextPx(tagTxt, 11, 800) : tagTxt.length * 10) + 18);
     commuteOriginLayer.innerHTML =
@@ -7321,16 +7573,17 @@ function applyTransform(options = {}) {
   renderStreetSubRegions();
   const sharedPlacedBoxes = [];
   if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
-  updateVisibleLabels(sharedPlacedBoxes);
   if (typeof renderMetroNetwork === "function") renderMetroNetwork(sharedPlacedBoxes);
+  updateVisibleLabels(sharedPlacedBoxes);
   if (typeof renderMicroFootprintsAndPois === "function") renderMicroFootprintsAndPois(sharedPlacedBoxes);
+  updateEffectiveLayerOpacities();
   updateViewportAdaptiveScale(false);
   if (typeof scheduleViewportCommunityHydration === "function") scheduleViewportCommunityHydration();
   if (typeof scheduleViewportMicroArea === "function") scheduleViewportMicroArea();
   if (!commuteActive) renderCommuteOverlay();
   updateScaleBadge();
   if (typeof updateNavBreadcrumb === "function") updateNavBreadcrumb();
-  if (kpiViewportLinked) updateKPIs();
+  if (kpiViewportLinked) updateKPIs(null, { skipDistBar: colorScaleMode !== "global" });
   if (tilesVisible || lastTileKey) requestTileUpdate(!!options.immediateTiles);
 }
 
@@ -7358,8 +7611,7 @@ function zoom(factor, clientX, clientY) {
   state.y = anchor.y - content.y * nextScale;
   state.scale = nextScale;
   scheduleTransform({ deferHeavy: true });
-  queueLabelSettle();
-  queueViewportSettle();
+  queueViewportSettle(115);
 }
 function cancelMoveAnimation() { moveAnimationToken += 1; }
 function animateToState(target, duration = 560) {
@@ -7860,7 +8112,7 @@ function showRichMetroTooltip(event, st) {
   tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(crumb || `${st.city} 轨道交通`) + '</span>' + badgeHtml + '</div>' +
-    '<div class="tipTitleRow"><strong>' + escapeHtml(st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(st.name) : st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
     '<div class="tipAmenityRow" style="margin:0 0 6px">' + lineChips + '</div>' +
     buildBuyRentGridHtml(refPrice, nearDist, { showRelMeter: true }) +
     (nearComms.length
@@ -8234,7 +8486,7 @@ function renderRows(filterText = "", keepLimit = false) {
     const mainCl = hit.lines[0]?.cl || "#0284c7";
     return '<div class="row metroHitRow" data-metro-hit="' + idx + '">' +
       '<span class="rankNum">轨</span>' +
-      '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(hit.name + "站") + "</span>" +
+      '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站") + "</span>" +
       '<span class="metroLineChip" style="background:' + mainCl + '">' + escapeHtml(lnTxt || "地铁") + "</span>" +
       '<span class="price">' + (hit.hub ? "枢纽" : hit.transfer ? "换乘" : "站点") + "</span>" +
       '<span class="rowDelta"></span>' +
@@ -8296,7 +8548,7 @@ rows.addEventListener("click", e => {
     if (hit) {
       if (typeof metroVisible !== "undefined" && !metroVisible && toggleMetroButton) toggleMetroButton.click();
       focusLonLat(hit.lon, hit.lat, Math.max(state.scale, 34), true);
-      showToast(`🚇 已定位 ${hit.city}·${hit.name}站`);
+      showToast(`🚇 已定位 ${hit.city}·${typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站"}`);
     }
     return;
   }
@@ -8414,7 +8666,7 @@ function endPointer(event) {
         let customLbl = "";
         if (candidate.mKey && typeof renderedMetroStationsByKey !== "undefined") {
           const mst = renderedMetroStationsByKey.get(candidate.mKey);
-          if (mst) customLbl = `${mst.name}站`;
+          if (mst) customLbl = typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(mst.name) : `${mst.name}站`;
         } else if (candidate.compKey && typeof renderedCompoundsByKey !== "undefined") {
           const cmp = renderedCompoundsByKey.get(candidate.compKey);
           if (cmp) customLbl = cmp.name;
@@ -8555,7 +8807,7 @@ window.addEventListener("pointermove", event => {
     if (!pinch) beginPinch();
     const nextScale = Math.max(minScale, Math.min(maxScale, (pinch.scale * pointerDistance(points[0], points[1])) / pinch.distance));
     state.x = anchor.x - pinch.content.x * nextScale; state.y = anchor.y - pinch.content.y * nextScale; state.scale = nextScale;
-    scheduleTransform({ deferHeavy: true }); queueLabelSettle(); queueViewportSettle();
+    scheduleTransform({ deferHeavy: true }); queueViewportSettle(115);
     return;
   }
   if (!dragging) return;
@@ -8604,8 +8856,18 @@ toggleTilesButton.onclick = () => {
   tilesVisible = !tilesVisible;
   toggleTilesButton.classList.toggle("active", tilesVisible);
   mapShell.classList.toggle("mapTilesOn", tilesVisible);
+  updateEffectiveLayerOpacities();
   requestTileUpdate(true);
 };
+if (bgFocusBtn) {
+  bgFocusBtn.onclick = () => {
+    const next = regionBgMode === "auto" ? "micro" : regionBgMode === "micro" ? "macro" : "auto";
+    setRegionBgMode(next);
+  };
+}
+if (bgModeAutoBtn) bgModeAutoBtn.onclick = () => setRegionBgMode("auto");
+if (bgModeMicroBtn) bgModeMicroBtn.onclick = () => setRegionBgMode("micro");
+if (bgModeMacroBtn) bgModeMacroBtn.onclick = () => setRegionBgMode("macro");
 if (toggleMetroButton) {
   toggleMetroButton.onclick = () => {
     if (typeof metroVisible !== "undefined") {
@@ -8901,6 +9163,7 @@ document.querySelectorAll(".metricTab").forEach(tab => {
 document.querySelectorAll(".presetButton").forEach(btn => btn.addEventListener("click", () => applyPreset(btn.dataset.preset)));
 overlayOpacityInput.addEventListener("input", () => {
   overlayOpacity = Number(overlayOpacityInput.value) / 100;
+  customOpacityTouched = true;
   mapShell.classList.add("customOpacityOn");
   applyOverlayOpacity();
 });

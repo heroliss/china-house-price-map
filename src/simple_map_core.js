@@ -510,7 +510,9 @@ function createInteractiveMap(config) {
     --label-halo: rgba(255, 255, 255, 0.94);
     --hud-shadow: 0 8px 24px rgba(15, 34, 45, 0.11);
     --overlay-opacity: 0.30;
-    --compound-fill-opacity: 0.22;
+    --effective-overlay-opacity: 0.86;
+    --compound-fill-opacity: 0.24;
+    --street-border-opacity: 0.74;
     --label-scale: 1.38;
     --inv-scale: 1;
   }
@@ -660,8 +662,7 @@ function createInteractiveMap(config) {
   /* SVG Map Paths & Labels */
   .detailDataset { transition: opacity 0.16s; }
   .detailDataset.hidden { display: none; }
-  #priceOverlay { transition: opacity 0.15s; }
-  .mapTilesOn #priceOverlay, .customOpacityOn #priceOverlay { opacity: var(--overlay-opacity); }
+  #priceOverlay { opacity: var(--effective-overlay-opacity, var(--overlay-opacity)); transition: opacity 0.22s ease; }
   .region { stroke: var(--region-stroke); stroke-width: 0.85; vector-effect: non-scaling-stroke; paint-order: fill stroke; stroke-linejoin: round; stroke-linecap: round; fill-rule: evenodd; cursor: pointer; transition: opacity 0.14s; }
   svg.dragging .region, .mapShell.isMoving .region { transition: none; pointer-events: none; }
   .coveredByDetail { visibility: hidden; pointer-events: none; }
@@ -677,14 +678,26 @@ function createInteractiveMap(config) {
 
   .streetZone { cursor: pointer; stroke: none; fill-opacity: 0.88; transition: fill-opacity 0.14s; }
   svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none; transition: none; }
-  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: 0.72; vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; }
-  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: 0.78; }
-  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: 0.78; }
+  .streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: var(--street-border-opacity, 0.74); vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; transition: stroke-opacity 0.2s; }
+  .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
+  [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
 
-  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: #0284c7; stroke-width: 1.15; stroke-opacity: 0.78; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.12s, stroke-width 0.12s; }
-  [data-theme="dark"] .resCompound { stroke: #38bdf8; }
-  .resCompound:hover, .resCompound.active { fill-opacity: 0.44; stroke: #fbbf24; stroke-width: 2.1; stroke-opacity: 1; }
+  .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(15, 34, 45, 0.56); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill-opacity 0.16s, stroke-width 0.12s; }
+  [data-theme="dark"] .resCompound { stroke: rgba(226, 241, 252, 0.62); }
+  .microFocusActive .resCompound { stroke: rgba(15, 34, 45, 0.74); stroke-width: 1.38; }
+  [data-theme="dark"] .microFocusActive .resCompound { stroke: rgba(240, 249, 255, 0.78); stroke-width: 1.38; }
+  .resCompound.matched { stroke-width: 1.65; }
+  .resCompound:hover, .resCompound.active { fill-opacity: 0.76 !important; stroke: #fbbf24 !important; stroke-width: 2.4 !important; }
   svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
+
+  .compLabelNode { pointer-events: none; }
+  .compLabelBg { fill: rgba(15, 34, 45, 0.84); stroke: rgba(255, 255, 255, 0.28); stroke-width: 0.9; }
+  [data-theme="light"] .compLabelBg { fill: rgba(255, 255, 255, 0.90); stroke: rgba(15, 34, 45, 0.22); }
+  .compLabelNode.matched .compLabelBg { stroke: var(--brand); stroke-width: 1.2; }
+  .compLabelTxt { font-size: 10px; font-weight: 750; fill: #f1f7fb; }
+  [data-theme="light"] .compLabelTxt { fill: #0f222d; }
+  .compLabelVal { fill: #7dd3fc; font-weight: 800; }
+  [data-theme="light"] .compLabelVal { fill: #085066; }
 
   .microPoiNode { cursor: pointer; }
   svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
@@ -718,10 +731,9 @@ function createInteractiveMap(config) {
   .plateTxt { font-size: 11px; font-weight: 750; fill: var(--ink); pointer-events: none; }
   .plateValSpan { fill: var(--brand-ink); font-weight: 800; }
 
-  .tileBuffer { opacity: 0; transition: opacity 0.16s ease; isolation: isolate; }
+  .tileBuffer { opacity: 0; transition: opacity 0.16s ease; }
   .tileBuffer.active { opacity: 0.92; }
-  [data-theme="dark"] .tileBuffer { filter: brightness(0.78) contrast(1.06) saturate(0.88); }
-  [data-theme="dark"] .tileBuffer.active { opacity: 0.95; }
+  [data-theme="dark"] .tileBuffer.active { opacity: 0.64; }
   .tileImage { opacity: 1; image-rendering: auto; }
 
   /* Legend & South China Sea Inset */
@@ -742,6 +754,12 @@ function createInteractiveMap(config) {
   .scaleModeBtn:hover { border-color: var(--brand); color: var(--ink); }
   .scaleModeBtn.active { border-color: var(--brand); background: var(--brand); color: #ffffff; }
   [data-theme="dark"] .scaleModeBtn.active { color: #06131c; }
+  .bgFocusActive { border-color: #10b981 !important; background: rgba(16, 185, 129, 0.16) !important; color: #047857 !important; }
+  [data-theme="dark"] .bgFocusActive { color: #6ee7b7 !important; background: rgba(16, 185, 129, 0.18) !important; }
+  .bgSegRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ink-secondary); }
+  .bgSegBtns { display: inline-grid; grid-template-columns: repeat(3, 1fr); gap: 3px; flex: 1 1 auto; }
+  .bgSegBtns .scaleModeBtn { height: 25px; padding: 0 4px; text-align: center; border-radius: 7px; }
+  .legendFootLeft { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .homoHintBtn { border: 1px solid var(--accent); background: rgba(217, 119, 6, 0.14); color: var(--accent); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 10.8px; font-weight: 800; cursor: pointer; white-space: nowrap; }
   [data-theme="dark"] .homoHintBtn { color: #fcd34d; background: rgba(251, 191, 36, 0.16); }
   .dualRangeBar { margin-top: 7px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
@@ -1157,6 +1175,7 @@ function createInteractiveMap(config) {
       <div id="displayPopover" class="popoverPanel hudCard">
         <div class="popRow"><label for="labelScale">标注字号</label><input id="labelScale" type="range" min="60" max="190" value="100"><span id="labelScaleValue">100%</span></div>
         <div class="popRow"><label for="overlayOpacity">色块不透明</label><input id="overlayOpacity" type="range" min="0" max="100" value="${config.overlayOpacity ?? 30}"><span id="overlayOpacityValue">${config.overlayOpacity ?? 30}%</span></div>
+        <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
         <div class="popDivider"></div>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleLabels" title="显示或隐藏地图文字标注" aria-label="切换标注">标注显示</button>
@@ -1254,6 +1273,7 @@ function createInteractiveMap(config) {
         <g id="cityLabels">${cityLabels.map(item => `<text class="cityLabel" x="${item.x}" y="${item.y}" text-anchor="middle">${esc(item.label)}</text>`).join("")}</g>
         <g id="detailLabels">${svgRegions.filter(r => r.price).map(r => `<text class="detailLabel" data-id="${r.id}" x="${r.cx}" y="${r.cy}" data-min-scale="${r.labelMinScale}" text-anchor="middle">${detailLabelText(r)}</text>`).join("")}</g>
         <g id="dynamicLabels"></g>
+        <g id="compoundLabelLayer"></g>
         <g id="microPoiLayer"></g>
         <g id="metroStationLayer"></g>
         <g id="streetPlateLayer"></g>
@@ -1286,7 +1306,7 @@ function createInteractiveMap(config) {
         <span id="rangeMaxVal" class="rangeEndVal">9.0万+</span>
       </div>
       <div class="legendFoot">
-        <span>实线：实测 · <i class="dashSample"></i>虚线：沿用市均</span>
+        <span class="legendFootLeft"><button type="button" id="bgFocusBtn" class="scaleModeBtn" title="局部放大时自动淡出大区域背景色，把颜色焦点让给小区地块；点击可手动切换">底色:自动淡出</button><span id="legendLineSample">实线:实测 · <i class="dashSample"></i>市均</span></span>
         <span class="legendHint"><span id="legendFilterTip">拖动首尾滑块或点色块调色差</span><button id="clearBinFilter" class="linkBtn" style="display:none" type="button">重置筛选</button></span>
       </div>
     </div>

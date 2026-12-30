@@ -112,6 +112,7 @@ const hoverHighlight = document.getElementById("hoverHighlight"), hoverSubHighli
 const tooltip = document.getElementById("tooltip"), selected = document.getElementById("selected"), rows = document.getElementById("rows"), search = document.getElementById("search"), searchClear = document.getElementById("searchClear"), provFilter = document.getElementById("provFilter"), cityLabels = document.getElementById("cityLabels");
 const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter"), legendFilterTipEl = document.getElementById("legendFilterTip");
 const scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
+const bgFocusBtn = document.getElementById("bgFocusBtn"), bgModeAutoBtn = document.getElementById("bgModeAuto"), bgModeMicroBtn = document.getElementById("bgModeMicro"), bgModeMacroBtn = document.getElementById("bgModeMacro"), legendLineSampleEl = document.getElementById("legendLineSample");
 const rangeMinSlider = document.getElementById("rangeMinSlider"), rangeMaxSlider = document.getElementById("rangeMaxSlider"), dualTrackFill = document.getElementById("dualTrackFill"), rangeMinValEl = document.getElementById("rangeMinVal"), rangeMaxValEl = document.getElementById("rangeMaxVal");
 const scaleBadge = document.getElementById("scaleBadge"), toastEl = document.getElementById("toast");
 const compareDock = document.getElementById("compareDock"), compareSheet = document.getElementById("compareSheet"), compareCountEl = document.getElementById("compareCount");
@@ -169,6 +170,8 @@ let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowM
 let colorScaleMode = "global"; // "global" | "viewport" | "custom"
 let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
 let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
+let regionBgMode = "auto"; // "auto" | "micro" | "macro"
+let customOpacityTouched = false, lastFocusMix = 0;
 const mountedDistrictClips = new Set();
 let lastStreetZoneKey = "";
 let detailDatasetEls = [], rowEls = [], underlaySealItems = [], coveredProvinces = new Set();
@@ -490,6 +493,7 @@ function fastRecolorVisibleMap() {
       const c = renderedCompoundsByKey.get(el.dataset.compkey);
       if (c?.unitPrice) el.setAttribute("fill", metricColorForUnitPrice(c.unitPrice, c.dist));
     }
+    if (typeof lastMicroPolySig !== "undefined") lastMicroPolySig = "";
   }
   if (streetPlateLayer) {
     const nodes = streetPlateLayer.querySelectorAll(".plateNode");
@@ -764,7 +768,7 @@ function medianNum(arr) {
   return s[Math.floor(s.length / 2)];
 }
 
-function updateKPIs(filteredList) {
+function updateKPIs(filteredList, opts = {}) {
   const hasExplicitFilter = Boolean(search.value.trim() || provFilter.value || budgetActive || smartActive || activeBin >= 0 || scopeMode !== "all");
   let sample = [];
   let scopeLabel = "全国城市基准 (372城)";
@@ -822,7 +826,7 @@ function updateKPIs(filteredList) {
     document.getElementById("kpiPti").textContent = medI ? medI.toFixed(1) + " 年" : "--";
     document.getElementById("kpiCount").textContent = fmt(sample.length) + " 个";
   }
-  updateLegendDistBar(sample);
+  if (!opts || !opts.skipDistBar) updateLegendDistBar(sample);
 }
 
 async function ensureTrendsLoaded() {
@@ -1343,11 +1347,68 @@ function copyShareLink(r) {
   }
 }
 
-function applyOverlayOpacity() {
+function computeMicroFocusMix() {
+  if (!fineModeEnabled || regionBgMode === "macro") return 0;
+  if (regionBgMode === "micro") return state.scale >= 14 ? 1 : 0;
+  const compCnt = typeof renderedCompoundsByKey !== "undefined" ? renderedCompoundsByKey.size : 0;
+  const pinCnt = typeof renderedCommPinsByKey !== "undefined" ? renderedCommPinsByKey.size : 0;
+  if (state.scale <= 22 || (compCnt < 2 && pinCnt < 4)) return 0;
+  const zoomT = Math.max(0, Math.min(1, (state.scale - 22) / 22));
+  const dataW = compCnt >= 4 ? 1 : compCnt >= 1 ? 0.85 : 0.45;
+  return zoomT * dataW;
+}
+
+function updateEffectiveLayerOpacities() {
+  const mix = computeMicroFocusMix();
+  lastFocusMix = mix;
+  const baseMacro = (tilesVisible || customOpacityTouched) ? overlayOpacity : Math.max(overlayOpacity, 0.86);
+  let effMacro = overlayOpacity <= 0.005 ? 0 : baseMacro * (1 - mix);
+  if (effMacro < 0.012) effMacro = 0;
   document.documentElement.style.setProperty("--overlay-opacity", overlayOpacity.toFixed(2));
-  const compFill = overlayOpacity <= 0.01 ? 0 : Math.min(0.52, 0.10 + overlayOpacity * 0.40);
-  document.documentElement.style.setProperty("--compound-fill-opacity", compFill.toFixed(3));
+  document.documentElement.style.setProperty("--effective-overlay-opacity", effMacro.toFixed(3));
+  const opMul = overlayOpacity <= 0.005 ? 0 : Math.max(0.35, Math.min(1.85, overlayOpacity / 0.30));
+  const baseComp = tilesVisible ? (0.24 + 0.28 * mix) : (0.30 + 0.34 * mix);
+  const effComp = opMul === 0 ? 0 : Math.min(0.85, baseComp * opMul);
+  document.documentElement.style.setProperty("--compound-fill-opacity", effComp.toFixed(3));
+  document.documentElement.style.setProperty("--street-border-opacity", (0.76 - 0.42 * mix).toFixed(2));
+  if (mapShell) mapShell.classList.toggle("microFocusActive", mix >= 0.55);
+
+  if (bgFocusBtn) {
+    const isFocusOn = mix >= 0.55 || regionBgMode === "micro";
+    bgFocusBtn.classList.toggle("bgFocusActive", isFocusOn);
+    bgFocusBtn.classList.toggle("active", regionBgMode === "macro");
+    if (regionBgMode === "micro") bgFocusBtn.textContent = "底色:仅小区";
+    else if (regionBgMode === "macro") bgFocusBtn.textContent = "底色:常显";
+    else bgFocusBtn.textContent = mix >= 0.55 ? "已淡出底色·聚焦小区" : "底色:自动淡出";
+  }
+  if (legendLineSampleEl) legendLineSampleEl.style.display = mix >= 0.55 ? "none" : "";
+  if (bgModeAutoBtn) bgModeAutoBtn.classList.toggle("active", regionBgMode === "auto");
+  if (bgModeMicroBtn) bgModeMicroBtn.classList.toggle("active", regionBgMode === "micro");
+  if (bgModeMacroBtn) bgModeMacroBtn.classList.toggle("active", regionBgMode === "macro");
+}
+
+function setRegionBgMode(nextMode, silent = false) {
+  if (nextMode !== "auto" && nextMode !== "micro" && nextMode !== "macro") return;
+  regionBgMode = nextMode;
+  if (typeof lastMicroPolySig !== "undefined") lastMicroPolySig = "";
+  updateEffectiveLayerOpacities();
+  if (nextMode === "micro" && typeof ensureViewportMicroArea === "function" && state.scale >= 16) {
+    ensureViewportMicroArea();
+  }
+  scheduleTransform({ forceLabels: true });
+  if (!silent) {
+    const msg = nextMode === "auto"
+      ? "区域底色：自动淡出（放大看小区时自动关闭大区底色）"
+      : nextMode === "micro"
+        ? "区域底色：仅看小区色（已关闭大区域背景填充）"
+        : "区域底色：始终保留（放大时继续叠加区县与街道底色）";
+    showToast(msg);
+  }
+}
+
+function applyOverlayOpacity() {
   overlayOpacityValue.textContent = Math.round(overlayOpacity * 100) + "%";
+  updateEffectiveLayerOpacities();
 }
 function applyLabelScale() {
   document.documentElement.style.setProperty("--label-scale", labelScale.toFixed(2));
@@ -1873,7 +1934,8 @@ function renderStreetSubRegions(vbOverride = null) {
 
   for (let i = 0; i < places.length; i += 1) {
     const r = places[i];
-    if (!r.sk || r.dataLevel === "city" || !r.el || r.el.closest(".hidden")) continue;
+    if (!r.sk || r.dataLevel === "city" || !r.el || !coveredProvinces.has(r.province)) continue;
+    if (r.cx < vb.minX - 32 || r.cx > vb.maxX + 32 || r.cy < vb.minY - 32 || r.cy > vb.maxY + 32) continue;
     const geo = getDistrictGeoCache(r);
     if (!geo || !intersects(vb, geo.bbox)) continue;
     const screenSpan = Math.max(geo.bbox.maxX - geo.bbox.minX, geo.bbox.maxY - geo.bbox.minY) * pxScale;
@@ -1949,7 +2011,8 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
   const visibleDists = [];
   for (let i = 0; i < places.length; i += 1) {
     const r = places[i];
-    if (!r.sk || r.dataLevel === "city" || !r.el || r.el.closest(".hidden")) continue;
+    if (!r.sk || r.dataLevel === "city" || !r.el || !coveredProvinces.has(r.province)) continue;
+    if (r.cx < vb.minX - 32 || r.cx > vb.maxX + 32 || r.cy < vb.minY - 32 || r.cy > vb.maxY + 32) continue;
     const geo = getDistrictGeoCache(r);
     if (!geo || !intersects(vb, geo.bbox)) continue;
     const subInfo = getDistrictSubItems(r);
@@ -1986,7 +2049,7 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       const capVal = pl.isOfficialOnly
         ? ""
         : (isRentCap ? fmtRentShort(estMonthlyRentFromUnit(pl.p, effectiveRentYield(r))) : fmtWan(pl.p));
-      const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 8, r.city) : pl.n;
+      const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 22, r.city) : pl.n;
       const txt = capVal ? `${cleanPlName} ${capVal}` : cleanPlName;
       const txtPx = typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, 11, 780) : Math.ceil(txt.length * 10.5);
       const capW = Math.ceil(15.5 + txtPx + 9);
@@ -2030,11 +2093,16 @@ function updateVisibleLabels(sharedBoxes = null) {
     cityLabels.style.display = "none";
     labelItems.forEach(item => { if (!item.isCity) item.el.style.display = "none"; });
     if (streetPlateLayer) streetPlateLayer.innerHTML = "";
+    if (typeof compoundLabelLayer !== "undefined" && compoundLabelLayer) compoundLabelLayer.innerHTML = "";
     return placedBoxes;
   }
   cityLabels.style.display = state.scale < 2.6 ? "" : "none";
   const vb = visibleContentBounds();
   const inverse = 1 / state.scale;
+  const hideMacroDistLabels = fineModeEnabled && state.scale >= 36 && (
+    regionBgMode === "micro" ||
+    (regionBgMode === "auto" && (lastFocusMix >= 0.65 || (typeof renderedCompoundsByKey !== "undefined" && renderedCompoundsByKey.size >= 2)))
+  );
   const candidates = [];
 
   for (let i = 0; i < labelItems.length; i += 1) {
@@ -2045,16 +2113,23 @@ function updateVisibleLabels(sharedBoxes = null) {
       }
       continue;
     }
+    if (hideMacroDistLabels) {
+      if (item.el.style.display !== "none") item.el.style.display = "none";
+      continue;
+    }
     // Hide base city label once detail district layer is visible over that province
     if (!item.isDetail && fineModeEnabled && coveredProvinces.has(item.place?.province) && state.scale >= 4.4) {
-      item.el.style.display = "none";
+      if (item.el.style.display !== "none") item.el.style.display = "none";
+      continue;
+    }
+    if (item.isDetail && (!fineModeEnabled || state.scale < 2.8 || !coveredProvinces.has(item.place?.province))) {
+      if (item.el.style.display !== "none") item.el.style.display = "none";
       continue;
     }
     if (state.scale < item.minScale || item.x < vb.minX || item.x > vb.maxX || item.y < vb.minY || item.y > vb.maxY) {
       if (item.el.style.display !== "none") item.el.style.display = "none";
       continue;
     }
-    if (item.el.closest(".hidden")) continue;
     candidates.push(item);
   }
 
@@ -2070,8 +2145,8 @@ function updateVisibleLabels(sharedBoxes = null) {
     const item = candidates[i];
     const sx = state.x + item.x * state.scale;
     const sy = state.y + item.y * state.scale;
-    const textLen = (item.el.textContent || "").length;
-    const halfW = (textLen * fontPx * 0.42) + 4;
+    const txt = item.el.textContent || "";
+    const halfW = (typeof measureSvgTextPx === "function" ? measureSvgTextPx(txt, fontPx, 750) * 0.5 : txt.length * fontPx * 0.52) + 4;
     const halfH = fontPx * 0.68 + 2;
     const box = { minX: sx - halfW, maxX: sx + halfW, minY: sy - halfH, maxY: sy + halfH };
     let collided = false;
@@ -2159,7 +2234,7 @@ function renderCommuteOverlay(hoverSvgPt = null) {
   commuteRingLayer.innerHTML = html;
 
   if (commuteOriginLayer) {
-    const shortOrigin = String(name || "起点").slice(0, 8);
+    const shortOrigin = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(name || "起点", 22) : String(name || "起点").slice(0, 22);
     const tagTxt = `起点·${shortOrigin} (可拖)`;
     const tagW = Math.ceil((typeof measureSvgTextPx === "function" ? measureSvgTextPx(tagTxt, 11, 800) : tagTxt.length * 10) + 18);
     commuteOriginLayer.innerHTML =
@@ -2188,16 +2263,17 @@ function applyTransform(options = {}) {
   renderStreetSubRegions();
   const sharedPlacedBoxes = [];
   if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
-  updateVisibleLabels(sharedPlacedBoxes);
   if (typeof renderMetroNetwork === "function") renderMetroNetwork(sharedPlacedBoxes);
+  updateVisibleLabels(sharedPlacedBoxes);
   if (typeof renderMicroFootprintsAndPois === "function") renderMicroFootprintsAndPois(sharedPlacedBoxes);
+  updateEffectiveLayerOpacities();
   updateViewportAdaptiveScale(false);
   if (typeof scheduleViewportCommunityHydration === "function") scheduleViewportCommunityHydration();
   if (typeof scheduleViewportMicroArea === "function") scheduleViewportMicroArea();
   if (!commuteActive) renderCommuteOverlay();
   updateScaleBadge();
   if (typeof updateNavBreadcrumb === "function") updateNavBreadcrumb();
-  if (kpiViewportLinked) updateKPIs();
+  if (kpiViewportLinked) updateKPIs(null, { skipDistBar: colorScaleMode !== "global" });
   if (tilesVisible || lastTileKey) requestTileUpdate(!!options.immediateTiles);
 }
 
@@ -2225,8 +2301,7 @@ function zoom(factor, clientX, clientY) {
   state.y = anchor.y - content.y * nextScale;
   state.scale = nextScale;
   scheduleTransform({ deferHeavy: true });
-  queueLabelSettle();
-  queueViewportSettle();
+  queueViewportSettle(115);
 }
 function cancelMoveAnimation() { moveAnimationToken += 1; }
 function animateToState(target, duration = 560) {
@@ -2727,7 +2802,7 @@ function showRichMetroTooltip(event, st) {
   tooltipPlaceId = tipKey;
   tooltip.innerHTML =
     '<div class="tipCrumb"><span>' + escapeHtml(crumb || `${st.city} 轨道交通`) + '</span>' + badgeHtml + '</div>' +
-    '<div class="tipTitleRow"><strong>' + escapeHtml(st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(st.name) : st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
     '<div class="tipAmenityRow" style="margin:0 0 6px">' + lineChips + '</div>' +
     buildBuyRentGridHtml(refPrice, nearDist, { showRelMeter: true }) +
     (nearComms.length
@@ -3101,7 +3176,7 @@ function renderRows(filterText = "", keepLimit = false) {
     const mainCl = hit.lines[0]?.cl || "#0284c7";
     return '<div class="row metroHitRow" data-metro-hit="' + idx + '">' +
       '<span class="rankNum">轨</span>' +
-      '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(hit.name + "站") + "</span>" +
+      '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站") + "</span>" +
       '<span class="metroLineChip" style="background:' + mainCl + '">' + escapeHtml(lnTxt || "地铁") + "</span>" +
       '<span class="price">' + (hit.hub ? "枢纽" : hit.transfer ? "换乘" : "站点") + "</span>" +
       '<span class="rowDelta"></span>' +
@@ -3163,7 +3238,7 @@ rows.addEventListener("click", e => {
     if (hit) {
       if (typeof metroVisible !== "undefined" && !metroVisible && toggleMetroButton) toggleMetroButton.click();
       focusLonLat(hit.lon, hit.lat, Math.max(state.scale, 34), true);
-      showToast(`🚇 已定位 ${hit.city}·${hit.name}站`);
+      showToast(`🚇 已定位 ${hit.city}·${typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站"}`);
     }
     return;
   }
@@ -3281,7 +3356,7 @@ function endPointer(event) {
         let customLbl = "";
         if (candidate.mKey && typeof renderedMetroStationsByKey !== "undefined") {
           const mst = renderedMetroStationsByKey.get(candidate.mKey);
-          if (mst) customLbl = `${mst.name}站`;
+          if (mst) customLbl = typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(mst.name) : `${mst.name}站`;
         } else if (candidate.compKey && typeof renderedCompoundsByKey !== "undefined") {
           const cmp = renderedCompoundsByKey.get(candidate.compKey);
           if (cmp) customLbl = cmp.name;
@@ -3422,7 +3497,7 @@ window.addEventListener("pointermove", event => {
     if (!pinch) beginPinch();
     const nextScale = Math.max(minScale, Math.min(maxScale, (pinch.scale * pointerDistance(points[0], points[1])) / pinch.distance));
     state.x = anchor.x - pinch.content.x * nextScale; state.y = anchor.y - pinch.content.y * nextScale; state.scale = nextScale;
-    scheduleTransform({ deferHeavy: true }); queueLabelSettle(); queueViewportSettle();
+    scheduleTransform({ deferHeavy: true }); queueViewportSettle(115);
     return;
   }
   if (!dragging) return;
@@ -3471,8 +3546,18 @@ toggleTilesButton.onclick = () => {
   tilesVisible = !tilesVisible;
   toggleTilesButton.classList.toggle("active", tilesVisible);
   mapShell.classList.toggle("mapTilesOn", tilesVisible);
+  updateEffectiveLayerOpacities();
   requestTileUpdate(true);
 };
+if (bgFocusBtn) {
+  bgFocusBtn.onclick = () => {
+    const next = regionBgMode === "auto" ? "micro" : regionBgMode === "micro" ? "macro" : "auto";
+    setRegionBgMode(next);
+  };
+}
+if (bgModeAutoBtn) bgModeAutoBtn.onclick = () => setRegionBgMode("auto");
+if (bgModeMicroBtn) bgModeMicroBtn.onclick = () => setRegionBgMode("micro");
+if (bgModeMacroBtn) bgModeMacroBtn.onclick = () => setRegionBgMode("macro");
 if (toggleMetroButton) {
   toggleMetroButton.onclick = () => {
     if (typeof metroVisible !== "undefined") {
@@ -3768,6 +3853,7 @@ document.querySelectorAll(".metricTab").forEach(tab => {
 document.querySelectorAll(".presetButton").forEach(btn => btn.addEventListener("click", () => applyPreset(btn.dataset.preset)));
 overlayOpacityInput.addEventListener("input", () => {
   overlayOpacity = Number(overlayOpacityInput.value) / 100;
+  customOpacityTouched = true;
   mapShell.classList.add("customOpacityOn");
   applyOverlayOpacity();
 });
