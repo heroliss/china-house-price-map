@@ -5,6 +5,8 @@
 const communityPinLayer = document.getElementById("communityPinLayer");
 const microFootprintLayer = document.getElementById("microFootprintLayer");
 const microPoiLayer = document.getElementById("microPoiLayer");
+const metroLineLayer = document.getElementById("metroLineLayer");
+const metroStationLayer = document.getElementById("metroStationLayer");
 const XQ_CACHE_KEY = "atlas-xq-cache-v2";
 const MICRO_CACHE_KEY = "atlas-micro-v1";
 const XQ_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -18,6 +20,11 @@ const revGeoInFlight = new Set();
 const renderedCommPinsByKey = new Map();
 const renderedCompoundsByKey = new Map();
 const renderedPoisByKey = new Map();
+const renderedMetroStationsByKey = new Map();
+let metroVisible = true;
+let metroNetworkCache = null;
+let metroNetworkLoading = null;
+let lastMetroLineKey = "";
 
 let xqBrowserCache = { plates: {}, details: {} };
 try {
@@ -377,6 +384,13 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
 // ============================================================================
 
 const MICRO_POI_STYLE = {
+  rail: {
+    icon: "铁",
+    label: "高铁/火车站",
+    color: "#be123c",
+    minScale: 15,
+    svg: '<path d="M-2.9-3.2h5.8c.7 0 1.2.5 1.2 1.2v3.3c0 .7-.5 1.2-1.2 1.2h-5.8c-.7 0-1.2-.5-1.2-1.2V-2c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h5.2V-2h-5.2zm-.2 2.9a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zm5.6 0a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zM-2 2.7l-1 1.2h1l.7-.8h2.6l.7.8h1l-1-1.2" fill="#fff"/>',
+  },
   subway: {
     icon: "轨",
     label: "地铁/车站",
@@ -384,32 +398,39 @@ const MICRO_POI_STYLE = {
     minScale: 22,
     svg: '<path d="M-2.7-3h5.4c.7 0 1.2.5 1.2 1.2v3c0 .7-.5 1.2-1.2 1.2h-5.4c-.7 0-1.2-.5-1.2-1.2v-3c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h4.8v-1.6h-4.8zm.4 3.4l-.8 1h.9l.6-.7h2.6l.6.7h.9l-.8-1" fill="#fff"/>',
   },
+  exit: {
+    icon: "口",
+    label: "地铁出入口",
+    color: "#0369a1",
+    minScale: 52,
+    svg: '<path d="M-2.6-2.2h3.4v1.1h-2.3v2.2h2.3v1.1h-3.4v-4.4zm3.2.6L3.4 0 .6 1.6V.5H-1v-1h1.6v-1.1z" fill="#fff"/>',
+  },
   hospital: {
     icon: "医",
     label: "医院医疗",
     color: "#dc2626",
-    minScale: 28,
+    minScale: 26,
     svg: '<path d="M-1.1-3.3h2.2v2.2h2.2v2.2H1.1v2.2h-2.2V1.1h-2.2v-2.2h2.2z" fill="#fff"/>',
   },
   school: {
     icon: "校",
     label: "学校教育",
     color: "#7c3aed",
-    minScale: 32,
+    minScale: 30,
     svg: '<path d="M0-3.1L-4-1 0 1.1 4-1 0-3.1zm-2.4 2.7v1.8c0 .6 1.1 1.2 2.4 1.2s2.4-.6 2.4-1.2v-1.8L0 1.9-2.4-.4z" fill="#fff"/>',
   },
   shop: {
     icon: "商",
     label: "商超菜场",
     color: "#d97706",
-    minScale: 32,
+    minScale: 30,
     svg: '<path d="M-2.8-1.3h5.6l.5 4.4h-6.6l.5-4.4zm1.3 0v-.8a1.5 1.5 0 0 1 3 0v.8h-.8v-.8a.7.7 0 0 0-1.4 0v.8h-.8z" fill="#fff"/>',
   },
   park: {
     icon: "园",
     label: "公园绿地",
     color: "#059669",
-    minScale: 34,
+    minScale: 32,
     svg: '<path d="M0-3.6L-3 0h1.3L-3.4 2.3h2.7v1.3h1.4V2.3h2.7L1.7 0H3z" fill="#fff"/>',
   },
 };
@@ -601,7 +622,7 @@ function scheduleViewportMicroArea() {
 
 function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
   const empty = { hasData: false, subway: [], school: [], hospital: [], shop: [], park: [] };
-  if (!Number.isFinite(gLon) || !Number.isFinite(gLat) || !microCellCache.size) return empty;
+  if (!Number.isFinite(gLon) || !Number.isFinite(gLat) || (!microCellCache.size && !metroNetworkCache)) return empty;
   const memoKey = `${Math.round(gLon * 500)}:${Math.round(gLat * 500)}:${radiusKm}:${microDataVersion}`;
   const memoHit = livingCircleMemo.get(memoKey);
   if (memoHit) return memoHit;
@@ -609,21 +630,45 @@ function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
   const out = { hasData: false, subway: [], school: [], hospital: [], shop: [], park: [] };
   const seen = { subway: new Set(), school: new Set(), hospital: new Set(), shop: new Set(), park: new Set() };
 
+  // 1. Official 58-city metro stations first (instant, line-numbered, zero Overpass latency)
+  if (metroNetworkCache?.cities?.length) {
+    const maxR = Math.max(1.5, radiusKm);
+    for (let ci = 0; ci < metroNetworkCache.cities.length; ci += 1) {
+      const city = metroNetworkCache.cities[ci];
+      const bb = city.bbox;
+      if (!bb || gLon < bb[0] || gLon > bb[2] || gLat < bb[1] || gLat > bb[3]) continue;
+      for (let si = 0; si < city.stations.length; si += 1) {
+        const st = city.stations[si];
+        if (Math.abs(st.p[1] - gLat) > 0.025 || Math.abs(st.p[0] - gLon) > 0.030) continue;
+        const dKm = haversineKm(gLon, gLat, st.p[0], st.p[1]);
+        if (dKm <= maxR) {
+          out.hasData = true;
+          if (seen.subway.has(st.n)) continue;
+          seen.subway.add(st.n);
+          const lineTag = st.ls.slice(0, 2).map(li => city.lines[li]?.b).filter(Boolean).join("/");
+          const disp = lineTag ? `${st.n}(${lineTag}号线)` : st.n;
+          out.subway.push({ name: st.n, shortName: disp, distM: Math.round(dKm * 1000), color: city.lines[st.ls[0]]?.cl || "#0284c7" });
+        }
+      }
+    }
+  }
+
+  // 2. Micro-area Overpass POIs (schools, hospitals, shops, parks, rail stations & fallback subways)
   for (const cell of microCellCache.values()) {
     if (!cell?.pois?.length) continue;
     for (let i = 0; i < cell.pois.length; i += 1) {
       const p = cell.pois[i];
-      if (!out[p.kind]) continue;
-      // Fast lat/lon bounding rejection before calling haversineKm trig
+      const bucket = p.kind === "rail" ? "subway" : p.kind;
+      if (!out[bucket]) continue;
       if (Math.abs(p.lat - gLat) > 0.025 || Math.abs(p.lon - gLon) > 0.030) continue;
       const dKm = haversineKm(gLon, gLat, p.lon, p.lat);
-      const maxR = p.kind === "subway" ? Math.max(1.5, radiusKm) : radiusKm;
+      const maxR = bucket === "subway" ? Math.max(1.5, radiusKm) : radiusKm;
       if (dKm <= maxR) {
         out.hasData = true;
         const cleanN = p._short || (p._short = formatSmartBadgeName(p.name, 10));
-        if (seen[p.kind].has(cleanN)) continue;
-        seen[p.kind].add(cleanN);
-        out[p.kind].push({ name: p.name, shortName: cleanN, distM: Math.round(dKm * 1000) });
+        if (seen[bucket].has(cleanN)) continue;
+        seen[bucket].add(cleanN);
+        out[bucket].push({ name: p.name, shortName: p.kind === "rail" ? `${cleanN}[铁路]` : cleanN, distM: Math.round(dKm * 1000) });
       }
     }
   }
@@ -1005,7 +1050,9 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       const matched = comp._match;
       const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
       const unitPrice = matched?.item?.p || matched?.detail?.price || zoneHit?.plate?.p || nearDist?.price || null;
-      const fillCol = unitPrice ? colorForResaleVal(unitPrice) : "#38bdf8";
+      const fillCol = unitPrice
+        ? (typeof metricColorForUnitPrice === "function" ? metricColorForUnitPrice(unitPrice, nearDist) : colorForResaleVal(unitPrice))
+        : "#38bdf8";
 
       let d = comp._d;
       if (!d) {
@@ -1050,9 +1097,11 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   }
   const poiCands = [];
   const seenPoi = new Set();
+  const skipRawSubway = Boolean(metroVisible && metroNetworkCache);
   for (const cell of microCellCache.values()) {
     for (let i = 0; i < (cell.pois?.length || 0); i += 1) {
       const p = cell.pois[i];
+      if (skipRawSubway && p.kind === "subway") continue;
       const st = MICRO_POI_STYLE[p.kind];
       if (!st || state.scale < st.minScale) continue;
       const pt = p._pt || (p._pt = projectLonLat(p.lon, p.lat));
@@ -1060,7 +1109,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
       const pk = p._pk || (p._pk = `${p.kind}:${p.name}:${p.lon.toFixed(4)}:${p.lat.toFixed(4)}`);
       if (seenPoi.has(pk)) continue;
       seenPoi.add(pk);
-      const prio = p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : 1;
+      const prio = p.kind === "rail" ? 6 : p.kind === "subway" ? 5 : p.kind === "hospital" ? 4 : p.kind === "school" ? 3 : p.kind === "shop" ? 2 : p.kind === "exit" ? 1.5 : 1;
       poiCands.push({ ...p, key: pk, pt, st, prio });
     }
   }
@@ -1091,6 +1140,346 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     );
   }
   microPoiLayer.innerHTML = poiParts.join("");
+}
+
+// ============================================================================
+// Nationwide 58-City Metro Network Lines & Official-Colored Station Nodes
+// ============================================================================
+
+async function ensureMetroLoaded() {
+  if (metroNetworkCache) return metroNetworkCache;
+  if (metroNetworkLoading) return metroNetworkLoading;
+  const url = typeof metroUrl !== "undefined" ? metroUrl : "data/china_metro.json";
+  metroNetworkLoading = fetch(url)
+    .then(r => (r.ok ? r.json() : null))
+    .then(json => {
+      metroNetworkCache = json && Array.isArray(json.cities) ? json : { cities: [] };
+      microDataVersion += 1;
+      if (typeof refreshOpenTooltipIfAny === "function") refreshOpenTooltipIfAny();
+      return metroNetworkCache;
+    })
+    .catch(() => {
+      metroNetworkCache = { cities: [] };
+      return metroNetworkCache;
+    });
+  return metroNetworkLoading;
+}
+
+function buildSmoothMetroPath(rawPts, isLoop) {
+  if (!Array.isArray(rawPts) || rawPts.length < 2) return "";
+  const pts = rawPts.map(ll => projectLonLat(ll[0], ll[1]));
+  if (pts.length === 2) {
+    return `M${pts[0].x.toFixed(4)} ${pts[0].y.toFixed(4)}L${pts[1].x.toFixed(4)} ${pts[1].y.toFixed(4)}`;
+  }
+  const n = pts.length;
+  const seg = isLoop ? [...pts, pts[0]] : pts;
+  let d = `M${seg[0].x.toFixed(4)} ${seg[0].y.toFixed(4)}`;
+  for (let i = 1; i < seg.length - 1; i += 1) {
+    const p0 = seg[i - 1], p1 = seg[i], p2 = seg[i + 1];
+    const d1 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const d2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const r = Math.min(d1, d2) * 0.22;
+    if (r < 1e-4) {
+      d += `L${p1.x.toFixed(4)} ${p1.y.toFixed(4)}`;
+      continue;
+    }
+    const ax = p1.x - ((p1.x - p0.x) / d1) * r;
+    const ay = p1.y - ((p1.y - p0.y) / d1) * r;
+    const bx = p1.x + ((p2.x - p1.x) / d2) * r;
+    const by = p1.y + ((p2.y - p1.y) / d2) * r;
+    d += `L${ax.toFixed(4)} ${ay.toFixed(4)}Q${p1.x.toFixed(4)} ${p1.y.toFixed(4)} ${bx.toFixed(4)} ${by.toFixed(4)}`;
+  }
+  const last = seg[seg.length - 1];
+  d += `L${last.x.toFixed(4)} ${last.y.toFixed(4)}`;
+  if (isLoop) d += "Z";
+  return d;
+}
+
+function prepareMetroCityGeometry(city) {
+  if (city._prepared) return;
+  const nw = projectLonLat(city.bbox[0], city.bbox[3]);
+  const se = projectLonLat(city.bbox[2], city.bbox[1]);
+  city._projBbox = {
+    minX: Math.min(nw.x, se.x),
+    maxX: Math.max(nw.x, se.x),
+    minY: Math.min(nw.y, se.y),
+    maxY: Math.max(nw.y, se.y),
+  };
+  for (let i = 0; i < city.lines.length; i += 1) {
+    const ln = city.lines[i];
+    ln._d = buildSmoothMetroPath(ln.pts, !!ln.lo);
+    const mid = ln.pts[Math.floor(ln.pts.length / 2)];
+    ln._midPt = mid ? projectLonLat(mid[0], mid[1]) : null;
+  }
+  for (let i = 0; i < city.stations.length; i += 1) {
+    const st = city.stations[i];
+    st._pt = projectLonLat(st.p[0], st.p[1]);
+  }
+  city._prepared = true;
+}
+
+function renderMetroNetwork(sharedBoxes = null) {
+  if (!metroLineLayer || !metroStationLayer) return;
+  renderedMetroStationsByKey.clear();
+
+  if (!metroVisible || state.scale < 9.0) {
+    if (metroLineLayer.innerHTML) metroLineLayer.innerHTML = "";
+    if (metroStationLayer.innerHTML) metroStationLayer.innerHTML = "";
+    lastMetroLineKey = "";
+    return;
+  }
+  if (!metroNetworkCache) {
+    ensureMetroLoaded().then(() => {
+      if (metroVisible && state.scale >= 9.0 && typeof scheduleTransform === "function") {
+        scheduleTransform({ forceLabels: true });
+      }
+    });
+    return;
+  }
+
+  const vb = visibleContentBounds();
+  const visibleCities = [];
+  for (let i = 0; i < metroNetworkCache.cities.length; i += 1) {
+    const city = metroNetworkCache.cities[i];
+    if (!city._prepared) prepareMetroCityGeometry(city);
+    if (intersects(vb, city._projBbox)) visibleCities.push({ city, cityIdx: i });
+  }
+
+  if (!visibleCities.length) {
+    if (metroLineLayer.innerHTML) metroLineLayer.innerHTML = "";
+    if (metroStationLayer.innerHTML) metroStationLayer.innerHTML = "";
+    lastMetroLineKey = "";
+    return;
+  }
+
+  // 1. Render smooth official-color metro polylines (cached until visible cities change)
+  const lineKey = visibleCities.map(v => v.city.ad).join(",") + "@" + (state.scale >= 22 ? 2 : 1);
+  if (lineKey !== lastMetroLineKey) {
+    lastMetroLineKey = lineKey;
+    const casings = [];
+    const strokes = [];
+    for (let vi = 0; vi < visibleCities.length; vi += 1) {
+      const { city, cityIdx } = visibleCities[vi];
+      for (let li = 0; li < city.lines.length; li += 1) {
+        const ln = city.lines[li];
+        if (!ln._d) continue;
+        casings.push('<path class="metroLineCasing" d="' + ln._d + '"></path>');
+        strokes.push('<path class="metroLinePath" data-mcity="' + cityIdx + '" data-mline="' + li + '" d="' + ln._d + '" stroke="' + ln.cl + '"></path>');
+      }
+    }
+    metroLineLayer.innerHTML = casings.join("") + strokes.join("");
+  }
+
+  // 2. Render progressive track station dots + official line-colored station pills (unified collision)
+  const inv = 1 / state.scale;
+  const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
+  const dotParts = [];
+  const labelParts = [];
+  const stCands = [];
+
+  for (let vi = 0; vi < visibleCities.length; vi += 1) {
+    const { city, cityIdx } = visibleCities[vi];
+    for (let si = 0; si < city.stations.length; si += 1) {
+      const st = city.stations[si];
+      const pt = st._pt;
+      if (!pt || pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
+      const primaryLn = city.lines[st.ls[0]];
+      if (!primaryLn) continue;
+      const isTransfer = st.t === 1 || st.ls.length >= 2;
+
+      // Always render crisp colored track dots on the line once zoomed to >= 16x (or transfer/hubs >= 10x)
+      if (state.scale >= 16 || st.hub || st.ls.length >= 3 || (state.scale >= 13 && isTransfer)) {
+        const rOut = st.hub ? 5.2 : isTransfer ? 4.4 : 3.1;
+        dotParts.push(
+          '<g class="metroStDot" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+          '<circle cx="0" cy="0" r="' + rOut + '" fill="#ffffff" stroke="' + primaryLn.cl + '" stroke-width="' + (isTransfer ? "2.1" : "1.7") + '"></circle>' +
+          (isTransfer ? '<circle cx="0" cy="0" r="1.7" fill="' + (city.lines[st.ls[1]]?.cl || primaryLn.cl) + '"></circle>' : "") +
+          "</g>"
+        );
+      }
+
+      // Filter label candidates progressively by zoom tier
+      const allowLabel = state.scale >= 22
+        ? true
+        : state.scale >= 14.5
+          ? (st.hub || isTransfer)
+          : (st.hub || st.ls.length >= 3);
+      if (!allowLabel) continue;
+
+      const prio = (st.hub ? 40 : 0) + st.ls.length * 10 + (isTransfer ? 6 : 0);
+      stCands.push({ city, cityIdx, st, si, pt, primaryLn, isTransfer, prio });
+    }
+  }
+
+  stCands.sort((a, b) => b.prio - a.prio);
+  const maxStLabels = state.scale >= 55 ? 42 : state.scale >= 24 ? 28 : 16;
+
+  for (let i = 0; i < stCands.length && labelParts.length < maxStLabels; i += 1) {
+    const item = stCands[i];
+    const { city, cityIdx, st, si, pt, primaryLn } = item;
+    const key = `${cityIdx}:${si}`;
+    const lineObjs = st.ls.slice(0, 3).map(li => city.lines[li]).filter(Boolean);
+    const shortName = formatSmartBadgeName(st.n, 7, city.c);
+
+    // Measure exact pill width: [badge1][badge2] + stationName + padding (guaranteed 0 overflow!)
+    let badgeTotalW = 0;
+    const badgeSpecs = lineObjs.map(ln => {
+      const bTxt = ln.b.slice(0, 3);
+      const bw = Math.max(13, Math.ceil(measureSvgTextPx(bTxt, 8.6, 850) + 6));
+      const spec = { bTxt, bw, cl: ln.cl, xOff: badgeTotalW };
+      badgeTotalW += bw + 2.5;
+      return spec;
+    });
+    const namePx = measureSvgTextPx(shortName, 10.2, 750);
+    const pillW = Math.ceil(5 + badgeTotalW + 2 + namePx + 8);
+    const pillH = 19;
+    const sx = state.x + pt.x * state.scale;
+    const sy = state.y + pt.y * state.scale - 16;
+    const box = { minX: sx - pillW / 2 - 2, maxX: sx + pillW / 2 + 2, minY: sy - pillH / 2 - 2, maxY: sy + pillH / 2 + 5 };
+
+    let hit = false;
+    for (let j = 0; j < placedBoxes.length; j += 1) {
+      const b = placedBoxes[j];
+      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+    }
+    if (hit) continue;
+    placedBoxes.push(box);
+
+    renderedMetroStationsByKey.set(key, {
+      key,
+      city: city.c,
+      name: st.n,
+      lon: st.p[0],
+      lat: st.p[1],
+      pt,
+      hub: !!st.hub,
+      transfer: item.isTransfer,
+      lines: st.ls.map(li => city.lines[li]).filter(Boolean),
+    });
+
+    const leftX = -pillW / 2;
+    const badgesMarkup = badgeSpecs.map(bs => {
+      const bx = leftX + 4.5 + bs.xOff;
+      return '<rect x="' + bx.toFixed(1) + '" y="-22.5" width="' + bs.bw + '" height="13" rx="3.5" fill="' + bs.cl + '"></rect>' +
+        '<text class="metroBadgeTxt" x="' + (bx + bs.bw / 2).toFixed(1) + '" y="-13.1" text-anchor="middle">' + escapeHtml(bs.bTxt) + "</text>";
+    }).join("");
+    const textX = leftX + 4.5 + badgeTotalW + 2;
+
+    labelParts.push(
+      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+      '<polygon points="-3.8,-6.5 3.8,-6.5 0,-1.5" fill="' + primaryLn.cl + '"></polygon>' +
+      '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-25.5" width="' + pillW + '" height="' + pillH + '" rx="6" stroke="' + primaryLn.cl + '"></rect>' +
+      badgesMarkup +
+      '<text class="metroStTxt" x="' + textX.toFixed(1) + '" y="-12.4">' + escapeHtml(shortName) + "</text></g>"
+    );
+  }
+
+  // At 12x–22x, also add compact official-color line-name shields on track midpoints if space allows
+  if (state.scale >= 12 && state.scale < 23 && labelParts.length < 24) {
+    const seenLineShield = new Set();
+    for (let vi = 0; vi < visibleCities.length; vi += 1) {
+      const { city } = visibleCities[vi];
+      for (let li = 0; li < city.lines.length; li += 1) {
+        const ln = city.lines[li];
+        const mp = ln._midPt;
+        if (!mp || mp.x < vb.minX || mp.x > vb.maxX || mp.y < vb.minY || mp.y > vb.maxY) continue;
+        const sk = `${city.ad}:${ln.n}`;
+        if (seenLineShield.has(sk)) continue;
+        seenLineShield.add(sk);
+        const sw = Math.ceil(measureSvgTextPx(ln.n, 9.2, 800) + 12);
+        const sx = state.x + mp.x * state.scale, sy = state.y + mp.y * state.scale;
+        const box = { minX: sx - sw / 2 - 2, maxX: sx + sw / 2 + 2, minY: sy - 9, maxY: sy + 9 };
+        let hit = false;
+        for (let j = 0; j < placedBoxes.length; j += 1) {
+          const b = placedBoxes[j];
+          if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+        }
+        if (hit) continue;
+        placedBoxes.push(box);
+        labelParts.push(
+          '<g class="metroLineShield" transform="translate(' + mp.x.toFixed(4) + " " + mp.y.toFixed(4) + ") scale(" + inv.toFixed(6) + ')">' +
+          '<rect x="' + (-sw / 2).toFixed(1) + '" y="-7.5" width="' + sw + '" height="15" rx="7.5" fill="' + ln.cl + '" stroke="#ffffff" stroke-width="1"></rect>' +
+          '<text x="0" y="3.1" text-anchor="middle" font-size="9.2" font-weight="800" fill="#ffffff">' + escapeHtml(ln.n) + "</text></g>"
+        );
+      }
+    }
+  }
+
+  metroStationLayer.innerHTML = dotParts.join("") + labelParts.join("");
+}
+
+function searchMetroStations(queryLower) {
+  if (!queryLower || queryLower.length < 2) return [];
+  if (!metroNetworkCache) {
+    ensureMetroLoaded().then(() => { if (typeof search !== "undefined" && search.value.trim().length >= 2 && typeof renderRows === "function") renderRows(search.value); });
+    return [];
+  }
+  const hits = [];
+  for (let ci = 0; ci < metroNetworkCache.cities.length; ci += 1) {
+    const city = metroNetworkCache.cities[ci];
+    const cityL = city.c.toLowerCase();
+    for (let si = 0; si < city.stations.length; si += 1) {
+      const st = city.stations[si];
+      const hay = `${cityL}${st.n.toLowerCase()}`;
+      if (!hay.includes(queryLower)) continue;
+      hits.push({
+        city: city.c,
+        name: st.n,
+        lon: st.p[0],
+        lat: st.p[1],
+        lines: st.ls.map(li => city.lines[li]).filter(Boolean),
+        transfer: st.t === 1 || st.ls.length >= 2,
+        hub: st.hub === 1,
+      });
+      if (hits.length >= 16) break;
+    }
+    if (hits.length >= 16) break;
+  }
+  hits.sort((a, b) => (b.hub ? 1 : 0) - (a.hub ? 1 : 0) || b.lines.length - a.lines.length);
+  return hits.slice(0, 5);
+}
+
+function onTapMetroStation(mKey) {
+  const st = renderedMetroStationsByKey.get(mKey);
+  if (!st) return;
+  const nr = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(st.pt.x, st.pt.y) : null;
+  if (nr && typeof selectRegion === "function") {
+    const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nr, st.pt.x, st.pt.y) : null;
+    if (zoneHit && !zoneHit.plate?.isOfficialOnly && typeof selectStreetPlate === "function") {
+      selectStreetPlate(nr.id, zoneHit.plateIdx, false);
+    } else {
+      selectRegion(nr.id, false);
+    }
+  }
+  const lnTxt = st.lines.map(l => l.n).join(" / ");
+  showToast(`🚇 ${st.name}站（${lnTxt}）· 已定位周边片区与小区`);
+}
+
+if (metroStationLayer) {
+  metroStationLayer.addEventListener("mousemove", event => {
+    if (dragging || mapShell.classList.contains("isMoving")) return;
+    const node = event.target.closest ? event.target.closest(".metroStNode") : null;
+    if (!node) return;
+    const st = renderedMetroStationsByKey.get(node.dataset.mkey);
+    if (st && typeof scheduleHoverRender === "function" && typeof showRichMetroTooltip === "function") {
+      scheduleHoverRender(event, () => showRichMetroTooltip(event, st));
+    }
+  });
+  metroStationLayer.addEventListener("mouseleave", () => hideTip());
+}
+
+if (metroLineLayer) {
+  metroLineLayer.addEventListener("mousemove", event => {
+    if (dragging || mapShell.classList.contains("isMoving") || !metroNetworkCache) return;
+    const pathEl = event.target.closest ? event.target.closest(".metroLinePath") : null;
+    if (!pathEl) return;
+    const city = metroNetworkCache.cities[Number(pathEl.dataset.mcity)];
+    const line = city?.lines?.[Number(pathEl.dataset.mline)];
+    if (city && line && typeof scheduleHoverRender === "function" && typeof showRichMetroLineTooltip === "function") {
+      scheduleHoverRender(event, () => showRichMetroLineTooltip(event, city, line));
+    }
+  });
+  metroLineLayer.addEventListener("mouseleave", () => hideTip());
 }
 
 async function inspectCommunityItem(r, dp, item, fly = true) {

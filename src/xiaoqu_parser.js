@@ -45,7 +45,9 @@ function gcj02ToWgs84Coord(gLon, gLat) {
 
 function classifyMicroPoiTags(tags) {
   if (!tags || !tags.name) return "";
-  if (tags.station === "subway" || tags.railway === "station" || tags.railway === "subway_entrance") return "subway";
+  if (tags.railway === "subway_entrance") return "exit";
+  if (tags.station === "subway" || tags.subway === "yes") return "subway";
+  if (tags.railway === "station" || tags.railway === "halt" || (tags.public_transport === "station" && tags.train === "yes")) return "rail";
   if (tags.amenity === "school" || tags.amenity === "kindergarten") return "school";
   if (tags.amenity === "hospital" || tags.amenity === "clinic") return "hospital";
   if (tags.shop === "mall" || tags.shop === "supermarket" || tags.shop === "department_store" || tags.amenity === "marketplace") return "shop";

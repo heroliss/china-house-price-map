@@ -692,6 +692,22 @@ function createInteractiveMap(config) {
   .microPoiNode:hover .microPoiBg { stroke: #fbbf24 !important; stroke-width: 1.75; }
   .microPoiTxt { font-size: 10px; font-weight: 700; fill: #eef6fb; pointer-events: none; }
 
+  /* Nationwide Metro Network Lines & Official-Colored Stations */
+  .metroLineCasing { fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 3.6; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  [data-theme="dark"] .metroLineCasing { stroke: rgba(9, 20, 30, 0.78); }
+  .metroLinePath { fill: none; stroke-width: 2.2; stroke-opacity: 0.90; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; transition: stroke-opacity 0.12s; }
+  .metroLinePath:hover { stroke-width: 3.6; stroke-opacity: 1; }
+  svg.dragging .metroLinePath, .mapShell.isMoving .metroLinePath { pointer-events: none; }
+  .metroStDot { pointer-events: none; }
+  .metroStNode { cursor: pointer; }
+  svg.dragging .metroStNode, .mapShell.isMoving .metroStNode { pointer-events: none; }
+  .metroStBg { fill: rgba(11, 24, 35, 0.93); stroke-width: 1.25; }
+  .metroStNode:hover .metroStBg { stroke: #fbbf24 !important; stroke-width: 1.85; }
+  .metroStTxt { font-size: 10.2px; font-weight: 750; fill: #f1f7fb; pointer-events: none; }
+  .metroBadgeTxt { font-size: 8.6px; font-weight: 850; fill: #ffffff; pointer-events: none; }
+  .metroLineShield { pointer-events: none; }
+  .metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+
   .cityLabel { font-size: calc(15px * var(--label-scale)); font-weight: 800; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3.8px; pointer-events: none; }
   .detailLabel { display: none; font-size: calc(8.2px * var(--label-scale)); font-weight: 750; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; pointer-events: none; }
   .streetModeOn .detailLabel { opacity: 0.50; }
@@ -721,7 +737,23 @@ function createInteractiveMap(config) {
   .swatchBtn.active { box-shadow: 0 0 0 2px var(--ink); transform: translateY(-1px); }
   .swatchBtn.muted { opacity: 0.28; }
   .legendLabels { display: grid; grid-template-columns: repeat(8, minmax(46px, 56px)); gap: 4px; margin-top: 4px; color: var(--ink-secondary); font-size: 11px; text-align: center; white-space: nowrap; }
-  .legendFoot { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: var(--ink-muted); }
+  .scaleModeBar { display: inline-flex; align-items: center; gap: 3px; flex-wrap: nowrap; }
+  .scaleModeBtn { border: 1px solid var(--line-strong); background: var(--bg-subtle); color: var(--ink-secondary); height: 21px; padding: 0 7px; border-radius: 999px; font-size: 10.8px; font-weight: 750; cursor: pointer; white-space: nowrap; transition: border-color 0.14s, background 0.14s, color 0.14s; }
+  .scaleModeBtn:hover { border-color: var(--brand); color: var(--ink); }
+  .scaleModeBtn.active { border-color: var(--brand); background: var(--brand); color: #ffffff; }
+  [data-theme="dark"] .scaleModeBtn.active { color: #06131c; }
+  .homoHintBtn { border: 1px solid var(--accent); background: rgba(217, 119, 6, 0.14); color: var(--accent); height: 20px; padding: 0 7px; border-radius: 999px; font-size: 10.8px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  [data-theme="dark"] .homoHintBtn { color: #fcd34d; background: rgba(251, 191, 36, 0.16); }
+  .dualRangeBar { margin-top: 7px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 8px; }
+  .rangeEndVal { font-size: 11px; font-weight: 800; color: var(--brand-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rangeEndVal:last-child { text-align: right; }
+  .dualTrackWrap { position: relative; height: 20px; display: flex; align-items: center; }
+  .dualTrackBg { position: absolute; left: 0; right: 0; height: 5px; border-radius: 999px; background: var(--line); }
+  .dualTrackFill { position: absolute; left: 0; right: 0; height: 5px; border-radius: 999px; background: linear-gradient(90deg, #2c5e8a, #6bc0c4, #f5cf86, #c8413a); }
+  .dualInput { position: absolute; left: 0; top: 0; width: 100%; height: 20px; margin: 0; background: none; appearance: none; -webkit-appearance: none; pointer-events: none; }
+  .dualInput::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-panel); border: 2.5px solid var(--brand); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28); cursor: ew-resize; }
+  .dualInput::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-panel); border: 2.5px solid var(--brand); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28); cursor: ew-resize; }
+  .legendFoot { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--ink-muted); flex-wrap: wrap; }
   .dashSample { width: 16px; border-top: 2px dashed var(--ink-muted); display: inline-block; vertical-align: middle; margin-right: 4px; }
 
   .hudBottomRight { position: absolute; z-index: 5; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -1113,6 +1145,7 @@ function createInteractiveMap(config) {
         <button class="toolBtn" id="reset" title="回到初始全国视角 (R)" aria-label="重置视图"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span class="btnTxt">重置</span></button>
         <div class="toolSep"></div>
         <button class="toolBtn" id="toggleTiles" title="叠加高德真实道路与地铁生活底图" aria-label="真实底图"><svg viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg><span class="btnTxt">底图</span></button>
+        <button class="toolBtn active" id="toggleMetro" title="显示全国58城地铁线路与官方配色站点" aria-label="地铁线路网"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M9 18l-2 3M15 18l2 3"/><circle cx="8.5" cy="14.5" r="1"/><circle cx="15.5" cy="14.5" r="1"/></svg><span class="btnTxt">地铁</span></button>
         <button class="toolBtn" id="toggleRadius" title="15/30/50km 都市通勤圈与跨区低价洼地测距" aria-label="通勤圈测距"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg><span class="btnTxt">通勤圈</span></button>
         <button class="toolBtn" id="toggleTimeline" title="近12个月房价动态回放时光机" aria-label="时光轴回放"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="btnTxt">时光轴</span></button>
         <button class="toolBtn" id="toggleBudget" title="按预算或置业模型在地图高亮筛选区域" aria-label="预算筛选"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16.5 7.5"/><circle cx="12" cy="12" r="2"/></svg><span class="btnTxt">筛选</span></button>
@@ -1210,6 +1243,7 @@ function createInteractiveMap(config) {
         <g id="cityBoundaries">${cityBoundaries.map(r => `<path id="${r.id}" class="cityBoundary" d="${r.d}"></path>`).join("")}</g>
         <g id="detailBoundaries"></g>
         <g id="streetZoneBoundaries"></g>
+        <g id="metroLineLayer"></g>
         <g id="commuteRingLayer"></g>
         <g id="highlightLayer">
           <path id="selectedPulse" class="highlightPath"></path>
@@ -1221,6 +1255,7 @@ function createInteractiveMap(config) {
         <g id="detailLabels">${svgRegions.filter(r => r.price).map(r => `<text class="detailLabel" data-id="${r.id}" x="${r.cx}" y="${r.cy}" data-min-scale="${r.labelMinScale}" text-anchor="middle">${detailLabelText(r)}</text>`).join("")}</g>
         <g id="dynamicLabels"></g>
         <g id="microPoiLayer"></g>
+        <g id="metroStationLayer"></g>
         <g id="streetPlateLayer"></g>
         <g id="communityPinLayer"></g>
         <g id="commuteOriginLayer"></g>
@@ -1230,15 +1265,29 @@ function createInteractiveMap(config) {
     <div class="legend hudCard">
       <div class="legendHead">
         <span id="legendTitle" class="legendTitle">二手住宅挂牌均价（万/㎡）</span>
-        <span class="legendHint"><span id="legendFilterTip">点击色块筛选区间</span><button id="clearBinFilter" class="linkBtn" style="display:none" type="button">重置区间</button></span>
+        <div class="scaleModeBar" role="group" aria-label="色阶模式">
+          <button type="button" id="scaleModeGlobal" class="scaleModeBtn active" title="全国统一固定色阶，便于跨城对比">全国</button>
+          <button type="button" id="scaleModeViewport" class="scaleModeBtn" title="自动按当前画面内的房价/指标高低拉开8档渐变色差，彻底解决局部同色">视野对比 ✨</button>
+          <button type="button" id="toggleRangeDim" class="scaleModeBtn" title="开启后将在地图置灰超出下方双滑块区间外的区域">超界置灰</button>
+        </div>
       </div>
-      <div id="legendExplain" class="legendExplain">颜色越暖代表二手房价越高；滚动滚轮放大地图会自动展开区县、街道与代表小区。</div>
+      <div id="legendExplain" class="legendExplain">颜色越暖代表二手房价越高；滚动滚轮放大地图会自动展开区县、街道、地铁网与代表小区。</div>
       <div id="legendDistBar" class="legendDistBar" title="当前各色阶样本占比分布"></div>
       <div id="swatches" class="swatches">${colors.map((c, i) => `<button type="button" class="swatchBtn" data-bin="${i}" style="background:${c}" aria-label="筛选区间 ${legendLabel(i, breaks, colors)}"></button>`).join("")}</div>
       <div id="legendLabels" class="legendLabels">${colors.map((_, i) => `<span>${legendLabel(i, breaks, colors)}</span>`).join("")}</div>
+      <div class="dualRangeBar" aria-label="首尾双滑块自定义颜色区间">
+        <span id="rangeMinVal" class="rangeEndVal">0.55万</span>
+        <div class="dualTrackWrap">
+          <div class="dualTrackBg"></div>
+          <div id="dualTrackFill" class="dualTrackFill"></div>
+          <input id="rangeMinSlider" class="dualInput" type="range" min="0" max="1000" step="2" value="0" aria-label="颜色区间下限">
+          <input id="rangeMaxSlider" class="dualInput" type="range" min="0" max="1000" step="2" value="1000" aria-label="颜色区间上限">
+        </div>
+        <span id="rangeMaxVal" class="rangeEndVal">9.0万+</span>
+      </div>
       <div class="legendFoot">
-        <span>实线：城市/区县实测</span>
-        <span><i class="dashSample"></i>虚线：区县沿用市均底色</span>
+        <span>实线：实测 · <i class="dashSample"></i>虚线：沿用市均</span>
+        <span class="legendHint"><span id="legendFilterTip">拖动首尾滑块或点色块调色差</span><button id="clearBinFilter" class="linkBtn" style="display:none" type="button">重置筛选</button></span>
       </div>
     </div>
 
@@ -1348,6 +1397,7 @@ const viewPresets = ${JSON.stringify(config.viewPresets || [])};
 const detailSources = ${JSON.stringify(config.detailSources || [])};
 const trendsUrl = ${JSON.stringify(trendsUrl)};
 const streetPlatesUrl = ${JSON.stringify(streetPlatesUrl)};
+const metroUrl = ${JSON.stringify(config.metroUrl || "data/china_metro.json")};
 const initialCenter = ${JSON.stringify(initialCenter)};
 const initialScale = ${Number(initialScale)};
 const projection = ${JSON.stringify({ minX: projection.minX, minY: projection.minY, maxX: projection.maxX, maxY: projection.maxY, scale: projection.scale, ox: projection.ox, oy: projection.oy })};

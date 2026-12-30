@@ -107,10 +107,12 @@ const tileBuffers = [document.getElementById("tileLayerA"), document.getElementB
 const detailLayer = document.getElementById("detailLayer"), detailBoundaries = document.getElementById("detailBoundaries"), streetZoneDefs = document.getElementById("streetZoneDefs"), streetZoneLayer = document.getElementById("streetZoneLayer"), streetZoneBoundaries = document.getElementById("streetZoneBoundaries"), commuteRingLayer = document.getElementById("commuteRingLayer"), commuteOriginLayer = document.getElementById("commuteOriginLayer"), dynamicLabels = document.getElementById("dynamicLabels"), streetPlateLayer = document.getElementById("streetPlateLayer");
 const overlayOpacityInput = document.getElementById("overlayOpacity"), overlayOpacityValue = document.getElementById("overlayOpacityValue");
 const labelScaleInput = document.getElementById("labelScale"), labelScaleValue = document.getElementById("labelScaleValue");
-const toggleLabelsButton = document.getElementById("toggleLabels"), toggleFineModeButton = document.getElementById("toggleFineMode"), toggleTilesButton = document.getElementById("toggleTiles"), toggleTimelineButton = document.getElementById("toggleTimeline"), toggleRadiusButton = document.getElementById("toggleRadius"), resetButton = document.getElementById("reset");
+const toggleLabelsButton = document.getElementById("toggleLabels"), toggleFineModeButton = document.getElementById("toggleFineMode"), toggleTilesButton = document.getElementById("toggleTiles"), toggleMetroButton = document.getElementById("toggleMetro"), toggleTimelineButton = document.getElementById("toggleTimeline"), toggleRadiusButton = document.getElementById("toggleRadius"), resetButton = document.getElementById("reset");
 const hoverHighlight = document.getElementById("hoverHighlight"), hoverSubHighlightGroup = document.getElementById("hoverSubHighlightGroup"), hoverSubHighlight = document.getElementById("hoverSubHighlight"), selectedHighlight = document.getElementById("selectedHighlight"), selectedPulse = document.getElementById("selectedPulse");
 const tooltip = document.getElementById("tooltip"), selected = document.getElementById("selected"), rows = document.getElementById("rows"), search = document.getElementById("search"), searchClear = document.getElementById("searchClear"), provFilter = document.getElementById("provFilter"), cityLabels = document.getElementById("cityLabels");
-const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter");
+const legendTitleEl = document.getElementById("legendTitle"), legendDistBarEl = document.getElementById("legendDistBar"), swatchesEl = document.getElementById("swatches"), legendLabelsEl = document.getElementById("legendLabels"), clearBinFilterBtn = document.getElementById("clearBinFilter"), legendFilterTipEl = document.getElementById("legendFilterTip");
+const scaleModeGlobalBtn = document.getElementById("scaleModeGlobal"), scaleModeViewportBtn = document.getElementById("scaleModeViewport"), toggleRangeDimBtn = document.getElementById("toggleRangeDim");
+const rangeMinSlider = document.getElementById("rangeMinSlider"), rangeMaxSlider = document.getElementById("rangeMaxSlider"), dualTrackFill = document.getElementById("dualTrackFill"), rangeMinValEl = document.getElementById("rangeMinVal"), rangeMaxValEl = document.getElementById("rangeMaxVal");
 const scaleBadge = document.getElementById("scaleBadge"), toastEl = document.getElementById("toast");
 const compareDock = document.getElementById("compareDock"), compareSheet = document.getElementById("compareSheet"), compareCountEl = document.getElementById("compareCount");
 const timelineDock = document.getElementById("timelineDock"), tlPlayBtn = document.getElementById("tlPlayBtn"), tlPlayIcon = document.getElementById("tlPlayIcon"), tlMonthLabel = document.getElementById("tlMonthLabel"), tlSlider = document.getElementById("tlSlider"), tlModeBtn = document.getElementById("tlModeBtn");
@@ -163,7 +165,10 @@ let lastTileKey = "", pendingTileKey = "", tileLoadToken = 0, activeTileBuffer =
 let renderFrame = 0, renderForceLabels = false, renderImmediateTiles = false, renderDeferHeavy = false;
 let tileUpdateTimer = 0, labelSettleTimer = 0, viewportSettleTimer = 0, searchDebounce = 0, tooltipPlaceId = "", lastTooltipRenderCtx = null, viewMetricCache = null, moveAnimationToken = 0;
 let hoverRafId = 0, pendingHoverJob = null, currentHoverId = "", currentSubHoverKey = "", tipBoxSize = { w: 330, h: 210 };
-let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowFiltered = [];
+let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowMetroHits = [], lastRowFiltered = [];
+let colorScaleMode = "global"; // "global" | "viewport" | "custom"
+let customRangeLow = null, customRangeHigh = null, rangeFilterDim = false;
+let dynamicColorCfg = null, lastViewportRangeKey = "", scaleDragRaf = 0;
 const mountedDistrictClips = new Set();
 let lastStreetZoneKey = "";
 let detailDatasetEls = [], rowEls = [], underlaySealItems = [], coveredProvinces = new Set();
@@ -236,10 +241,344 @@ function computeSmartScore(r, profile = smartProfile) {
   return Math.round(Math.max(10, Math.min(99, raw)));
 }
 
-function activeColorConfig() {
+function baseColorConfig() {
   if (timelineActive && tlMode === "cumChg") return TIMELINE_CUM_CFG;
   if (timelineActive) return metricMode === "newPrice" ? METRIC_CONFIGS.newPrice : METRIC_CONFIGS.resale;
   return METRIC_CONFIGS[metricMode];
+}
+
+function getBaseMetricDomainKnots(baseCfg) {
+  const b = baseCfg.breaks;
+  const k = [...b];
+  if (timelineActive && tlMode === "cumChg") { k[0] = -20; k[8] = 14; }
+  else if (metricMode === "resale" || metricMode === "newPrice") { k[0] = 2500; k[8] = 220000; }
+  else if (metricMode === "estRent") { k[0] = Math.round(b[1] * 0.45); k[8] = Math.round(b[7] * 2.5); }
+  else if (metricMode === "yoy") { k[0] = -24; k[8] = 18; }
+  else if (metricMode === "rentYield") { k[0] = 0.8; k[8] = 5.5; }
+  else if (metricMode === "priceToIncome") { k[0] = 2.5; k[8] = 32; }
+  else if (metricMode === "drawdown") { k[0] = -55; k[8] = 4; }
+  else if (metricMode === "spread") { k[0] = -28; k[8] = 55; }
+  return k;
+}
+
+function niceMetricVal(val) {
+  if (timelineActive && tlMode === "cumChg") return Number(val.toFixed(1));
+  if (metricMode === "resale" || metricMode === "newPrice") {
+    if (val < 10000) return Math.round(val / 200) * 200;
+    if (val < 40000) return Math.round(val / 500) * 500;
+    if (val < 100000) return Math.round(val / 1000) * 1000;
+    return Math.round(val / 2000) * 2000;
+  }
+  if (metricMode === "estRent") return Math.max(100, Math.round(val / 50) * 50);
+  if (metricMode === "rentYield") return Number(val.toFixed(2));
+  return Number(val.toFixed(1));
+}
+
+function minMetricSpan() {
+  if (timelineActive && tlMode === "cumChg") return 2.5;
+  if (metricMode === "resale" || metricMode === "newPrice") return 2400;
+  if (metricMode === "estRent") return 400;
+  if (metricMode === "rentYield") return 0.4;
+  if (metricMode === "priceToIncome") return 2.0;
+  return 4.0;
+}
+
+function fmtScaleTick(val, withUnit = false) {
+  if (timelineActive && tlMode === "cumChg") return (val >= 0 ? "+" : "") + val.toFixed(1) + (withUnit ? "%" : "");
+  if (metricMode === "resale" || metricMode === "newPrice") {
+    const w = val / 10000;
+    const d = w < 1 ? 2 : (Math.abs(w * 10 - Math.round(w * 10)) > 0.15 ? 2 : 1);
+    const s = Number(w.toFixed(d)).toString();
+    return withUnit ? `${s}万` : s;
+  }
+  if (metricMode === "estRent") {
+    if (val >= 10000) return (val / 10000).toFixed(1).replace(/\.0$/, "") + "万";
+    if (val >= 1000) return (val / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return String(Math.round(val));
+  }
+  if (metricMode === "rentYield") return val.toFixed(2).replace(/0$/, "") + (withUnit ? "%" : "");
+  if (metricMode === "priceToIncome") return val.toFixed(1).replace(/\.0$/, "") + (withUnit ? "年" : "");
+  return (val > 0 ? "+" : "") + val.toFixed(1).replace(/\.0$/, "") + (withUnit ? "%" : "");
+}
+
+function sliderPosToMetricVal(pos, baseCfg) {
+  const k = getBaseMetricDomainKnots(baseCfg);
+  const t = Math.max(0, Math.min(1, Number(pos) / 1000));
+  const scaled = t * 8;
+  const idx = Math.min(7, Math.floor(scaled));
+  const frac = scaled - idx;
+  return niceMetricVal(k[idx] + (k[idx + 1] - k[idx]) * frac);
+}
+
+function metricValToSliderPos(val, baseCfg) {
+  const k = getBaseMetricDomainKnots(baseCfg);
+  if (val <= k[0]) return 0;
+  if (val >= k[8]) return 1000;
+  for (let i = 0; i < 8; i += 1) {
+    if (val >= k[i] && val <= k[i + 1]) {
+      const frac = (val - k[i]) / Math.max(1e-9, k[i + 1] - k[i]);
+      return Math.round(((i + frac) / 8) * 1000);
+    }
+  }
+  return 1000;
+}
+
+function buildCustomColorConfig(baseCfg, lowVal, highVal) {
+  const span = Math.max(minMetricSpan(), highVal - lowVal);
+  const lo = niceMetricVal(lowVal);
+  const hi = niceMetricVal(lo + span);
+  const step = (hi - lo) / 6;
+  const mids = [];
+  for (let i = 0; i <= 6; i += 1) mids.push(niceMetricVal(lo + step * i));
+  const breaks = [baseCfg.breaks[0], ...mids, baseCfg.breaks[8]];
+  const labels = [
+    `<${fmtScaleTick(mids[0], true)}`,
+    `${fmtScaleTick(mids[0])}-${fmtScaleTick(mids[1])}`,
+    `${fmtScaleTick(mids[1])}-${fmtScaleTick(mids[2])}`,
+    `${fmtScaleTick(mids[2])}-${fmtScaleTick(mids[3])}`,
+    `${fmtScaleTick(mids[3])}-${fmtScaleTick(mids[4])}`,
+    `${fmtScaleTick(mids[4])}-${fmtScaleTick(mids[5])}`,
+    `${fmtScaleTick(mids[5])}-${fmtScaleTick(mids[6])}`,
+    `${fmtScaleTick(mids[6], true)}+`,
+  ];
+  return { ...baseCfg, breaks, labels, rangeLow: lo, rangeHigh: hi, isDynamic: true };
+}
+
+function activeColorConfig() {
+  const base = baseColorConfig();
+  if (colorScaleMode !== "global" && dynamicColorCfg && dynamicColorCfg._baseRef === base) {
+    return dynamicColorCfg;
+  }
+  return base;
+}
+
+const parsedHexRgbCache = new Map();
+function hexToRgbTuple(hex) {
+  let c = parsedHexRgbCache.get(hex);
+  if (c) return c;
+  const h = String(hex || "#6bc0c4").replace("#", "");
+  c = [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
+  parsedHexRgbCache.set(hex, c);
+  return c;
+}
+
+function interpolateColorFromCfg(val, cfg) {
+  if (val === null || val === undefined || !Number.isFinite(val)) return null;
+  if (!cfg.isDynamic) {
+    const idx = binIndexFor(val, cfg);
+    return idx >= 0 ? cfg.colors[idx] : null;
+  }
+  // Smooth continuous RGB interpolation across the 8 palette stops in viewport/custom modes
+  const lo = cfg.breaks[1], hi = cfg.breaks[7];
+  const frac = Math.max(0, Math.min(1, (val - lo) / Math.max(1e-9, hi - lo)));
+  const pos = frac * (cfg.colors.length - 1);
+  const i0 = Math.floor(pos), i1 = Math.min(cfg.colors.length - 1, i0 + 1);
+  const t = pos - i0;
+  const a = hexToRgbTuple(cfg.colors[i0]), b = hexToRgbTuple(cfg.colors[i1]);
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
+function metricColorForUnitPrice(unitPrice, dist = null) {
+  if (!unitPrice || !Number.isFinite(unitPrice)) return "#6bc0c4";
+  const cfg = activeColorConfig();
+  let val = unitPrice;
+  if (!timelineActive && metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function") {
+    val = estMonthlyRentFromUnit(unitPrice, dist ? effectiveRentYield(dist) : 2.15);
+  } else if (!timelineActive && metricMode === "newPrice" && dist?.newPrice && dist?.price) {
+    val = Math.round(unitPrice * (dist.newPrice / dist.price));
+  } else if (!timelineActive && metricMode !== "resale" && metricMode !== "newPrice" && dist) {
+    val = effectiveMetricValue(dist);
+  }
+  return interpolateColorFromCfg(val, cfg) || colorForResaleVal(unitPrice);
+}
+
+function syncDualSliderDom() {
+  if (!rangeMinSlider || !rangeMaxSlider || !dualTrackFill) return;
+  const base = baseColorConfig();
+  const cfg = activeColorConfig();
+  const lo = cfg.isDynamic ? cfg.rangeLow : base.breaks[1];
+  const hi = cfg.isDynamic ? cfg.rangeHigh : base.breaks[7];
+  const pMin = cfg.isDynamic ? metricValToSliderPos(lo, base) : 0;
+  const pMax = cfg.isDynamic ? metricValToSliderPos(hi, base) : 1000;
+  rangeMinSlider.value = String(pMin);
+  rangeMaxSlider.value = String(pMax);
+  dualTrackFill.style.left = (pMin / 10).toFixed(1) + "%";
+  dualTrackFill.style.right = (100 - pMax / 10).toFixed(1) + "%";
+  const stops = base.colors.join(",");
+  dualTrackFill.style.background = `linear-gradient(90deg, ${stops})`;
+  if (rangeMinValEl) rangeMinValEl.textContent = fmtScaleTick(lo, true);
+  if (rangeMaxValEl) rangeMaxValEl.textContent = fmtScaleTick(hi, true) + (cfg.isDynamic ? "" : "+");
+  if (scaleModeGlobalBtn) scaleModeGlobalBtn.classList.toggle("active", colorScaleMode === "global");
+  if (scaleModeViewportBtn) scaleModeViewportBtn.classList.toggle("active", colorScaleMode === "viewport");
+  if (toggleRangeDimBtn) toggleRangeDimBtn.classList.toggle("active", rangeFilterDim);
+}
+
+function collectVisibleMetricSamples() {
+  const vb = visibleContentBounds();
+  const vals = [];
+  if (fineModeEnabled && state.scale >= 24 && (metricMode === "resale" || metricMode === "estRent") && !timelineActive) {
+    if (typeof renderedCompoundsByKey !== "undefined") {
+      for (const c of renderedCompoundsByKey.values()) {
+        if (!c.unitPrice) continue;
+        const v = metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function"
+          ? estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist))
+          : c.unitPrice;
+        if (Number.isFinite(v)) vals.push(v);
+      }
+    }
+    if (typeof renderedCommPinsByKey !== "undefined") {
+      for (const pin of renderedCommPinsByKey.values()) {
+        if (!pin.price) continue;
+        const v = metricMode === "estRent" && typeof estMonthlyRentFromUnit === "function"
+          ? estMonthlyRentFromUnit(pin.price, pin.estRentYield || effectiveRentYield(pin.dist))
+          : pin.price;
+        if (Number.isFinite(v)) vals.push(v);
+      }
+    }
+  }
+  if (fineModeEnabled && state.scale >= 7.5 && streetPlatesCache && streetZoneLayer) {
+    const zones = streetZoneLayer.querySelectorAll(".streetZone");
+    for (let i = 0; i < zones.length; i += 1) {
+      const r = placeById.get(zones[i].dataset.distId);
+      const sub = r ? getDistrictSubItems(r) : null;
+      const pl = sub?.items?.[Number(zones[i].dataset.plateIdx)];
+      const v = streetMetricValueForFilter(r, pl);
+      if (Number.isFinite(v)) vals.push(v);
+    }
+  }
+  if (vals.length < 6) {
+    const wantDetail = fineModeEnabled && state.scale >= 2.8 && coveredProvinces.size > 0;
+    for (let i = 0; i < places.length; i += 1) {
+      const r = places[i];
+      if (wantDetail && r.dataLevel === "city" && coveredProvinces.has(r.province)) continue;
+      if (!wantDetail && r.dataLevel !== "city") continue;
+      if (r.cx < vb.minX || r.cx > vb.maxX || r.cy < vb.minY || r.cy > vb.maxY) continue;
+      const v = effectiveMetricValue(r);
+      if (Number.isFinite(v)) vals.push(v);
+    }
+  }
+  return vals;
+}
+
+function fastRecolorVisibleMap() {
+  const cfg = activeColorConfig();
+  for (let i = 0; i < places.length; i += 1) {
+    const r = places[i];
+    if (r.el && !r.el.classList.contains("coveredByDetail")) r.el.setAttribute("fill", fillForPlace(r));
+  }
+  for (let i = 0; i < underlaySealItems.length; i += 1) {
+    const u = underlaySealItems[i];
+    if (u.el) u.el.setAttribute("fill", fillForPlace(u.place));
+  }
+  if (streetZoneLayer) {
+    const zones = streetZoneLayer.querySelectorAll(".streetZone");
+    for (let i = 0; i < zones.length; i += 1) {
+      const z = zones[i];
+      const r = placeById.get(z.dataset.distId);
+      const sub = r ? getDistrictSubItems(r) : null;
+      const pl = sub?.items?.[Number(z.dataset.plateIdx)];
+      z.setAttribute("fill", fillForStreetPlate(r, pl));
+    }
+  }
+  if (typeof microFootprintLayer !== "undefined" && microFootprintLayer && typeof renderedCompoundsByKey !== "undefined") {
+    const comps = microFootprintLayer.querySelectorAll(".resCompound");
+    for (let i = 0; i < comps.length; i += 1) {
+      const el = comps[i];
+      const c = renderedCompoundsByKey.get(el.dataset.compkey);
+      if (c?.unitPrice) el.setAttribute("fill", metricColorForUnitPrice(c.unitPrice, c.dist));
+    }
+  }
+  if (streetPlateLayer) {
+    const nodes = streetPlateLayer.querySelectorAll(".plateNode");
+    for (let i = 0; i < nodes.length; i += 1) {
+      const n = nodes[i];
+      if (n.dataset.official === "1") continue;
+      const r = placeById.get(n.dataset.distId);
+      const sub = r ? getDistrictSubItems(r) : null;
+      const pl = sub?.items?.[Number(n.dataset.plateIdx)];
+      const dot = n.querySelector("circle");
+      if (dot && pl?.p) dot.setAttribute("fill", metricColorForUnitPrice(pl.p, r));
+    }
+  }
+  if (rangeFilterDim) currentFilteredList(search.value);
+  legendLabelsEl.innerHTML = cfg.labels.map(l => "<span>" + escapeHtml(l) + "</span>").join("");
+  updateLegendDistBar();
+}
+
+function setColorScaleMode(nextMode, silent = false) {
+  colorScaleMode = nextMode;
+  lastViewportRangeKey = "";
+  const base = baseColorConfig();
+  if (nextMode === "global") {
+    dynamicColorCfg = null;
+    customRangeLow = null;
+    customRangeHigh = null;
+    rangeFilterDim = false;
+    activeBin = -1;
+    refreshLegendUI();
+    fastRecolorVisibleMap();
+    currentFilteredList(search.value);
+    if (!silent) showToast("已恢复全国统一色阶");
+  } else if (nextMode === "viewport") {
+    activeBin = -1;
+    updateViewportAdaptiveScale(true);
+    if (!silent) showToast("已开启「视野对比」· 自动按当前画面高低拉开8档渐变色差");
+  }
+}
+
+function updateViewportAdaptiveScale(force = false) {
+  const base = baseColorConfig();
+  const samples = collectVisibleMetricSamples();
+
+  if (colorScaleMode === "global") {
+    if (legendFilterTipEl) {
+      if (state.scale >= 15 && samples.length >= 6) {
+        const counts = new Array(base.colors.length).fill(0);
+        for (let i = 0; i < samples.length; i += 1) {
+          const b = binIndexFor(samples[i], base);
+          if (b >= 0) counts[b] += 1;
+        }
+        const maxShare = Math.max(...counts) / samples.length;
+        if (maxShare >= 0.68) {
+          legendFilterTipEl.innerHTML = '<button type="button" class="homoHintBtn" id="homoHintBtn">局部同色？点此拉开色差</button>';
+          const hb = document.getElementById("homoHintBtn");
+          if (hb) hb.onclick = () => setColorScaleMode("viewport");
+          return;
+        }
+      }
+      legendFilterTipEl.textContent = "拖动首尾滑块或点色块调色差";
+    }
+    return;
+  }
+
+  if (colorScaleMode !== "viewport") return;
+  if (samples.length < 3) return;
+  samples.sort((a, b) => a - b);
+  const pLoIdx = samples.length >= 8 ? Math.floor(samples.length * 0.08) : 0;
+  const pHiIdx = samples.length >= 8 ? Math.min(samples.length - 1, Math.ceil(samples.length * 0.92)) : samples.length - 1;
+  let lo = samples[pLoIdx], hi = samples[pHiIdx];
+  const minS = minMetricSpan();
+  if (hi - lo < minS) {
+    const mid = (lo + hi) / 2;
+    lo = mid - minS * 0.5;
+    hi = mid + minS * 0.5;
+  }
+  const built = buildCustomColorConfig(base, lo, hi);
+  built._baseRef = base;
+  const rKey = `${built.rangeLow}:${built.rangeHigh}:${metricMode}:${timelineActive ? tlIndex + tlMode : ""}`;
+  if (!force && rKey === lastViewportRangeKey) return;
+  lastViewportRangeKey = rKey;
+  dynamicColorCfg = built;
+  customRangeLow = built.rangeLow;
+  customRangeHigh = built.rangeHigh;
+  syncDualSliderDom();
+  if (legendFilterTipEl) {
+    legendFilterTipEl.textContent = `当前视野动态色阶 (${fmtScaleTick(built.rangeLow, true)} ~ ${fmtScaleTick(built.rangeHigh, true)})`;
+  }
+  fastRecolorVisibleMap();
 }
 
 function timelineValueForPlace(r) {
@@ -286,9 +625,9 @@ function binIndexFor(val, cfg) {
 function fillForPlace(r) {
   const cfg = activeColorConfig();
   const val = effectiveMetricValue(r);
-  const idx = binIndexFor(val, cfg);
-  if (idx < 0) return document.documentElement.dataset.theme === "dark" ? "#1a2d3d" : "#dce5ea";
-  return cfg.colors[idx];
+  const col = interpolateColorFromCfg(val, cfg);
+  if (!col) return document.documentElement.dataset.theme === "dark" ? "#1a2d3d" : "#dce5ea";
+  return col;
 }
 
 function mapLabelForPlace(r) {
@@ -325,6 +664,10 @@ function placeMatchesActiveFilters(r, queryLower, provVal) {
     const cfg = activeColorConfig();
     if (binIndexFor(effectiveMetricValue(r), cfg) !== activeBin) return false;
   }
+  if (rangeFilterDim && colorScaleMode !== "global" && dynamicColorCfg) {
+    const v = effectiveMetricValue(r);
+    if (v === null || v === undefined || v < dynamicColorCfg.rangeLow || v > dynamicColorCfg.rangeHigh) return false;
+  }
   return true;
 }
 
@@ -332,11 +675,20 @@ function updateLegendDistBar(sampleList) {
   if (!legendDistBarEl) return;
   const cfg = activeColorConfig();
   const counts = new Array(cfg.colors.length).fill(0);
-  const list = sampleList && sampleList.length ? sampleList : places.filter(r => r.dataLevel === "city");
   let total = 0;
-  for (let i = 0; i < list.length; i += 1) {
-    const b = binIndexFor(effectiveMetricValue(list[i]), cfg);
-    if (b >= 0) { counts[b] += 1; total += 1; }
+  if (!sampleList && colorScaleMode !== "global") {
+    const visVals = collectVisibleMetricSamples();
+    for (let i = 0; i < visVals.length; i += 1) {
+      const b = binIndexFor(visVals[i], cfg);
+      if (b >= 0) { counts[b] += 1; total += 1; }
+    }
+  }
+  if (!total) {
+    const list = sampleList && sampleList.length ? sampleList : places.filter(r => r.dataLevel === "city");
+    for (let i = 0; i < list.length; i += 1) {
+      const b = binIndexFor(effectiveMetricValue(list[i]), cfg);
+      if (b >= 0) { counts[b] += 1; total += 1; }
+    }
   }
   if (!total) { legendDistBarEl.innerHTML = ""; return; }
   legendDistBarEl.innerHTML = counts.map((c, i) => {
@@ -370,6 +722,7 @@ function refreshLegendUI() {
     };
   });
   updateLegendDistBar();
+  syncDualSliderDom();
 }
 
 function recolorMapOnly() {
@@ -1442,13 +1795,18 @@ function streetZoneMatchesActiveFilters(r, pl, queryLower, provVal) {
     const cfg = activeColorConfig();
     if (binIndexFor(streetMetricValueForFilter(r, pl), cfg) !== activeBin) return false;
   }
+  if (rangeFilterDim && colorScaleMode !== "global" && dynamicColorCfg) {
+    const v = streetMetricValueForFilter(r, pl);
+    if (v === null || v === undefined || v < dynamicColorCfg.rangeLow || v > dynamicColorCfg.rangeHigh) return false;
+  }
   return true;
 }
 
 function applyMicroLayerFilterDimming() {
   const q = (search?.value || "").trim().toLowerCase();
   const prov = provFilter?.value || "";
-  const hasFilter = Boolean(q || prov || budgetActive || smartActive || activeBin >= 0 || scopeMode === "fav");
+  const hasRangeDim = Boolean(rangeFilterDim && colorScaleMode !== "global" && dynamicColorCfg);
+  const hasFilter = Boolean(q || prov || budgetActive || smartActive || activeBin >= 0 || scopeMode === "fav" || hasRangeDim);
 
   if (streetZoneLayer) {
     const zones = streetZoneLayer.querySelectorAll(".streetZone");
@@ -1472,12 +1830,15 @@ function applyMicroLayerFilterDimming() {
       if (prov && c.dist && (c.dist.province || c.dist.city) !== prov && c.dist.city !== prov) ok = false;
       if (ok && q && !`${c.dist?.city || ""}${c.dist?.name || ""}${c.plateName || ""}${c.name}`.toLowerCase().includes(q)) ok = false;
       if (ok && budgetActive && (!c.unitPrice || c.unitPrice > budgetMaxUnitPrice)) ok = false;
+      const cVal = metricMode === "estRent" && c.unitPrice && typeof estMonthlyRentFromUnit === "function"
+        ? estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist))
+        : (metricMode === "resale" ? c.unitPrice : effectiveMetricValue(c.dist));
       if (ok && activeBin >= 0) {
         const cfg = activeColorConfig();
-        const v = metricMode === "estRent" && c.unitPrice && typeof estMonthlyRentFromUnit === "function"
-          ? estMonthlyRentFromUnit(c.unitPrice, effectiveRentYield(c.dist))
-          : (metricMode === "resale" ? c.unitPrice : effectiveMetricValue(c.dist));
-        if (binIndexFor(v, cfg) !== activeBin) ok = false;
+        if (binIndexFor(cVal, cfg) !== activeBin) ok = false;
+      }
+      if (ok && hasRangeDim) {
+        if (!Number.isFinite(cVal) || cVal < dynamicColorCfg.rangeLow || cVal > dynamicColorCfg.rangeHigh) ok = false;
       }
       el.classList.toggle("dimmed", !ok);
     }
@@ -1488,9 +1849,7 @@ function fillForStreetPlate(r, pl) {
   if (!pl || pl.isOfficialOnly || !pl.p) return fillForPlace(r);
   const cfg = activeColorConfig();
   const val = streetMetricValueForFilter(r, pl);
-  const idx = binIndexFor(val, cfg);
-  if (idx < 0) return fillForPlace(r);
-  return cfg.colors[idx];
+  return interpolateColorFromCfg(val, cfg) || fillForPlace(r);
 }
 
 function renderStreetSubRegions(vbOverride = null) {
@@ -1647,7 +2006,7 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
       if (collided && !isSelectedPlate) continue;
       placedBoxes.push(box);
 
-      const dotColor = pl.isOfficialOnly ? "#64748b" : colorForResaleVal(pl.p);
+      const dotColor = pl.isOfficialOnly ? "#64748b" : metricColorForUnitPrice(pl.p, r);
       const labelHtml = capVal
         ? `${escapeHtml(cleanPlName)} <tspan class="plateValSpan">${escapeHtml(capVal)}</tspan>`
         : escapeHtml(cleanPlName);
@@ -1830,7 +2189,9 @@ function applyTransform(options = {}) {
   const sharedPlacedBoxes = [];
   if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
   updateVisibleLabels(sharedPlacedBoxes);
+  if (typeof renderMetroNetwork === "function") renderMetroNetwork(sharedPlacedBoxes);
   if (typeof renderMicroFootprintsAndPois === "function") renderMicroFootprintsAndPois(sharedPlacedBoxes);
+  updateViewportAdaptiveScale(false);
   if (typeof scheduleViewportCommunityHydration === "function") scheduleViewportCommunityHydration();
   if (typeof scheduleViewportMicroArea === "function") scheduleViewportMicroArea();
   if (!commuteActive) renderCommuteOverlay();
@@ -2326,6 +2687,74 @@ function showRichCommunityTooltip(event, ctx) {
   positionTooltip(event.clientX, event.clientY, true);
 }
 
+function showRichMetroTooltip(event, st) {
+  if (!st || lastPointerType === "touch") return;
+  lastTooltipRenderCtx = { type: "metro", clientX: event.clientX, clientY: event.clientY, st };
+  const tipKey = `metro:${st.key}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
+    positionTooltip(event.clientX, event.clientY, false);
+    return;
+  }
+
+  const nearDist = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(st.pt.x, st.pt.y) : null;
+  const zoneHit = nearDist ? resolveStreetZoneAtContentPt(nearDist, st.pt.x, st.pt.y) : null;
+  const refPrice = zoneHit?.plate?.p || nearDist?.price || null;
+  const badgeHtml = commuteDistBadgeHtml(st.lon, st.lat);
+  const lineChips = (st.lines || []).map(ln =>
+    `<span class="metroLineChip" style="background:${ln.cl}">${escapeHtml(ln.n)}</span>`
+  ).join("");
+
+  const nearComms = [];
+  if (typeof renderedCommPinsByKey !== "undefined") {
+    for (const pin of renderedCommPinsByKey.values()) {
+      const dM = Math.round(haversineKm(st.lon, st.lat, pin.lng, pin.lat) * 1000);
+      if (dM <= 1500) nearComms.push({ name: pin.name, price: pin.price, dM });
+    }
+  }
+  if (nearComms.length < 3 && typeof renderedCompoundsByKey !== "undefined") {
+    for (const comp of renderedCompoundsByKey.values()) {
+      const dM = Math.round(haversineKm(st.lon, st.lat, comp.center[0], comp.center[1]) * 1000);
+      if (dM <= 1200 && !nearComms.some(x => x.name === comp.name)) {
+        nearComms.push({ name: comp.name, price: comp.unitPrice, dM });
+      }
+    }
+  }
+  nearComms.sort((a, b) => a.dM - b.dM);
+
+  const crumb = [st.city, nearDist?.name !== nearDist?.city ? nearDist?.name : "", zoneHit?.plate?.n].filter(Boolean).join(" › ");
+  const roleTag = st.hub ? "交通枢纽" : st.transfer ? `${st.lines.length}线换乘` : "地铁站";
+  tooltip.style.display = "block";
+  tooltipPlaceId = tipKey;
+  tooltip.innerHTML =
+    '<div class="tipCrumb"><span>' + escapeHtml(crumb || `${st.city} 轨道交通`) + '</span>' + badgeHtml + '</div>' +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(st.name + "站") + '</strong><span class="tipBadge ' + (st.hub || st.transfer ? "good" : "") + '">' + escapeHtml(roleTag) + '</span></div>' +
+    '<div class="tipAmenityRow" style="margin:0 0 6px">' + lineChips + '</div>' +
+    buildBuyRentGridHtml(refPrice, nearDist, { showRelMeter: true }) +
+    (nearComms.length
+      ? '<div class="tipSec"><b>地铁口 1.2km 步行圈小区：</b>' + nearComms.slice(0, 3).map(c =>
+          `<div class="tipRow"><span>${escapeHtml(c.name)} (${c.dM}m · 约${Math.max(1, Math.round(c.dM / 75))}分)</span><b>${c.price ? fmtWan(c.price) + "/㎡" : "--"}</b></div>`
+        ).join("") + '</div>'
+      : '') +
+    '<div class="tipFoot"><span>点击查看地铁口片区与小区（通勤圈模式可设为起点）</span><span>官方线路色</span></div>';
+  positionTooltip(event.clientX, event.clientY, true);
+}
+
+function showRichMetroLineTooltip(event, city, line) {
+  if (!city || !line || lastPointerType === "touch") return;
+  const tipKey = `mline:${city.ad}:${line.n}`;
+  if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
+    positionTooltip(event.clientX, event.clientY, false);
+    return;
+  }
+  tooltip.style.display = "block";
+  tooltipPlaceId = tipKey;
+  tooltip.innerHTML =
+    '<div class="tipCrumb"><span>' + escapeHtml(city.c + " 轨道交通") + '</span><span class="tipBadge">' + (line.pts?.length || 0) + ' 座车站</span></div>' +
+    '<div class="tipTitleRow"><strong>' + escapeHtml(line.fn || line.n) + '</strong><span class="metroLineChip" style="background:' + line.cl + '">' + escapeHtml(line.n) + '</span></div>' +
+    '<div class="tipFoot"><span>放大地图可查看沿线全部官方色站点与周边房价</span><span>GCJ-02</span></div>';
+  positionTooltip(event.clientX, event.clientY, true);
+}
+
 function showRichPoiTooltip(event, poi) {
   if (!poi || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "poi", clientX: event.clientX, clientY: event.clientY, poi };
@@ -2657,12 +3086,27 @@ function renderRows(filterText = "", keepLimit = false) {
       .slice(0, 8);
   }
   const commHits = q.length >= 2 ? searchLoadedCommunities(q) : [];
+  const metroHits = q.length >= 2 && typeof searchMetroStations === "function" ? searchMetroStations(q) : [];
   lastRowCommHits = commHits;
   lastRowPlateHits = plateHits;
+  lastRowMetroHits = metroHits;
 
   document.getElementById("listSummary").textContent = `匹配 ${fmt(matched.length)} 个区域` +
-    (plateHits.length ? ` + ${plateHits.length} 个街道` : "") +
-    (commHits.length ? ` + ${commHits.length} 个小区` : (!plateHits.length ? (smartActive ? "（按智能评分排序）" : `（当前按${cfg.short}）`) : ""));
+    (metroHits.length ? ` + ${metroHits.length} 地铁站` : "") +
+    (plateHits.length ? ` + ${plateHits.length} 街道` : "") +
+    (commHits.length ? ` + ${commHits.length} 小区` : (!plateHits.length && !metroHits.length ? (smartActive ? "（按智能评分排序）" : `（当前按${cfg.short}）`) : ""));
+
+  const metroRowsHtml = metroHits.map((hit, idx) => {
+    const lnTxt = hit.lines.slice(0, 2).map(l => l.n).join("/");
+    const mainCl = hit.lines[0]?.cl || "#0284c7";
+    return '<div class="row metroHitRow" data-metro-hit="' + idx + '">' +
+      '<span class="rankNum">轨</span>' +
+      '<span class="rowName"><small>' + escapeHtml(hit.city) + '</small>' + escapeHtml(hit.name + "站") + "</span>" +
+      '<span class="metroLineChip" style="background:' + mainCl + '">' + escapeHtml(lnTxt || "地铁") + "</span>" +
+      '<span class="price">' + (hit.hub ? "枢纽" : hit.transfer ? "换乘" : "站点") + "</span>" +
+      '<span class="rowDelta"></span>' +
+      '<span class="rowBtns"><button type="button" class="iconAct" data-metro-hit="' + idx + '">定位</button></span></div>';
+  }).join("");
 
   const commRowsHtml = commHits.map((hit, idx) =>
     '<div class="row commHitRow" data-comm-hit="' + idx + '">' +
@@ -2689,7 +3133,7 @@ function renderRows(filterText = "", keepLimit = false) {
     ? '<button type="button" class="loadMoreBtn" data-load-more="1">展开更多区域（剩余 ' + fmt(remaining) + ' 个）</button>'
     : "";
 
-  rows.innerHTML = commRowsHtml + plateRowsHtml + visibleRows.map((r, idx) => {
+  rows.innerHTML = metroRowsHtml + commRowsHtml + plateRowsHtml + visibleRows.map((r, idx) => {
     const val = effectiveMetricValue(r);
     const chgRaw = smartActive && smartProfile ? (`${computeSmartScore(r, smartProfile)}分`) : (metricMode === "yoy" ? (r.mom || "--%") : (r.yoy || r.mom || "--%"));
     const chgN = smartActive ? 1 : pctNum(chgRaw);
@@ -2713,6 +3157,16 @@ function renderRows(filterText = "", keepLimit = false) {
 rows.addEventListener("click", e => {
   const moreBtn = e.target.closest("[data-load-more]");
   if (moreBtn) { rowsRenderLimit += 200; renderRows(search.value, true); return; }
+  const metroEl = e.target.closest("[data-metro-hit]");
+  if (metroEl) {
+    const hit = lastRowMetroHits[Number(metroEl.dataset.metroHit)];
+    if (hit) {
+      if (typeof metroVisible !== "undefined" && !metroVisible && toggleMetroButton) toggleMetroButton.click();
+      focusLonLat(hit.lon, hit.lat, Math.max(state.scale, 34), true);
+      showToast(`🚇 已定位 ${hit.city}·${hit.name}站`);
+    }
+    return;
+  }
   const commEl = e.target.closest("[data-comm-hit]");
   if (commEl) { flyToCommunitySearchHit(lastRowCommHits[Number(commEl.dataset.commHit)]); return; }
   const plateEl = e.target.closest("[data-plate-hit]");
@@ -2825,7 +3279,10 @@ function endPointer(event) {
         const cpt = svgToContent(clientToSvg(event.clientX, event.clientY));
         const hitR = candidate.id ? placeById.get(candidate.id) : (candidate.plateDistId ? placeById.get(candidate.plateDistId) : null);
         let customLbl = "";
-        if (candidate.compKey && typeof renderedCompoundsByKey !== "undefined") {
+        if (candidate.mKey && typeof renderedMetroStationsByKey !== "undefined") {
+          const mst = renderedMetroStationsByKey.get(candidate.mKey);
+          if (mst) customLbl = `${mst.name}站`;
+        } else if (candidate.compKey && typeof renderedCompoundsByKey !== "undefined") {
           const cmp = renderedCompoundsByKey.get(candidate.compKey);
           if (cmp) customLbl = cmp.name;
         } else if (candidate.plateDistId && streetPlatesCache) {
@@ -2838,7 +3295,8 @@ function endPointer(event) {
         }
         setCommuteAnchorFreeContentPt(cpt.x, cpt.y, customLbl, hitR, true);
       }
-      if (candidate.xqId && typeof onTapCommunityPin === "function") onTapCommunityPin(candidate.xqId, candidate.xqC || "");
+      if (candidate.mKey && typeof onTapMetroStation === "function") onTapMetroStation(candidate.mKey);
+      else if (candidate.xqId && typeof onTapCommunityPin === "function") onTapCommunityPin(candidate.xqId, candidate.xqC || "");
       else if (candidate.compKey && typeof onTapResidentialCompound === "function") onTapResidentialCompound(candidate.compKey);
       else if (candidate.poiKey && typeof renderedPoisByKey !== "undefined") {
         const poi = renderedPoisByKey.get(candidate.poiKey);
@@ -2919,13 +3377,16 @@ svg.addEventListener("pointerdown", event => {
     return;
   }
   setMoving(true);
-  const xqPin = event.target.closest ? event.target.closest(".xqPinNode") : null;
-  const poiNode = !xqPin && event.target.closest ? event.target.closest(".microPoiNode") : null;
-  const plateNode = !xqPin && !poiNode && event.target.closest ? event.target.closest(".plateNode") : null;
-  const resComp = !xqPin && !poiNode && !plateNode && event.target.closest ? event.target.closest(".resCompound") : null;
-  const stZone = !xqPin && !poiNode && !plateNode && !resComp && event.target.closest ? event.target.closest(".streetZone") : null;
-  const target = !xqPin && !poiNode && !plateNode && !resComp && !stZone && event.target.closest ? event.target.closest(".region") : null;
-  tapCandidate = xqPin
+  const metroNode = event.target.closest ? event.target.closest(".metroStNode") : null;
+  const xqPin = !metroNode && event.target.closest ? event.target.closest(".xqPinNode") : null;
+  const poiNode = !metroNode && !xqPin && event.target.closest ? event.target.closest(".microPoiNode") : null;
+  const plateNode = !metroNode && !xqPin && !poiNode && event.target.closest ? event.target.closest(".plateNode") : null;
+  const resComp = !metroNode && !xqPin && !poiNode && !plateNode && event.target.closest ? event.target.closest(".resCompound") : null;
+  const stZone = !metroNode && !xqPin && !poiNode && !plateNode && !resComp && event.target.closest ? event.target.closest(".streetZone") : null;
+  const target = !metroNode && !xqPin && !poiNode && !plateNode && !resComp && !stZone && event.target.closest ? event.target.closest(".region") : null;
+  tapCandidate = metroNode
+    ? { mKey: metroNode.dataset.mkey, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
+    : xqPin
     ? { xqId: xqPin.dataset.xqid, xqC: xqPin.dataset.xqc || "", pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
     : poiNode
       ? { poiKey: poiNode.dataset.poikey, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
@@ -3012,6 +3473,70 @@ toggleTilesButton.onclick = () => {
   mapShell.classList.toggle("mapTilesOn", tilesVisible);
   requestTileUpdate(true);
 };
+if (toggleMetroButton) {
+  toggleMetroButton.onclick = () => {
+    if (typeof metroVisible !== "undefined") {
+      metroVisible = !metroVisible;
+      toggleMetroButton.classList.toggle("active", metroVisible);
+      showToast(metroVisible ? "已开启全国 58 城地铁线路网（放大至区县自动展开）" : "已隐藏地铁线路与站点图层");
+      applyTransform({ forceLabels: true });
+    }
+  };
+}
+if (scaleModeGlobalBtn) scaleModeGlobalBtn.onclick = () => setColorScaleMode("global");
+if (scaleModeViewportBtn) scaleModeViewportBtn.onclick = () => setColorScaleMode(colorScaleMode === "viewport" ? "global" : "viewport");
+if (toggleRangeDimBtn) {
+  toggleRangeDimBtn.onclick = () => {
+    rangeFilterDim = !rangeFilterDim;
+    if (rangeFilterDim && colorScaleMode === "global") {
+      const base = baseColorConfig();
+      const lo = sliderPosToMetricVal(Number(rangeMinSlider?.value || 0), base);
+      const hi = sliderPosToMetricVal(Number(rangeMaxSlider?.value || 1000), base);
+      colorScaleMode = "custom";
+      dynamicColorCfg = buildCustomColorConfig(base, lo, hi);
+      dynamicColorCfg._baseRef = base;
+    }
+    syncDualSliderDom();
+    currentFilteredList(search.value);
+    showToast(rangeFilterDim ? "已开启「超界置灰」· 仅高亮双滑块区间内的片区与小区" : "已关闭超界置灰（纯色阶拉伸对比）");
+  };
+}
+
+function handleDualRangeInput(which) {
+  if (!rangeMinSlider || !rangeMaxSlider) return;
+  let pMin = Number(rangeMinSlider.value), pMax = Number(rangeMaxSlider.value);
+  if (pMax - pMin < 36) {
+    if (which === "min") { pMin = Math.max(0, pMax - 36); rangeMinSlider.value = String(pMin); }
+    else { pMax = Math.min(1000, pMin + 36); rangeMaxSlider.value = String(pMax); }
+  }
+  const base = baseColorConfig();
+  const lo = sliderPosToMetricVal(pMin, base);
+  const hi = sliderPosToMetricVal(pMax, base);
+  colorScaleMode = "custom";
+  activeBin = -1;
+  dynamicColorCfg = buildCustomColorConfig(base, lo, hi);
+  dynamicColorCfg._baseRef = base;
+  customRangeLow = dynamicColorCfg.rangeLow;
+  customRangeHigh = dynamicColorCfg.rangeHigh;
+  dualTrackFill.style.left = (pMin / 10).toFixed(1) + "%";
+  dualTrackFill.style.right = (100 - pMax / 10).toFixed(1) + "%";
+  if (rangeMinValEl) rangeMinValEl.textContent = fmtScaleTick(dynamicColorCfg.rangeLow, true);
+  if (rangeMaxValEl) rangeMaxValEl.textContent = fmtScaleTick(dynamicColorCfg.rangeHigh, true);
+  if (scaleModeGlobalBtn) scaleModeGlobalBtn.classList.remove("active");
+  if (scaleModeViewportBtn) scaleModeViewportBtn.classList.remove("active");
+  if (legendFilterTipEl) legendFilterTipEl.textContent = `自定义色阶 (${fmtScaleTick(dynamicColorCfg.rangeLow, true)} ~ ${fmtScaleTick(dynamicColorCfg.rangeHigh, true)})`;
+  if (scaleDragRaf) return;
+  scaleDragRaf = requestAnimationFrame(() => {
+    scaleDragRaf = 0;
+    fastRecolorVisibleMap();
+  });
+}
+if (rangeMinSlider && rangeMaxSlider) {
+  rangeMinSlider.addEventListener("input", () => handleDualRangeInput("min"));
+  rangeMaxSlider.addEventListener("input", () => handleDualRangeInput("max"));
+  rangeMinSlider.addEventListener("change", () => { if (rangeFilterDim) renderRows(search.value); });
+  rangeMaxSlider.addEventListener("change", () => { if (rangeFilterDim) renderRows(search.value); });
+}
 
 const displayPopover = document.getElementById("displayPopover"), budgetPopover = document.getElementById("budgetPopover");
 function closeAllPopovers(except = null) {
@@ -3227,11 +3752,14 @@ document.querySelectorAll(".metricTab").forEach(tab => {
     metricMode = tab.dataset.metric;
     if (metricMode === "estRent" && typeof syncEstRentMetricConfig === "function") syncEstRentMetricConfig();
     activeBin = -1;
+    lastViewportRangeKey = "";
+    if (colorScaleMode === "custom") { colorScaleMode = "global"; dynamicColorCfg = null; rangeFilterDim = false; }
     document.querySelectorAll(".metricTab").forEach(t => {
       const on = t === tab;
       t.classList.toggle("active", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
     });
+    if (colorScaleMode === "viewport") updateViewportAdaptiveScale(true);
     refreshLegendUI();
     recolorAndFilterAll();
   };
