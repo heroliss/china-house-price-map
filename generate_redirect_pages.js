@@ -5,15 +5,7 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname);
 
-const REDIRECTS = [
-  ["gba.html", "gba", "大湾区"],
-  ["jingjinji.html", "jingjinji", "京津冀"],
-  ["yangtze-delta.html", "yangtze-delta", "长三角"],
-  ["chengyu.html", "chengyu", "成渝地区"],
-  ["middle-yangtze.html", "middle-yangtze", "长江中游"],
-  ["west-coast.html", "west-coast", "海峡西岸"],
-  ["shandong-peninsula.html", "shandong-peninsula", "山东半岛"],
-];
+const { redirects } = require("./scripts/lib/site-files");
 
 function htmlFor(view, label) {
   const target = `index.html?view=${encodeURIComponent(view)}`;
@@ -33,7 +25,15 @@ function htmlFor(view, label) {
 `;
 }
 
-for (const [file, view, label] of REDIRECTS) {
-  fs.writeFileSync(path.join(ROOT, file), htmlFor(view, label), "utf8");
-  console.log(`Wrote redirect ${file} -> ${view}`);
+function writeRedirects(views = redirects.keys()) {
+  for (const view of views) {
+    const label = redirects.get(view);
+    if (!label) throw new Error("未知区域入口 " + view);
+    const file = view + ".html";
+    fs.writeFileSync(path.join(ROOT, file), htmlFor(view, label), "utf8");
+    console.log(`Wrote redirect ${file} -> ${view}`);
+  }
 }
+
+if (require.main === module) writeRedirects();
+module.exports = { writeRedirects };

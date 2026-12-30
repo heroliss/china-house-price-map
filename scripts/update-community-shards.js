@@ -2,7 +2,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const { TextDecoder } = require("util");
 const { normalizeCity, normalizeArea } = require("../src/china_map_shared");
 const { parsePlateCommunitiesHtml, parseCommunityDetailHtml } = require("../src/xiaoqu_parser");
 
@@ -13,59 +12,9 @@ const COMM_DIR = path.join(ROOT, "data", "communities");
 const FANG_CITY_LIST_URL = "https://m.fang.com/city/hotcity.jsp?city=hz&burl=/fangjia";
 const MOBILE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
 
-const BUILTIN_CITY_CODES = new Map([
-  ["北京", "bj"], ["上海", "sh"], ["广州", "gz"], ["深圳", "sz"], ["杭州", "hz"],
-  ["南京", "nanjing"], ["苏州", "suzhou"], ["成都", "cd"], ["重庆", "cq"], ["武汉", "wuhan"],
-  ["天津", "tj"], ["西安", "xian"], ["长沙", "cs"], ["郑州", "zz"], ["青岛", "qd"],
-  ["宁波", "nb"], ["佛山", "fs"], ["东莞", "dg"], ["无锡", "wuxi"], ["合肥", "hf"],
-  ["福州", "fz"], ["厦门", "xm"], ["济南", "jn"], ["大连", "dl"], ["沈阳", "sy"],
-  ["昆明", "km"], ["哈尔滨", "hrb"], ["长春", "changchun"], ["南宁", "nn"], ["石家庄", "sjz"],
-  ["南昌", "nc"], ["贵阳", "gy"], ["太原", "taiyuan"], ["珠海", "zh"], ["中山", "zs"],
-  ["惠州", "huizhou"], ["海口", "hn"], ["三亚", "sanya"], ["温州", "wz"], ["常州", "cz"],
-  ["南通", "nt"], ["烟台", "yt"], ["嘉兴", "jx"], ["绍兴", "sx"], ["金华", "jh"],
-  ["台州", "tz"], ["湖州", "huzhou"], ["扬州", "yz"], ["镇江", "zj"], ["徐州", "xz"],
-  ["盐城", "yancheng"], ["泰州", "taizhou"], ["淮安", "huaian"], ["芜湖", "wuhu"], ["洛阳", "ly"],
-  ["宜昌", "yc"], ["襄阳", "xiangyang"], ["株洲", "zhuzhou"], ["绵阳", "mianyang"], ["遵义", "zunyi"],
-  ["桂林", "gl"], ["柳州", "liuzhou"], ["兰州", "lz"], ["乌鲁木齐", "xj"], ["呼和浩特", "nm"],
-  ["银川", "yinchuan"], ["西宁", "xn"], ["唐山", "ts"], ["保定", "bd"], ["潍坊", "wf"],
-  ["临沂", "linyi"], ["威海", "weihai"], ["泉州", "qz"], ["漳州", "zhangzhou"], ["江门", "jm"],
-  ["肇庆", "zq"], ["汕头", "st"], ["湛江", "zhanjiang"],
-]);
-
-const PREWARM_CITIES = new Set([
-  "深圳", "广州", "上海", "北京", "杭州", "成都", "南京", "苏州", "武汉", "重庆",
-  "东莞", "佛山", "石家庄", "天津", "西安", "郑州", "济南", "长沙", "沈阳",
-]);
-
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-function cleanHtml(v) { return String(v || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim(); }
-
-async function fetchPolite(url) {
-  await sleep(125 + Math.floor(Math.random() * 145));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 11000);
-  try {
-    const res = await fetch(url, { headers: { "user-agent": MOBILE_UA }, redirect: "follow", signal: controller.signal });
-    if (res.status === 403 || res.status === 429 || res.status === 456 || res.status === 503) {
-      const e = new Error(`BLOCKED_${res.status}`); e.blocked = true; throw e;
-    }
-    if (!res.ok) throw new Error(`HTTP_${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    const head = buf.subarray(0, 600).toString("latin1");
-    return /charset=['"]?gb/i.test(head) ? new TextDecoder("gb18030").decode(buf) : buf.toString("utf8");
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function mapPool(items, concurrency, worker) {
-  const out = new Array(items.length);
-  let idx = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, items.length)) }, async () => {
-    while (idx < items.length) { const cur = idx++; out[cur] = await worker(items[cur], cur); }
-  }));
-  return out;
-}
+const { fetchText, cleanHtml, writeJson, mapPool, runCli } = require("./lib/sources");
+const { BUILTIN_CITY_CODES, PREWARM_CITIES } = require("./lib/cities");
+const fetchPolite = url => fetchText(url, { userAgent: MOBILE_UA });
 
 async function main() {
   const platesData = JSON.parse(fs.readFileSync(PLATES_FILE, "utf8"));
@@ -111,8 +60,6 @@ async function main() {
   }
   platesData.cityCodes = cityCodesObj;
 
-  // 2. Discover district slugs (`du`) across ALL 78 cities in platesByDistrict
-  const allIndexedCities = [...new Set(Object.values(platesByDistrict).map(d => d.city))];
   let circuitBroken = false, blocks = 0;
   const distPageQueue = [];
   let distSlugsAttached = 0;
@@ -125,7 +72,7 @@ async function main() {
     if (!entry.du) {
       citiesMissingDu.add(entry.city);
     } else {
-      const missingPlateSlugs = Array.isArray(entry.plates) && entry.plates.length > 0 && !entry.plates.some(p => p.u);
+      const missingPlateSlugs = Array.isArray(entry.plates) && entry.plates.length > 0 && entry.plates.some(p => !p.u);
       const needShard = PREWARM_CITIES.has(entry.city) && !fs.existsSync(path.join(COMM_DIR, `${entry.code}.json`));
       if (missingPlateSlugs || needShard) {
         distPageQueue.push({ nk, entry, cityName: entry.city, code: entry.code, dSlug: entry.du, dUrl: `https://m.fang.com/fangjia/${entry.du}/`, needPlateSlugs: missingPlateSlugs });
@@ -160,7 +107,7 @@ async function main() {
         entry.du = dSlug;
         distSlugsAttached += 1;
 
-        const missingPlateSlugs = Array.isArray(entry.plates) && entry.plates.length > 0 && !entry.plates.some(p => p.u);
+        const missingPlateSlugs = Array.isArray(entry.plates) && entry.plates.length > 0 && entry.plates.some(p => !p.u);
         if (missingPlateSlugs || PREWARM_CITIES.has(cityName)) {
           distPageQueue.push({ nk, entry, cityName, code, dSlug, dUrl, needPlateSlugs: missingPlateSlugs });
         }
@@ -212,7 +159,7 @@ async function main() {
     }
   });
 
-  fs.writeFileSync(PLATES_FILE, `${JSON.stringify(platesData)}\n`, "utf8");
+  writeJson(PLATES_FILE, platesData);
   console.log(`Newly attached ${plateSlugsAttached} plate slugs into data/china_street_plates.json.`);
 
   // 4. Pre-warm new city shards (e.g. sjz, tj, xian, zz, jn, cs, sy) including city-level _list_pinggu
@@ -231,7 +178,7 @@ async function main() {
     try {
       const html = await fetchPolite(`https://m.fang.com/fangjia/${item.slug}/`);
       blocks = 0;
-      const rawItems = parsePlateCommunitiesHtml(html, 1);
+      const rawItems = parsePlateCommunitiesHtml(html, 1).filter(record => record.c === item.code);
       if (!rawItems.length) return;
       if (!shardsByCity.has(item.code)) {
         shardsByCity.set(item.code, { city: item.cityName, code: item.code, updatedAt: new Date().toISOString(), plates: {}, details: {} });
@@ -242,13 +189,11 @@ async function main() {
     }
   });
 
-  // Pre-warm top 2 community specs/coords for Shijiazhuang (sjz) so SJZ pins also appear instantaneously!
+  // Populate a small set of coordinates in each newly added shard.
   const detailPrewarm = [];
-  const sjzShard = shardsByCity.get("sjz");
-  if (sjzShard) {
-    for (const items of Object.values(sjzShard.plates).slice(0, 3)) {
-      for (const it of items.slice(0, 2)) detailPrewarm.push({ code: "sjz", id: it.id });
-    }
+  for (const [code, shard] of shardsByCity) {
+    const ids = new Set(Object.values(shard.plates).flatMap(items => items.slice(0, 2).map(it => it.id)));
+    for (const id of [...ids].slice(0, 6)) detailPrewarm.push({ code, id });
   }
   await mapPool(detailPrewarm, 4, async ({ code, id }) => {
     if (circuitBroken) return;
@@ -261,10 +206,11 @@ async function main() {
 
   let writtenShards = 0;
   for (const [code, payload] of shardsByCity.entries()) {
-    fs.writeFileSync(path.join(COMM_DIR, `${code}.json`), `${JSON.stringify(payload)}\n`, "utf8");
+    writeJson(path.join(COMM_DIR, `${code}.json`), payload);
     writtenShards += 1;
   }
-  console.log(`Wrote ${writtenShards} additional pre-warmed community shards (including sjz.json).`);
+  console.log(`Wrote ${writtenShards} additional pre-warmed community shards.`);
 }
 
-main().catch(err => { console.error(err); process.exit(1); });
+if (require.main === module) runCli(main);
+module.exports = { main };

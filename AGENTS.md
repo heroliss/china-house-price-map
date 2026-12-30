@@ -1,0 +1,26 @@
+# 中国房价地图协作指南
+
+先看 `git status --short --branch` 和本次涉及的源文件。保留已有工作。页面、项目文档和用户交付说明使用简体中文。用户授权发布后再推送，外部 Worker 和作品站是独立部署。
+
+## 去哪里改
+
+| 目标 | 入口 |
+| --- | --- |
+| 模板、样式、浏览器模块顺序 | `src/simple_map_core.js` 的 `STYLES` 和 `CLIENT_FILES` |
+| 城市、区县、板块、地块和标注 | `generate_china_map.js`、`src/client_viewport.js`、`client_streets.js`、`client_parcels.js`、`client_labels.js` |
+| 色阶、估算、筛选和指标 | `src/atlas_math.js`、`client_layers.js`、`client_scale.js`、`client_filters.js` |
+| 搜索、选中与分享 | `src/client_search.js`、`client_osm.js`、`client_xiaoqu_advisor.js`、`client_share.js` |
+| 抓取与快照 | `scripts/update-*.js` 和 `scripts/lib/` |
+| 地图边界与海报 | `src/topo_simplify.js`、`src/town_boundaries.js`、`generate_gba_house_price_map.js` |
+| 发布清单 | `scripts/lib/site-files.js`、`.github/workflows/pages.yml` |
+
+## 约定
+
+- 改源码后生成 `index.html`、`china.html`、城市群跳转页、海报和 `data/layers/`。不要直接修改生成文件。JS 片段最终共享一个经典脚本作用域，新增模块要登记顺序。
+- 样本、上级数据和估算分开标识。颜色、标注、筛选、列表、详情应使用同一口径。网络失败时保留有效旧值及其日期，缺值不填 0。切换选择后丢弃迟到的请求。
+- 地图投影使用 GCJ-02，OSM 分片使用 WGS84。坐标只转换一次。保留来源署名和许可。价格、行政区和公开地块分别维护。
+- 默认构建、预览和测试应可使用已有快照。联网刷新与渲染分开执行。禁止提交或发布本机缓存、令牌、原始大文件、测试产物及 `_site/`。
+
+## 交付前
+
+按 [开发说明](docs/DEVELOPMENT.md) 安装依赖。前端迭代可用 `npm run build:ui`。涉及边界、字段、统计或发布时完整构建，复核变动文件。按 [.agents/skills/atlas-qa](.agents/skills/atlas-qa/SKILL.md) 检查真实分片、模拟异常、移动布局和发布目录。交付说明注明验证范围、数据日期和未验证项。

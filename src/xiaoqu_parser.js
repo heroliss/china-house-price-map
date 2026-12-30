@@ -17,7 +17,7 @@ function wgs84ToGcj02Coord(lon, lat) {
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return [lon, lat];
   if (lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271) return [lon, lat];
   if (lon >= 119.8 && lon <= 122.3 && lat >= 21.7 && lat <= 25.5) return [Number(lon.toFixed(6)), Number(lat.toFixed(6))];
-  const a = 6378245.0, ee = 0.00669342162296594323;
+  const a = 6378245.0, ee = 0.006693421622965943;
   const x = lon - 105.0, y = lat - 35.0;
   let dLat = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
   dLat += ((20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2) / 3;
@@ -66,6 +66,61 @@ function cleanText(raw) {
     .replace(/&amp;/gi, "&")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function stripEthnicAdminSuffix(name) {
+  return String(name || "")
+    .replace(/(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|自治州|自治县|自治旗|地区|盟|市|县|区|旗)$/g, "")
+    .replace(/(土家族苗族|哈尼族彝族|壮族苗族|苗族侗族|布依族苗族|藏族羌族|蒙古族藏族|傣族景颇族|黎族苗族|傈僳族|柯尔克孜|哈萨克|朝鲜族|蒙古族|土家族|彝族|白族|傣族|藏族|回族|黎族|苗族|瑶族|壮族|满族|侗族)$/g, "");
+}
+
+// Keep links scoped to the requested city/district, including during an
+// on-demand query. A city page also contains links to unrelated regions.
+function readDistrictLinks(html, code) {
+  const links = new Map();
+  for (const [, slug, body] of String(html).matchAll(/<a\b[^>]*\bhref=["']https?:\/\/m\.fang\.com\/fangjia\/([a-z0-9]+_list_\d+)\/?["'][^>]*>([\s\S]{1,1200}?)<\/a>/gi)) {
+    if (!slug.startsWith(code + "_list_")) continue;
+    const title = body.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
+    const text = cleanText(body);
+    const m = text.match(/^(?:\d+\s*)?([^\d\s]+?)(?:\s*([\d,]+)\s*元|\s*$)/);
+    const dn = (title ? cleanText(title[1]) : m?.[1] || "").replace(/房价$/, "").trim();
+    if (!dn || dn.includes("周边") || dn.includes("房价") || dn.length > 60) continue;
+    const price = Number((m?.[2] || text.match(/([\d,]+)\s*元/)?.[1] || "").replace(/,/g, ""));
+    const fp = price >= 800 && price <= 450000 ? Math.round(price) : null;
+    if (fp || !links.has(slug)) links.set(slug, { dn, du: slug, fp });
+  }
+  return [...links.values()];
+}
+
+function findDistrictLink(links, name) {
+  const exact = links.filter(link => link.dn === name);
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const key = stripEthnicAdminSuffix(name);
+  if (key.length < 2) return null;
+  const normalized = links.filter(link => link.dn === key || stripEthnicAdminSuffix(link.dn) === key);
+  return normalized.length === 1 ? normalized[0] : null;
+}
+
+function readMarketPlates(html, districtSlug, scale = 1) {
+  if (!/^[a-z0-9]+_list_\d+$/i.test(districtSlug) || !Number.isFinite(scale) || scale <= 0) return [];
+  const rows = [];
+  const names = new Set();
+  for (const [, body] of String(html).matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const link = body.match(/^\s*<a\b[^>]*\bhref=["']https?:\/\/m\.fang\.com\/fangjia\/([a-z0-9]+_list_\d+_\d+)\/?["']/i);
+    if (!link?.[1].startsWith(districtSlug + "_")) continue;
+    const n = cleanText(body.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i)?.[1]);
+    const price = body.match(/<div\s+class=["']price["'][^>]*>\s*<span[^>]*>\s*([\d,]+)\s*<\/span>[^<]*<\/div>/i);
+    if (!price || !n || n.includes("周边") || names.has(n)) continue;
+    const raw = Number(price[1].replace(/,/g, ""));
+    if (!(raw >= 800 && raw <= 450000)) continue;
+    const change = body.slice(price.index + price[0].length).match(/^\s*<span\s+class=["']([^"']*)["'][^>]*>([^<]*)<\/span>/i);
+    const item = { n, u: link[1], p: Math.round(raw * scale) };
+    if (scale !== 1) item.rp = raw;
+    if (change) { item.changeText = cleanText(change[2]); item.changeClass = change[1]; }
+    names.add(n);
+    rows.push(item);
+  }
+  return rows;
 }
 
 function parsePlateCommunitiesHtml(html, scaleFactor = 1) {
@@ -358,6 +413,7 @@ if (typeof module !== "undefined" && module.exports) {
     wgs84ToGcj02Coord,
     gcj02ToWgs84Coord,
     classifyMicroPoiTags,
+    readDistrictLinks, findDistrictLink, readMarketPlates,
     parsePlateCommunitiesHtml,
     parseXfEstatesFallbackHtml,
     parseCommunityDetailHtml,

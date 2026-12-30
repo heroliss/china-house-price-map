@@ -1,0 +1,27 @@
+{
+  "name": "china-house-price-map",
+  "private": true,
+  "description": "中国房价交互地图",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "start": "node scripts/serve-local.js",
+    "build": "node generate_all_maps.js",
+    "build:poster": "node scripts/render-gba-png.js",
+    "build:ui": "node generate_china_map.js --reuse-layers",
+    "build:china": "node generate_china_map.js",
+    "check": "node scripts/check-data.js",
+    "test": "node --test tests/*.test.js",
+    "test:ui": "playwright test",
+    "stage": "node scripts/stage-pages.js",
+    "lint": "node scripts/check-source.js"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1"
+  }
+}

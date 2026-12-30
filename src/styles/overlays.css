@@ -1,0 +1,67 @@
+/* Comparison Drawer */
+.compareDock { position: fixed; z-index: 15; left: 50%; bottom: 16px; transform: translateX(-50%); display: none; flex-direction: column; max-width: min(860px, calc(100vw - 24px)); width: max-content; }
+.compareDock.hasItems { display: flex; }
+.compareBar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+.compareSheet { display: none; padding: 14px 16px; margin-bottom: 8px; width: min(840px, calc(100vw - 24px)); overflow-x: auto; }
+.compareSheet.open { display: block; }
+.cmpTable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cmpTable th, .cmpTable td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.cmpTable th { color: var(--ink-muted); font-weight: 700; width: 110px; }
+.cmpHeadCell { font-weight: 800; font-size: 13.5px; color: var(--ink); }
+
+/* Tooltip & Toast (GPU translate3d positioning, clear visual hierarchy) */
+.tooltip { position: fixed; z-index: 20; left: 0; top: 0; will-change: transform; min-width: 260px; max-width: min(376px, calc(100vw - 20px)); padding: 11px 13px; background: rgba(11, 23, 34, 0.97); color: #f1f7fb; border: 1px solid rgba(125, 211, 252, 0.28); border-radius: 12px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.40); pointer-events: none; display: none; font-size: 12px; line-height: 1.45; }
+.tooltip strong { display: block; font-size: 15px; font-weight: 850; margin-bottom: 1px; color: #ffffff; letter-spacing: -0.01em; }
+.tooltip .tipCrumb { font-size: 11px; color: #8fb1c7; font-weight: 650; margin-bottom: 2px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tooltip .tipTitleRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.tooltip .tipTitleRow strong { margin-bottom: 0; }
+.tooltip .tipBadge { font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); white-space: nowrap; flex-shrink: 0; }
+.tooltip .tipBadge.good { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.40); }
+.tooltip .tipBadge.warn { background: rgba(251, 191, 36, 0.18); color: #fcd34d; border-color: rgba(251, 191, 36, 0.40); }
+.tooltip .tipHeroBox { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 9px; border-radius: 8px; background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(14, 165, 233, 0.05)); border: 1px solid rgba(125, 211, 252, 0.22); margin-bottom: 6px; }
+.tooltip .tipHeroPrice { font-size: 19px; font-weight: 850; color: #ffffff; letter-spacing: -0.02em; white-space: nowrap; }
+.tooltip .tipHeroPrice small { font-size: 11px; font-weight: 650; color: #9ec5dc; margin-left: 2px; }
+.tooltip .tipHeroSub { text-align: right; font-size: 11.2px; color: #cbdce7; line-height: 1.35; }
+.tooltip .tipHeroSub b { display: block; color: #7dd3fc; font-size: 12.2px; font-weight: 800; }
+.tooltip .tipMeterWrap { margin-bottom: 6px; }
+.tooltip .tipMeterHead { display: flex; justify-content: space-between; font-size: 10.5px; color: #98b8cc; margin-bottom: 3px; }
+.tooltip .tipMeterHead b { color: #e2f1fa; font-weight: 750; }
+.tooltip .tipMeterTrack { position: relative; height: 5px; border-radius: 999px; background: linear-gradient(90deg, #34d399 0%, #6bc0c4 35%, #f5cf86 68%, #ef4444 100%); }
+.tooltip .tipMeterPin { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: #ffffff; border: 2px solid #0b1722; box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.55); transform: translate(-50%, -50%); }
+.tooltip .tipMain { font-size: 13px; font-weight: 800; color: #7dd3fc; margin-bottom: 4px; }
+.tooltip .tipGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 5px 0; padding: 6px 8px; background: rgba(255, 255, 255, 0.055); border-radius: 7px; font-size: 11px; }
+.tooltip .tipGrid > div { min-width: 0; color: #9ab8cc; }
+.tooltip .tipGrid b { display: block; color: #f8fafc; font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.tooltip .tipSec { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.10); font-size: 11.2px; color: #d3e3ed; line-height: 1.45; }
+.tooltip .tipSec b { color: #f8fafc; font-weight: 750; }
+.tooltip .tipTags, .tooltip .tipAmenityRow { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tooltip .tipTag { display: inline-block; font-size: 10.5px; padding: 1.5px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.09); color: #e2eff7; }
+.tooltip .tipAmenityChip { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; padding: 2px 6.5px; border-radius: 999px; background: rgba(56, 189, 248, 0.13); border: 1px solid rgba(125, 211, 252, 0.22); color: #e6f4fc; white-space: nowrap; }
+.tooltip .tipRow { display: flex; justify-content: space-between; gap: 8px; font-size: 11.2px; color: #d3e3ed; }
+.tooltip .tipRow b { color: #ffffff; font-weight: 750; white-space: nowrap; }
+.tooltip .tipFoot { margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, 0.10); font-size: 10.5px; color: #7fa2b8; display: flex; justify-content: space-between; gap: 6px; }
+.tooltip span { display: block; color: #cbdce7; }
+.tooltip .tipCrumb span, .tooltip .tipTitleRow span, .tooltip .tipTags span, .tooltip .tipAmenityRow span, .tooltip .tipRow span, .tooltip .tipFoot span, .tooltip .tipSec span, .tooltip .tipHeroBox span, .tooltip .tipMeterHead span { display: inline; }
+.toast { position: fixed; z-index: 30; top: 18px; left: 50%; transform: translateX(-50%) translateY(-16px); opacity: 0; pointer-events: none; background: #0f222d; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.22); transition: opacity 0.2s, transform 0.2s; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* Native dialog keeps focus and keyboard navigation inside the guide. */
+#mapGuide { background: var(--bg-panel); color: var(--ink); border: 1px solid var(--line-strong); width: min(580px, calc(100vw - 26px)); max-width: none; max-height: min(86dvh, 800px); padding: 0; border-radius: 16px; box-shadow: 0 22px 76px #06152536; }
+#mapGuide[open] { display: flex; flex-direction: column; }
+#mapGuide::backdrop { background: #0e223861; }
+.guideHeader, .guideFoot { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+.guideHeader { padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.guideHeader h2 { margin: 0; font-size: 19px; font-weight: 700; }
+.guideBody { padding: 18px 22px 22px; overflow: auto; overscroll-behavior: contain; font-size: 14px; line-height: 1.7; color: var(--ink-secondary); }
+.guideDate { background: var(--brand-soft); border-radius: 10px; padding: 11px 15px; font-size: 13px; }
+.guideDate strong, .guideBody a, .guideBody li::marker { color: var(--brand-ink); font-weight: 650; }
+.guideBody h3 { margin: 18px 0 5px; font-size: 15px; color: var(--ink); }
+.guideBody ol { margin: 6px 0; padding-left: 1.5em; }
+.guideBody p, .guideBody li { margin: 6px 0; }
+.guideBody details { border-top: 1px solid var(--line); padding: 10px 0; }
+.guideBody summary { color: var(--ink); cursor: pointer; font-weight: 650; }
+.guideFoot { padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.guideFoot button, .guideHeader button { min-height: 34px; }
+@media (max-width: 500px) {
+  .guideHeader, .guideBody { padding-inline: 15px; }
+  .guideBody { font-size: 13px; }
+}

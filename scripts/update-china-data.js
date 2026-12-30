@@ -2,7 +2,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const { TextDecoder } = require("util");
 
 const ROOT = path.resolve(__dirname, "..");
 const {
@@ -19,10 +18,10 @@ const DATA_FILE = path.join(ROOT, "data", "china_house_prices.json");
 const TRENDS_FILE = path.join(ROOT, "data", "china_city_trends.json");
 
 const SOURCE_URL = "https://m.creprice.cn/";
-const CITY_PAGE_CONCURRENCY = 8;
+const CITY_PAGE_CONCURRENCY = 3;
 const FANG_CITY_LIST_URL = "https://m.fang.com/city/hotcity.jsp?city=hz&burl=/fangjia";
-const FANG_PAGE_CONCURRENCY = 8;
-const GOTOHUI_CONCURRENCY = 6;
+const FANG_PAGE_CONCURRENCY = 3;
+const GOTOHUI_CONCURRENCY = 3;
 
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const MOBILE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
@@ -38,102 +37,9 @@ const GOTOHUI_PROVINCES = [
   ["宁夏", 23, false], ["青海", 24, false], ["西藏", 32, false],
 ];
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+const { fetchText, cleanHtml, writeJson, mapPool, runCli, paused, normalizeChange, parsePrice } = require("./lib/sources");
 
-function cleanHtml(value) {
-  return String(value || "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function parsePrice(value) {
-  const text = cleanHtml(value);
-  if (!text || text.includes("--")) return null;
-  const parsed = Number(text.replace(/[^\d.]/g, ""));
-  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null;
-}
-
-function parseFloatMetric(value, decimals = 2) {
-  const text = cleanHtml(value);
-  if (!text || text.includes("--")) return null;
-  const parsed = Number(text.replace(/[^\d.+-]/g, ""));
-  return Number.isFinite(parsed) ? Number(parsed.toFixed(decimals)) : null;
-}
-
-function normalizeChange(raw, className = "") {
-  const original = cleanHtml(raw);
-  if (!original || original.includes("--")) return "--%";
-  const hasDownSignal = /[▼↓]/.test(original) || /\b(green|price-down|text-success)\b/i.test(className);
-  const stripped = original.replace(/[▲▼↑↓]/g, "").replace("%", "").trim();
-  const parsed = Number(stripped.replace(/[^\d.+-]/g, ""));
-  if (!Number.isFinite(parsed)) return original;
-  const value = stripped.startsWith("-")
-    ? -Math.abs(parsed)
-    : hasDownSignal && !stripped.startsWith("+")
-      ? -Math.abs(parsed)
-      : parsed;
-  return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
-}
-
-async function fetchText(url, options = {}) {
-  const retries = options.retries ?? 3;
-  let lastError;
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
-    if (options.jitterMs) {
-      await sleep(options.jitterMs + Math.floor(Math.random() * options.jitterMs));
-    }
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), options.timeoutMs || 15000);
-      const response = await fetch(url, {
-        headers: {
-          "user-agent": options.userAgent || DESKTOP_UA,
-          accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        },
-        redirect: "follow",
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (response.status === 403 || response.status === 429 || response.status === 456 || response.status === 503) {
-        const blockErr = new Error(`BLOCKED_${response.status} ${url}`);
-        blockErr.blocked = true;
-        throw blockErr;
-      }
-      if (!response.ok) throw new Error(`${response.status} ${url}`);
-      const buffer = Buffer.from(await response.arrayBuffer());
-      const decoded = options.encoding === "gb18030" ? new TextDecoder("gb18030").decode(buffer) : buffer.toString("utf8");
-      if (decoded.length < 7500 && /验证码|访问过于频繁|安全验证|captcha/i.test(decoded)) {
-        const capErr = new Error(`CAPTCHA_DETECTED ${url}`);
-        capErr.blocked = true;
-        throw capErr;
-      }
-      return decoded;
-    } catch (error) {
-      lastError = error;
-      if (error.blocked) break; // Do not hammer an endpoint that returned a rate-limit/WAF block
-      if (attempt < retries) await sleep(attempt * 800 + Math.floor(Math.random() * 400));
-    }
-  }
-  throw lastError;
-}
-
-async function mapWithConcurrency(items, limit, worker) {
-  const results = new Array(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      results[index] = await worker(items[index], index);
-    }
-  });
-  await Promise.all(workers);
-  return results;
-}
+const { parseGotohuiProvinceRows, parseGotohuiCityDetail } = require("./lib/gotohui");
 
 function parseRanking(html) {
   const rows = [];
@@ -151,44 +57,29 @@ function parseRanking(html) {
       mom: normalizeChange(match[7], match[6]),
     });
   }
-  const periodMatch = html.match(/<title>[^<]*?(\d{4}年\d{1,2}月)/);
-  return { rows, period: periodMatch ? periodMatch[1] : "" };
+  const periodMatch = html.match(/全国城市房价排行[\s\S]{0,220}?title=["\x27]([^"\x27]+)["\x27]/) || html.match(/<title>[^<]*?(\d{4}年\d{1,2}月)/);
+  return { rows, period: periodMatch ? cleanHtml(periodMatch[1]) : "" };
 }
 
-function parseDistrictRows(html) {
-  const rows = [];
-  const rowRe = /<tr>[\s\S]*?<td><a class='blue' href="\/district\/([^"?]+)\.html\?city=([^"]+)">([^<]+)<\/a><\/td>[\s\S]*?<td([^>]*)>([\s\S]*?)<\/td>[\s\S]*?<td([^>]*)>([\s\S]*?)<\/td>[\s\S]*?<\/tr>/g;
-  let match;
-  while ((match = rowRe.exec(html))) {
-    const price = parsePrice(match[5]);
-    if (!price) continue;
-    rows.push({
-      code: match[1],
-      cityParam: match[2],
-      name: cleanHtml(match[3]),
-      price,
-      mom: normalizeChange(match[7], `${match[4]} ${match[6]}`),
-    });
-  }
-  return rows;
-}
+const { parseDistrictRows, getCityPage } = require("./lib/creprice");
 
 async function fetchCrepriceDistrictData(cityRows) {
   const districtData = {};
   const cityDistrictCounts = {};
   const errors = [];
 
-  await mapWithConcurrency(cityRows, CITY_PAGE_CONCURRENCY, async row => {
+  await mapPool(cityRows, CITY_PAGE_CONCURRENCY, async row => {
+    if (paused.has("m.creprice.cn")) return;
     const url = `https://m.creprice.cn/city/${row.slug}.html`;
     try {
-      const html = await fetchText(url);
+      const html = await getCityPage(url);
       const districts = parseDistrictRows(html);
+      if (!districts.length) throw new Error("未解析到有效区县");
       cityDistrictCounts[row.city] = districts.length;
       for (const district of districts) {
         districtData[`${row.city}|${district.name}`] = [district.price, district.mom];
       }
     } catch (error) {
-      cityDistrictCounts[row.city] = 0;
       errors.push({ city: row.city, url, error: error.message });
     }
   });
@@ -196,148 +87,11 @@ async function fetchCrepriceDistrictData(cityRows) {
   return { districtData, cityDistrictCounts, errors };
 }
 
-function parseGotohuiProvinceRows(html, provinceName) {
-  const cities = [];
-  const tableMatch = html.match(/<table class="data-table">([\s\S]*?)<\/table>/i);
-  const scope = tableMatch ? tableMatch[1] : html;
-  const rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  let match;
-  while ((match = rowRe.exec(scope))) {
-    const rowHtml = match[1];
-    const linkMatch = rowHtml.match(/href=["'](https?:\/\/fangjia\.gotohui\.com\/fjdata-\d+|\/fjdata-\d+)["'][^>]*>([\s\S]*?)<\/a>/i);
-    if (!linkMatch) continue;
-    const tds = [...rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(m => m[1]);
-    if (tds.length < 5) continue;
-    const name = cleanHtml(linkMatch[2]);
-    if (!name || name === "房价") continue;
-    const url = linkMatch[1].startsWith("http") ? linkMatch[1] : `https://fangjia.gotohui.com${linkMatch[1]}`;
-    const resalePrice = parsePrice(tds[2]);
-    const yoy = normalizeChange(tds[3], tds[3]);
-    const mom = normalizeChange(tds[4], tds[4]);
-    const newPrice = tds.length >= 6 ? parsePrice(tds[5]) : null;
-    cities.push({
-      province: provinceName,
-      city: name,
-      url,
-      resalePrice,
-      yoy: yoy !== "--%" ? yoy : "",
-      mom,
-      newPrice,
-    });
-  }
-  return cities;
-}
-
-function parseGotohuiCityDetail(html) {
-  const result = {
-    resalePrice: null,
-    resalePeriod: "",
-    yoy: "",
-    mom: "--%",
-    newPrice: null,
-    newPeriod: "",
-    newYoy: "",
-    newMom: "",
-    peakPrice: null,
-    peakDate: "",
-    troughPrice: null,
-    troughDate: "",
-    rentYield: null,
-    priceToIncome: null,
-    priceToWage: null,
-    history: [],
-    districts: [],
-  };
-
-  // 1. Parse pro-quote-item cards
-  const gridStart = html.indexOf("pro-quote-grid");
-  if (gridStart >= 0) {
-    const gridEnd = html.indexOf("content-card", gridStart);
-    const gridHtml = html.slice(gridStart, gridEnd > gridStart ? gridEnd : gridStart + 6000);
-    const parts = gridHtml.split(/<div class="pro-quote-item">/i).slice(1);
-    for (const part of parts) {
-      const label = cleanHtml((part.match(/<div class="pro-quote-label">([\s\S]*?)<\/div>/i) || [])[1]);
-      if (!label) continue;
-      if (label.includes("二手房均价")) {
-        const val = parsePrice((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1]);
-        const yoyMatch = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        const momMatch = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        if (val) {
-          // Later二手房均价 card in Gotohui is the newer month (e.g. 11月 after 10月)
-          result.resalePrice = val;
-          result.resalePeriod = label.replace(/二手房均价/g, "").trim();
-          if (yoyMatch) result.yoy = normalizeChange(yoyMatch[2], yoyMatch[1]);
-          if (momMatch) result.mom = normalizeChange(momMatch[2], momMatch[1]);
-        }
-      } else if (label.includes("新房均价")) {
-        const val = parsePrice((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1]);
-        const yoyMatch = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        const momMatch = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        if (val) {
-          result.newPrice = val;
-          result.newPeriod = label.replace(/新房均价/g, "").trim();
-          if (yoyMatch) result.newYoy = normalizeChange(yoyMatch[2], yoyMatch[1]);
-          if (momMatch) result.newMom = normalizeChange(momMatch[2], momMatch[1]);
-        }
-      } else if (label.includes("近十年房价极值")) {
-        const extremes = [...part.matchAll(/<div class="pro-quote-extreme[^"]*">[\s\S]*?<span[^>]*>([\d,]+)<\/span>[\s\S]*?<span class="pro-quote-extreme-date">([^<]+)<\/span>/gi)];
-        if (extremes[0]) {
-          result.peakPrice = parsePrice(extremes[0][1]);
-          result.peakDate = cleanHtml(extremes[0][2]);
-        }
-        if (extremes[1]) {
-          result.troughPrice = parsePrice(extremes[1][1]);
-          result.troughDate = cleanHtml(extremes[1][2]);
-        }
-      } else if (label === "租售比") {
-        result.rentYield = parseFloatMetric((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1], 2);
-      } else if (label === "房价收入比") {
-        result.priceToIncome = parseFloatMetric((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1], 1);
-      } else if (label === "房价工资比") {
-        result.priceToWage = parseFloatMetric((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1], 1);
-      }
-    }
-  }
-
-  // 2. Parse 12-month history table (YYYY-MM | resale | new)
-  const histRe = /<tr[^>]*>\s*<td[^>]*>\s*(20\d{2}-\d{2})\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/gi;
-  let hMatch;
-  while ((hMatch = histRe.exec(html))) {
-    const month = hMatch[1];
-    const rPrice = parsePrice(hMatch[2]);
-    const nPrice = parsePrice(hMatch[3]);
-    if (rPrice || nPrice) {
-      result.history.push([month, rPrice || null, nPrice || null]);
-    }
-  }
-  if (result.history.length > 1) {
-    result.history.sort((a, b) => a[0].localeCompare(b[0]));
-    if (result.history.length > 12) result.history = result.history.slice(-12);
-  }
-
-  // 3. Parse subordinate district/county rows
-  const distRe = /<tr class="housing-ranking-row">([\s\S]*?)<\/tr>/gi;
-  let dMatch;
-  while ((dMatch = distRe.exec(html))) {
-    const rowHtml = dMatch[1];
-    const nameMatch = rowHtml.match(/class="housing-name"[^>]*>([\s\S]*?)<\/a>/i) || rowHtml.match(/<td>\s*([^<]+?)\s*<\/td>/i);
-    const valMatch = rowHtml.match(/class="housing-value"[^>]*>([\s\S]*?)<\/span>/i);
-    const chgMatch = rowHtml.match(/class="housing-yoy([^"]*)"[^>]*>([\s\S]*?)<\/span>/i);
-    const name = cleanHtml(nameMatch?.[1]);
-    const price = parsePrice(valMatch?.[1]);
-    if (!name || !price || name === "市区") continue;
-    const mom = chgMatch ? normalizeChange(chgMatch[2], chgMatch[1]) : "--%";
-    result.districts.push({ name, price, mom });
-  }
-
-  return result;
-}
-
 async function fetchGotohuiAll() {
   const cityEntries = [];
   const errors = [];
 
-  await mapWithConcurrency(GOTOHUI_PROVINCES, GOTOHUI_CONCURRENCY, async ([provinceName, id, isMunicipality]) => {
+  await mapPool(GOTOHUI_PROVINCES, GOTOHUI_CONCURRENCY, async ([provinceName, id, isMunicipality]) => {
     const url = `https://fangjia.gotohui.com/fjdata-${id}`;
     try {
       const html = await fetchText(url, { userAgent: DESKTOP_UA });
@@ -364,12 +118,15 @@ async function fetchGotohuiAll() {
   const districtData = {};
   const trends = {};
   let districtCount = 0;
+  const districtLinks = new Map();
 
-  await mapWithConcurrency(cityEntries, GOTOHUI_CONCURRENCY, async entry => {
+  await mapPool(cityEntries, GOTOHUI_CONCURRENCY, async entry => {
+    if (!entry.prefetchedHtml && paused.has("fangjia.gotohui.com")) return;
     try {
       const html = entry.prefetchedHtml || await fetchText(entry.url, { userAgent: DESKTOP_UA });
       const detail = parseGotohuiCityDetail(html);
       const resalePrice = detail.resalePrice || entry.resalePrice || null;
+      if (!resalePrice) throw new Error("未识别到二手房均价");
       const newPrice = detail.newPrice || entry.newPrice || null;
       const yoy = (detail.yoy && detail.yoy !== "--%") ? detail.yoy : (entry.yoy || "");
       const mom = (detail.mom && detail.mom !== "--%") ? detail.mom : (entry.mom || "--%");
@@ -411,7 +168,9 @@ async function fetchGotohuiAll() {
         trendKey: detail.history.length >= 2 ? trendKey : "",
       };
 
+      districtLinks.set(entry.url, detail.districts);
       for (const dist of detail.districts) {
+        if (!dist.price) continue;
         const key = `${entry.city}|${dist.name}`;
         districtData[key] = {
           province: entry.province,
@@ -427,7 +186,7 @@ async function fetchGotohuiAll() {
   });
 
   console.log(`Gotohui parsed ${Object.keys(cityDetails).length} city details, ${districtCount} district rows, ${Object.keys(trends).length} city 12m trend series`);
-  return { cityDetails, districtData, trends, errors };
+  return { cityDetails, districtData, trends, errors, districtLinks };
 }
 
 function parseFangCityCodes(html) {
@@ -441,31 +200,8 @@ function parseFangCityCodes(html) {
   return codes;
 }
 
-function parseFangDistrictRows(html) {
-  const rows = [];
-  const seen = new Set();
-  const hotAreaRe = /<li[^>]*>\s*<a href="https?:\/\/m\.fang\.com\/fangjia\/[^"]+"[^>]*>\s*<h3>([^<]+)<\/h3>[\s\S]*?<div class="price"><span>([\d,]+)<\/span>[^<]*<\/div>\s*<span class="([^"]+)">([^<]+)<\/span>/g;
-  let match;
-  while ((match = hotAreaRe.exec(html))) {
-    const name = cleanHtml(match[1]);
-    const price = parsePrice(match[2]);
-    if (!name || !price || seen.has(name)) continue;
-    seen.add(name);
-    rows.push({ name, price, mom: normalizeChange(match[4], match[3]) });
-  }
-
-  const labelStyles = (html.match(/labelStyles=([^"]+)/) || [])[1] || "";
-  for (const item of labelStyles.split("|")) {
-    const label = item.match(/^([^,]+?)\s+([\d,]+)元\//);
-    if (!label) continue;
-    const name = cleanHtml(label[1]);
-    const price = parsePrice(label[2]);
-    if (!name || !price || seen.has(name)) continue;
-    seen.add(name);
-    rows.push({ name, price, mom: "--%" });
-  }
-  return rows;
-}
+const { parseFangDistrictRows } = require("./lib/fang");
+const { mappedDistrictKeys, districtKey } = require("../src/detail_boundaries");
 
 async function fetchFangDistrictData(cityRows) {
   const fangData = {};
@@ -483,12 +219,14 @@ async function fetchFangDistrictData(cityRows) {
     return { data: fangData, cityDistrictCounts, errors, cityCodeCount: 0 };
   }
 
-  await mapWithConcurrency(cityRows, FANG_PAGE_CONCURRENCY, async row => {
+  const allowed = mappedDistrictKeys();
+  await mapPool(cityRows, FANG_PAGE_CONCURRENCY, async row => {
     const code = cityCodes.get(row.city);
     if (!code) {
       cityDistrictCounts[row.city] = 0;
       return;
     }
+    if (paused.has("m.fang.com")) return;
     const url = `https://m.fang.com/fangjia/${code}/`;
     try {
       const html = await fetchText(url, { userAgent: MOBILE_USER_AGENT, retries: 2 });
@@ -497,7 +235,7 @@ async function fetchFangDistrictData(cityRows) {
         cityDistrictCounts[row.city] = 0;
         return;
       }
-      const districts = parseFangDistrictRows(html);
+      const districts = parseFangDistrictRows(html, code).filter(d => allowed.has(districtKey(row.city, d.name)));
       cityDistrictCounts[row.city] = districts.length;
       for (const district of districts) {
         fangData[`${row.city}|${district.name}`] = {
@@ -508,7 +246,6 @@ async function fetchFangDistrictData(cityRows) {
         };
       }
     } catch (error) {
-      cityDistrictCounts[row.city] = 0;
       errors.push({ city: row.city, url, error: error.message });
     }
   });
@@ -526,7 +263,7 @@ function median(values) {
   return sample[Math.floor(sample.length / 2)];
 }
 
-function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt) {
+function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}) {
   const gotohuiByNorm = new Map();
   for (const item of Object.values(gotohuiCityDetails)) {
     const key = `${normalizeProvince(item.province)}|${normalizeCity(item.city)}`;
@@ -617,7 +354,8 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt) {
   for (const item of mergedRows) {
     const gh = item.gh;
     const sup = item.sup;
-    const realNew = gh?.newPrice || sup?.newPrice || null;
+    const prev = prevData?.cityRecords?.[item.province + "|" + item.city];
+    const realNew = gh?.newPrice || sup?.newPrice || (!prev?.newPriceEstimated && prev?.newPrice) || null;
     if (realNew) realNewCount += 1;
     const pKey = normalizeProvince(item.province);
     const cKey = normalizeCity(item.city);
@@ -676,6 +414,20 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt) {
       fetchedAt,
     }, ratioInfo.ratio, ratioInfo.basis);
 
+    if (prev && sup && prev.price === record.price) record.fetchedAt = prev.fetchedAt;
+    if (prev && !sup) {
+      // A missing secondary source must not replace observed metrics with estimated ones.
+      if (!gh?.newPrice && !prev.newPriceEstimated && prev.newPrice) {
+        for (const field of ["rawNewPrice", "newSource", "newQuality", "newMom", "newYoy", "cityNewAligned"]) {
+          if (prev[field] != null) record[field] = prev[field];
+        }
+      }
+      for (const field of ["rentYield", "priceToIncome", "priceToWage", "peakPrice", "peakDate", "troughPrice", "troughDate", "drawdownPct", "trendKey", "yoy", "resaleYoy", "url"]) {
+        if ((record[field] == null || record[field] === "" || record[field] === "--%") && prev[field] != null) record[field] = prev[field];
+      }
+      if (!gh?.resalePrice) record.fundamentalsAt = prev.fundamentalsAt || prev.fetchedAt;
+      if (item.cached) record.fetchedAt = prev.fetchedAt;
+    }
     const storeKey = cityRecords[item.city] ? `${item.province}|${item.city}` : item.city;
     cityRecords[storeKey] = record;
     cityRecords[`${item.province}|${item.city}`] = record;
@@ -696,7 +448,7 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt) {
   };
 
   mergedRows.sort((a, b) => b.price - a.price);
-  const cleanCityData = mergedRows.map(({ gh, sup, ...rest }) => rest);
+  const cleanCityData = mergedRows.map(({ gh, sup, cached, ...rest }) => rest);
 
   return {
     cityData: cleanCityData,
@@ -708,7 +460,7 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt) {
   };
 }
 
-function computeSourceCalibration(crepriceDist, gotohuiDist, fangDist, metaForCity) {
+function computeSourceCalibration(crepriceDist, gotohuiDist, fangDist) {
   const ghPairsByCity = new Map();
   const fangPairsByCity = new Map();
   const crepriceByNorm = new Map();
@@ -751,7 +503,16 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
   const districtRecords = {};
   const seenNormalized = new Set();
   const sourceCounts = { creprice: 0, gotohui: 0, fang: 0, supplemental: 0, cachedFallback: 0 };
-  const scaleFor = computeSourceCalibration(crepriceDist, gotohuiDist, fangDist, metaForCity);
+
+  const previous = new Map();
+  for (const [key, rec] of Object.entries(prevDistrictRecords || {})) {
+    const [city, area] = key.split("|");
+    const norm = normalizeCity(city) + "|" + normalizeArea(area);
+    if (!previous.has(norm) || rec.realDistrictFundamentals) previous.set(norm, rec);
+  }
+  const anchors = Object.fromEntries(Object.entries(prevDistrictRecords)
+    .filter(([, r]) => r.source?.includes("禧泰")).map(([key, r]) => [key, [r.price]]));
+  const scaleFor = computeSourceCalibration({ ...anchors, ...crepriceDist }, gotohuiDist, fangDist);
 
   const addDistrict = (key, raw, bucket) => {
     const [city, area] = key.split("|");
@@ -760,6 +521,13 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     if (districtRecords[key] || (bucket !== "creprice" && seenNormalized.has(normKey))) return;
     seenNormalized.add(normKey);
 
+    if (bucket === "supplemental" && prevDistrictRecords[key]?.price === raw.price) raw.fetchedAt = prevDistrictRecords[key].fetchedAt;
+    if (bucket === "cachedFallback") {
+      districtRecords[key] = raw;
+      districtData[key] = [raw.price, raw.mom || "--%"];
+      sourceCounts.cachedFallback++;
+      return;
+    }
     const cityMeta = metaForCity(city, raw.province || "");
     const parent = cityMeta.record;
     const ratio = cityMeta.ratioInfo;
@@ -813,6 +581,16 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
       estimateSampleCount: ratio.count,
     }, ratio.ratio, ratio.basis);
 
+    const prev = prevDistrictRecords[key] || previous.get(normKey);
+    if (prev?.realDistrictFundamentals) {
+      // Retain the complete district enrichment until its own page has succeeded.
+      for (const field of ["realDistrictFundamentals", "newPrice", "rawNewPrice", "newPriceEstimated",
+        "newSource", "newQuality", "newYoy", "newMom", "rentYield", "priceToIncome", "peakPrice", "peakDate",
+        "troughPrice", "troughDate", "drawdownPct", "trendKey", "yoy", "resaleYoy"]) {
+        if (prev[field] != null) record[field] = prev[field];
+      }
+      record.fundamentalsAt = prev.fundamentalsAt || prev.fetchedAt;
+    }
     districtData[key] = [record.price, record.mom];
     districtRecords[key] = record;
     sourceCounts[bucket] = (sourceCounts[bucket] || 0) + 1;
@@ -829,6 +607,11 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     }, "creprice");
   }
 
+  // Never replace missing primary observations with a change of price basis.
+  for (const [key, old] of Object.entries(prevDistrictRecords)) {
+    if (old?.source?.includes("禧泰")) addDistrict(key, old, "cachedFallback");
+  }
+
   for (const [key, value] of Object.entries(gotohuiDist || {})) {
     addDistrict(key, {
       province: value.province,
@@ -842,6 +625,9 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     }, "gotohui");
   }
 
+  for (const [key, old] of Object.entries(prevDistrictRecords)) {
+    if (old?.source?.includes("聚汇")) addDistrict(key, old, "cachedFallback");
+  }
   for (const [key, value] of Object.entries(fangDist || {})) {
     addDistrict(key, {
       province: value.province,
@@ -866,10 +652,7 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
   // Last-Known-Good Snapshot Fallback: preserve any district from previous snapshot if upstream source temporarily failed
   for (const [key, prevRec] of Object.entries(prevDistrictRecords || {})) {
     if (prevRec?.price) {
-      addDistrict(key, {
-        ...prevRec,
-        calibrationApplied: true,
-      }, "cachedFallback");
+      addDistrict(key, prevRec, "cachedFallback");
     }
   }
 
@@ -877,32 +660,30 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
 }
 
 function loadExistingSnapshot() {
-  try {
-    const prevData = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) : null;
-    const prevTrends = fs.existsSync(TRENDS_FILE) ? JSON.parse(fs.readFileSync(TRENDS_FILE, "utf8")) : null;
-    return { prevData, prevTrends };
-  } catch (_) {
-    return { prevData: null, prevTrends: null };
-  }
+  const read = file => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  return { prevData: read(DATA_FILE), prevTrends: read(TRENDS_FILE) };
 }
 
 async function main() {
   const { prevData, prevTrends } = loadExistingSnapshot();
 
   console.log("1/4 Fetching Creprice national city ranking & districts (with Last-Known-Good fallback)...");
-  let crepriceRows = [];
+  let crepriceRows;
+  let hasFreshRanking = false;
   let crepricePeriod = "";
   let crepriceDistricts = { districtData: {}, cityDistrictCounts: {}, errors: [] };
   try {
     const homeHtml = await fetchText(SOURCE_URL, { jitterMs: 80 });
     const parsed = parseRanking(homeHtml);
     if (parsed.rows.length < 180) throw new Error(`Only parsed ${parsed.rows.length} city rows from ${SOURCE_URL}`);
+    hasFreshRanking = true;
     crepriceRows = parsed.rows;
     crepricePeriod = parsed.period;
     crepriceDistricts = await fetchCrepriceDistrictData(crepriceRows);
   } catch (error) {
     console.warn(`Creprice primary fetch degraded (${error.message}); falling back to cached city baseline.`);
-    crepriceRows = (prevData?.cityData || []).filter(r => String(r.source || "").includes("禧泰"));
+    crepriceRows = (prevData?.cityData || []).filter(r => String(r.source || "").includes("禧泰"))
+      .map(r => ({ ...r, cached: true }));
   }
 
   console.log("2/4 Fetching Gotohui 31 provinces, 350+ cities, new-house prices, yields, affordability & 2500+ counties...");
@@ -923,7 +704,16 @@ async function main() {
 
   console.log("4/4 Fusing & scale-calibrating multi-source datasets...");
   const fetchedAt = new Date().toISOString();
-  const fusedCities = fuseCityData(crepriceRows, gotohui.cityDetails, fetchedAt);
+  const validSecondary = Object.values(gotohui.cityDetails).filter(d => d.resalePrice).length;
+  if (!hasFreshRanking && validSecondary < 180) {
+    if (!prevData?.cityData?.length || !prevTrends?.trends) throw new Error("无有效全国快照");
+    console.warn("::warning::本轮未获足够城市样本，全国价格和趋势保留原快照 " + prevData.fetchedAt);
+    return;
+  }
+  if (validSecondary < 180) {
+    console.warn("::warning::城市补充指标缺失较多，已沿用此前未刷新的指标");
+  }
+  const fusedCities = fuseCityData(crepriceRows, gotohui.cityDetails, fetchedAt, prevData);
 
   // Merge any cached cities from previous snapshot if all live sources missed them
   if (prevData?.cityData?.length) {
@@ -950,43 +740,10 @@ async function main() {
     prevData?.districtRecords,
   );
 
-  // Merge previous trends with newly fetched trends + curated HK/Macau/Taiwan trends
+  // Retain the curated regional series as supplied. Never overwrite a newer series with fixed dates.
   const trendsPayload = {
-    updatedAt: fetchedAt,
-    trends: {
-      ...(prevTrends?.trends || {}),
-      ...gotohui.trends,
-      "香港|香港": {
-        city: "香港", province: "香港",
-        series: [
-          ["2025-12", 121400, 151000], ["2026-01", 120800, 150200], ["2026-02", 121900, 151500],
-          ["2026-03", 122600, 152000], ["2026-04", 121500, 150800], ["2026-05", 120400, 149500],
-          ["2026-06", 119600, 148800], ["2026-07", 118900, 148000], ["2026-08", 118200, 147400],
-          ["2026-09", 117800, 146800], ["2026-10", 117300, 146500], ["2026-11", 116800, 146000],
-        ],
-        peak: [162500, "2021-08"], trough: [108200, "2016-03"],
-      },
-      "澳门|澳门": {
-        city: "澳门", province: "澳门",
-        series: [
-          ["2025-12", 60500, 72800], ["2026-01", 60100, 72200], ["2026-02", 59800, 71800],
-          ["2026-03", 59500, 71500], ["2026-04", 59000, 70900], ["2026-05", 58600, 70400],
-          ["2026-06", 58200, 69800], ["2026-07", 57800, 69400], ["2026-08", 57400, 69000],
-          ["2026-09", 57100, 68800], ["2026-10", 56900, 68600], ["2026-11", 56800, 68500],
-        ],
-        peak: [88600, "2018-06"], trough: [54200, "2016-02"],
-      },
-      "台湾|台湾": {
-        city: "台湾省", province: "台湾",
-        series: [
-          ["2025-12", 28900, 34200], ["2026-01", 29100, 34500], ["2026-02", 29300, 34800],
-          ["2026-03", 29600, 35100], ["2026-04", 29900, 35500], ["2026-05", 30300, 35900],
-          ["2026-06", 30600, 36200], ["2026-07", 30400, 36000], ["2026-08", 30200, 35900],
-          ["2026-09", 30000, 35800], ["2026-10", 29900, 35700], ["2026-11", 29800, 35600],
-        ],
-        peak: [30600, "2026-06"], trough: [18400, "2016-09"],
-      },
-    },
+    updatedAt: Object.keys(gotohui.trends).length ? fetchedAt : prevTrends?.updatedAt,
+    trends: { ...(prevTrends?.trends || {}), ...gotohui.trends },
   };
 
   const payload = {
@@ -996,16 +753,22 @@ async function main() {
     metadata: {
       source: "禧泰数据/中国房价行情 + 聚汇数据 + 房天下 + 港澳台官方统计",
       sourceUrl: SOURCE_URL,
-      mainlandPeriod: crepricePeriod ? `${crepricePeriod}–2026年11月最新` : "2026年最新公开",
+      mainlandPeriod: crepricePeriod || prevData?.metadata?.mainlandPeriod || "",
+      rankingAt: hasFreshRanking ? fetchedAt : (prevData?.metadata?.rankingAt || prevData?.fetchedAt),
+      pausedSources: [...paused],
       updateCadence: "weekly",
       coverage: `${fusedCities.cityData.length}个城市/州盟`,
-      districtCoverage: `${Object.keys(mergedDistricts.districtRecords).length}个区县/镇街`,
+      districtCoverage: `${Object.keys(mergedDistricts.districtRecords).length}条区域价格记录`,
       districtSources: {
         creprice: mergedDistricts.sourceCounts.creprice,
         gotohui: mergedDistricts.sourceCounts.gotohui,
         fang: mergedDistricts.sourceCounts.fang,
         supplemental: mergedDistricts.sourceCounts.supplemental,
-        realNewHouseCities: fusedCities.realNewCount,
+        cachedFallback: mergedDistricts.sourceCounts.cachedFallback,
+        nonEstimatedNewHouseCities: fusedCities.cityData.filter(row => {
+          const rec = fusedCities.cityRecords[row.province + "|" + row.city];
+          return rec?.newPrice && !rec.newPriceEstimated;
+        }).length,
         cityTrendSeries: Object.keys(trendsPayload.trends).length,
       },
       defaultPriceType: "resale",
@@ -1023,26 +786,32 @@ async function main() {
     cityRecords: fusedCities.cityRecords,
     districtData: mergedDistricts.districtData,
     districtRecords: mergedDistricts.districtRecords,
-    cityDistrictCounts: crepriceDistricts.cityDistrictCounts,
-    fangCityCodeCount: fangDistricts.cityCodeCount,
+    cityDistrictCounts: { ...prevData?.cityDistrictCounts, ...crepriceDistricts.cityDistrictCounts },
+    fangCityCodeCount: fangDistricts.cityCodeCount || prevData?.fangCityCodeCount || 0,
     districtFetchErrors: crepriceDistricts.errors,
     gotohuiFetchErrors: gotohui.errors,
     fangDistrictFetchErrors: fangDistricts.errors,
   };
 
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  fs.writeFileSync(DATA_FILE, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-  fs.writeFileSync(TRENDS_FILE, `${JSON.stringify(trendsPayload)}\n`, "utf8");
+  if (prevData && (payload.cityData.length < prevData.cityData.length * 0.97 ||
+      Object.keys(payload.districtRecords).length < Object.keys(prevData.districtRecords).length * 0.95)) {
+    throw new Error("更新后的样本数明显减少，拒绝覆盖全国快照");
+  }
+  const flagged = require("./lib/snapshot").checkChanges(payload, prevData);
+  if (flagged.length) console.warn("::warning::保留价格变化与环比不符的旧值 " + flagged.map(f => f.key).join("、"));
+  for (const key of ["districtRecords", "districtData", "cityDistrictCounts"]) {
+    const keys = new Set([...Object.keys(prevData?.[key] || {}), ...Object.keys(payload[key]).sort()]);
+    payload[key] = Object.fromEntries([...keys].filter(k => Object.hasOwn(payload[key], k)).map(k => [k, payload[key][k]]));
+  }
+  writeJson(DATA_FILE, payload, 2);
+  writeJson(TRENDS_FILE, trendsPayload);
   console.log(`Done! Cities: ${fusedCities.cityData.length} (real new-house: ${fusedCities.realNewCount}), Districts: ${Object.keys(mergedDistricts.districtRecords).length}, Trends: ${Object.keys(trendsPayload.trends).length}`);
 
-  // Refresh real district fundamentals & street/plate sub-layer with graceful fallback
-  const { spawnSync } = require("child_process");
-  spawnSync(process.execPath, [path.join(__dirname, "update-district-fundamentals.js")], { cwd: ROOT, stdio: "inherit" });
-  spawnSync(process.execPath, [path.join(__dirname, "update-street-plates.js")], { cwd: ROOT, stdio: "inherit" });
-  spawnSync(process.execPath, [path.join(__dirname, "update-community-shards.js")], { cwd: ROOT, stdio: "inherit" });
+  await require("./update-district-fundamentals").main(gotohui.districtLinks);
+  await require("./update-street-plates").main();
+  await require("./update-community-shards").main();
 }
 
-main().catch(error => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) runCli(main);
+module.exports = { main, parseRanking, parseDistrictRows, mergeAllDistrictRecords, fuseCityData };

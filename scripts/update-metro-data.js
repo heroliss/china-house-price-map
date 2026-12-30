@@ -1,10 +1,7 @@
 #!/usr/bin/env node
-/**
- * Build compact static nationwide Chinese metro/rail-transit network dataset (data/china_metro.json)
- * covering all 58 Mainland, Hong Kong, Macau & Taiwan metro cities with official line hex colors,
- * ordered station polylines (GCJ-02 for Mainland/HK/Macau, WGS-84 for Taiwan), and transfer/HSR hub metadata.
- */
-
+// Rebuild the optional AMap rail snapshot. A failed refresh must not remove cities.
+const { checkMetro } = require("./lib/geodata");
+const { writeJson } = require("./lib/sources");
 const fs = require("fs");
 const path = require("path");
 
@@ -199,7 +196,8 @@ async function main() {
       try {
         const raw = await fetchJson(file);
         const parsed = parseCityGraph(item, raw);
-        if (parsed) cities.push(parsed);
+        if (!parsed) throw new Error("Empty station graph");
+        cities.push(parsed);
       } catch (err) {
         failed += 1;
         console.warn(`Skipped ${item.cityname} (${file}): ${err.message}`);
@@ -209,7 +207,10 @@ async function main() {
   }
 
   await Promise.all(Array.from({ length: concurrency }, worker));
-  cities.sort((a, b) => b.stations.length - a.stations.length);
+  if (failed) throw new Error(`${failed} city downloads failed, keeping existing metro snapshot`);
+  cities.sort((a, b) => b.stations.length - a.stations.length || a.ad.localeCompare(b.ad));
+  const prior = fs.existsSync(OUT_FILE) ? JSON.parse(fs.readFileSync(OUT_FILE, "utf8")).cities : [];
+  checkMetro(cities, prior);
 
   const lineCount = cities.reduce((s, c) => s + c.lines.length, 0);
   const stationCount = cities.reduce((s, c) => s + c.stations.length, 0);
@@ -222,12 +223,12 @@ async function main() {
   };
 
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
-  const text = JSON.stringify(payload);
-  fs.writeFileSync(OUT_FILE, text, "utf8");
-  console.log(`Wrote ${path.relative(ROOT, OUT_FILE)}: ${cities.length} cities (${failed} skipped), ${lineCount} lines, ${stationCount} stations, ${(text.length / 1024).toFixed(1)} KB`);
+  writeJson(OUT_FILE, payload);
+  console.log(`Wrote ${path.relative(ROOT, OUT_FILE)}: ${cities.length} cities (${failed} skipped), ${lineCount} lines, ${stationCount} stations, ${(fs.statSync(OUT_FILE).size / 1024).toFixed(1)} KB`);
 }
 
-main().catch(err => {
+module.exports = { parseCityGraph, formatLineBadge };
+if (require.main === module) main().catch(err => {
   console.error(err);
   process.exit(1);
 });

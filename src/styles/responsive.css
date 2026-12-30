@@ -1,0 +1,227 @@
+/* The header belongs to the map column, which can also occupy the full screen. */
+@media (min-width: 901px) {
+  .mapShell { container-type: inline-size; }
+  body.sidebarCollapsed .side { visibility: hidden; }
+}
+@container (max-width: 930px) {
+  .toolbar .toolBtn { padding-inline: 7px; }
+  .brandGuideLink { display: none; }
+  .metricTabs { gap: 12px; }
+}
+@container (max-width: 814px) {
+  .toolbar .toolBtn:not(#toggleDisplay, #toggleLabelPanel) .btnTxt { display: none; }
+  .hudTopStack { padding-inline: 13px; }
+  .metricTabs { gap: 10px; }
+  .metricTab { font-size: 12px; }
+  .hudSubStack { gap: 8px; }
+  .presetBar select { max-width: 113px; }
+  .navBreadcrumb { max-width: 240px; }
+}
+@container (max-width: 670px) {
+  .toolbar .btnTxt, .toolSep { display: none; }
+  .toolbar { gap: 1px; }
+  .toolbar .toolBtn { min-width: 31px; }
+  .legend { width: min(355px, calc(100% - 140px)); }
+  .navBreadcrumb { max-width: 120px; }
+  .scaleBadge { max-width: 110px; text-align: center; }
+}
+@media (max-width: 900px) {
+  :root { --shell-h: clamp(410px, 66dvh, 720px); }
+  body.sidebarCollapsed { --shell-h: 100dvh; }
+  .app, body.sidebarCollapsed .app { width: 100%; height: auto; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  body.sidebarCollapsed .side { display: none; }
+  .side { height: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
+  .sideScroll { overflow: visible; padding: 0 14px 32px; gap: 12px; }
+  .sideSearch { padding-top: 12px; }
+  /* Keep search and intent accessible while a tapped home's title comes into view. */
+  .sideScroll.inspecting > :is(.sideSearch, .intentBar, #selected) { order: -1; }
+  #selected { scroll-margin-top: 70px; }
+  .dossierNav button { min-height: 32px; }
+  body:not(.mapOffscreen) #jumpToDetails { display: inline-flex; }
+  .mapOffscreen .sideSearch { box-shadow: 0 7px 8px -8px rgb(16 46 64 / 28%); }
+  .mapOffscreen .searchRow { grid-template-columns: minmax(0, 1fr) 94px 52px; gap: 6px; }
+  .mapOffscreen #jumpToMap { display: inline-flex; align-items: center; justify-content: center;
+    height: 41px; padding: 0; background: var(--brand-soft); color: var(--brand); font-size: 12px; }
+
+  .hudTopStack { padding-inline: 12px; }
+  .hudTopBar { height: 54px; gap: 8px; }
+  .brandGuideLink { display: none; }
+  .brandBlock { gap: 7px; }
+  .brandGlyph { width: 29px; height: 29px; }
+  .brandBlock h1 { font-size: 16px; }
+  .brandMeta { font-size: 10px; }
+  .hudSubStack { gap: 10px; height: 42px; }
+  .metricTabs { gap: 15px; }
+  .toolBtn { padding-inline: 6px; }
+  .toolbar .toolBtn:not(#toggleDisplay, #toggleLabelPanel) .btnTxt { display: none; }
+  .toolbar .toolBtn { min-width: 36px; }
+  .toolSep { display: none; }
+  .legend { bottom: 12px; left: 12px; padding: 7px 11px; }
+  .legendHead { margin-bottom: 3px; }
+  .hudBottomRight { bottom: 12px; right: 12px; }
+  .zoomTools { right: 10px; }
+  .navBreadcrumb { max-width: 220px; }
+  .scsInset { width: 63px; height: 79px; }
+  .scsInset .scsLabel { font-size: 10px; }
+  .kpiVal { font-size: 15px; }
+  .kpiStrip { gap: 0; }
+  .sideScroll .dossierActions { gap: 4px; }
+  .sideScroll .dossierHead { flex-wrap: wrap; }
+  .searchRow { grid-template-columns: minmax(0, 1fr) 101px; }
+  .popActionsGrid .toolBtn { display: inline-flex; }
+  :is(.labelPanel, .popoverPanel, .radiusPanel, .budgetPanel).hudCard {
+    padding: 14px; top: calc(100% + 5px); right: 8px; max-width: calc(100% - 16px); max-height: calc(var(--shell-h) - 108px);
+  }
+  .legend.expanded { max-height: calc(var(--shell-h) - 118px); }
+  .compareDock { bottom: max(10px, env(safe-area-inset-bottom)); }
+  .compareSheet { max-height: 56dvh; }
+}
+@media (max-width: 602px) {
+  .toolbar { gap: 1px; }
+  .toolbar .btnTxt, .toolbar .toolBtn:not(#toggleDisplay, #toggleLabelPanel, #moreTools, #toggleSidebar) { display: none; }
+  .toolbar .toolBtn { padding: 0; width: 36px; }
+  #moreTools { display: inline-flex; }
+  .toolbar #toggleDisplay { background: var(--brand-soft); color: var(--brand-ink); }
+  .toolbar #toggleDisplay.active { background: var(--brand); color: var(--on-brand); }
+  .toolbar #toggleDisplay .btnTxt { display: inline; font-size: 12px; }
+  .toolbar #toggleDisplay { width: 57px; gap: 3px; }
+  .hudTopBar:has(.toolbar.expanded) { padding-bottom: 43px; height: 97px; }
+  .toolbar.expanded .toolBtn:not(#toggleDisplay, #toggleLabelPanel, #moreTools, #toggleSidebar) {
+    position: absolute; left: calc(6px + var(--tool-index) * (100% - 12px) / 6); top: 54px; width: calc((100% - 12px) / 6); display: flex;
+    flex-direction: column; gap: 1px; height: 39px;
+  }
+  .toolbar.expanded .toolBtn:not(#toggleDisplay, #toggleLabelPanel) .btnTxt { display: inline; font-size: 10px; }
+  #toggleTiles { --tool-index: 0; }
+  #toggleMetro { --tool-index: 1; }
+  #toggleRadius { --tool-index: 2; }
+  #toggleTimeline { --tool-index: 3; }
+  #toggleBudget { --tool-index: 4; }
+  #toggleTheme { --tool-index: 5; }
+  #toggleTheme::after { content: "主题"; font-size: 10px; }
+  .presetBar select { padding: 0 18px 0 6px; height: 29px; font-size: 11.5px; width: 80px; }
+  .presetBar svg:first-child { display: none; }
+  .presetBar svg:last-child { right: 4px; }
+  .metricTabs { gap: 14px; }
+  .metricTab { font-size: 12.5px; padding: 0; }
+  .legend { width: calc(100% - 100px); left: 8px; bottom: 8px; }
+  .legend.expanded { width: calc(100% - 16px); z-index: 7; }
+  .legendLabels { font-size: 10.5px; }
+  .legend:not(.expanded) .legendLabels span:nth-child(even) { visibility: hidden; }
+  .legendTitle, #legendToggle { font-size: 11px; }
+  .hudBottomRight { bottom: 8px; right: 8px; gap: 4px; }
+  .hudBottomRight .navBreadcrumb { display: none; }
+  .scaleBadge { max-width: 80px; font-size: 10px; padding: 4px 6px; text-align: center; }
+  #osmCredit, #tileAttribution { max-width: 80px; padding-inline: 1px; line-height: 1.3; font-size: 9.5px; text-align: center; }
+  .scsInset { width: 58px; height: 66px; padding: 2px; border-radius: 8px; align-self: center; }
+  .zoomTools { right: 7px; transform: translateY(-50%); padding: 2px; border-radius: 9px; }
+  .zoomTools .toolBtn { height: 34px; width: 34px; }
+  .timelineDock { gap: 6px; padding: 7px; }
+  .timelineDock .tlSlider { min-width: 30px; width: 0; }
+  .kpiVal { font-size: 13.5px; }
+  .kpiLabel { font-size: 10.5px; }
+  .row { column-gap: 4px; }
+  .row .levelBadge { display: none; }
+  .row:not(.metroHitRow) { grid-template-columns: 20px minmax(0, 1fr) auto auto auto; }
+  .row .iconAct { min-height: 32px; }
+  .quickChip { height: 34px; }
+  .scopePill { height: 28px; }
+  .intentBtn, .intentActionBtn { height: 34px; }
+  .dossier { padding: 10px; }
+  .side .row .price { font-size: 13px; }
+  .side .rowName { font-size: 13px; }
+  .scopePill { padding-inline: 7px; }
+  .sideScroll { padding-inline: 11px; }
+  .sideScroll > * { min-width: 0; }
+  .rowName small { max-width: 100%; text-overflow: ellipsis; overflow: hidden; }
+  .tooltip { display: none !important; }
+}
+@media (max-width: 364px) {
+  .hudTopStack { padding-inline: 8px; }
+  .brandGlyph { width: 26px; height: 26px; }
+  .brandBlock h1 { font-size: 14px; }
+  .toolbar .toolBtn { min-width: 32px; width: 32px; }
+  .toolbar #toggleDisplay .btnTxt { display: none; }
+  .toolbar #toggleDisplay { width: 32px; }
+  .legend { width: calc(100% - 83px); padding-inline: 8px; }
+  .legendTitle { font-size: 10px; }
+  #legendToggle { font-size: 10px; }
+  .scaleBadge { max-width: 65px; }
+  .scopePill { padding-inline: 4px; }
+  #exportCsv { padding-inline: 5px; font-size: 10px; }
+  .quickPick { gap: 4px; }
+  .quickChip { font-size: 12px; }
+  .kpiVal { font-size: 12px; }
+  .directoryFooter { gap: 4px; }
+  .directoryFooter button { font-size: 11px; padding-inline: 5px; }
+  .row .rowDelta { min-width: 0; }
+}
+@media (max-width: 900px) and (max-height: 510px) and (orientation: landscape) {
+  :root { --shell-h: 100dvh; }
+  .hudTopBar { height: 42px; }
+  .hudSubStack { height: 34px; }
+  .brandMeta { display: none; }
+  .legend { width: min(360px, 65%); }
+  .scsInset { width: 56px; height: 64px; }
+  .zoomTools { top: 44%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+#moreMetrics { display: none; color: var(--ink-secondary); background: var(--bg-panel); font-size: 12px; font-weight: 600; height: 30px; padding-inline: 1px; border: 0; flex: none; max-width: 54px; }
+#moreMetrics.active { color: var(--brand-ink); background: var(--brand-soft); border-radius: 6px; max-width: 90px; }
+.hudSubStack { container-type: inline-size; }
+@container (max-width: 767px) {
+  .metricTabs { flex: 1; justify-content: flex-start; gap: 16px; }
+  #moreMetrics { display: block; }
+  .metricTab:nth-child(n+7) { display: none; }
+  .presetBar select { width: 104px; padding: 0 18px 0 4px; }
+  .presetBar svg:first-child { display: none; }
+}
+@container (max-width: 635px) {
+  .metricTab:nth-child(n+5) { display: none; }
+}
+@container (max-width: 490px) {
+  .metricTab:nth-child(n+4) { display: none; }
+  .metricTabs { gap: 12px; }
+  .presetBar select { width: 88px; }
+}
+@container (max-width: 384px) {
+  .metricTab:nth-child(n+3) { display: none; }
+  .metricTabs { gap: 10px; }
+  .presetBar select { width: 82px; }
+  #moreMetrics.active { max-width: 78px; }
+}
+@container (max-width: 306px) {
+  .metricTabs { gap: 7px; }
+  .metricTab { font-size: 11.5px; }
+  #moreMetrics.active { max-width: 72px; }
+}
+.scsLabel { white-space: nowrap; }
+@media (max-width: 602px) and (orientation: portrait) {
+  .zoomTools { left: 8px; right: auto; display: flex; top: auto; bottom: 94px; transform: none; }
+  #reset { border-top: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; }
+  .mapShell.withTimeline .legend.expanded { max-height: calc(var(--shell-h) - 155px); }
+  .mapShell:has(.toolbar.expanded) :is(.labelPanel, .popoverPanel, .radiusPanel, .budgetPanel) { max-height: calc(var(--shell-h) - 150px); }
+  .legendHead { gap: 0; }
+  #search { font-size: 13px; }
+}
+@media (max-width: 364px) {
+  #search { padding-right: 18px; padding-left: 29px; }
+  .searchIcon { left: 7px; }
+  #search, #provFilter { font-size: 12px; }
+  .searchRow { grid-template-columns: minmax(0, 1fr) 82px; }
+  .mapOffscreen .searchRow { grid-template-columns: minmax(0, 1fr) 80px 46px; }
+  .search:placeholder-shown { text-overflow: ellipsis; }
+}
+@media (max-height: 510px) {
+  .scsInset .scsLabel { font-size: 9px; }
+}
+
+@media (min-width: 901px) {
+  .compareDock:not(:has(.compareSheet.open)) { left: auto; right: 18px; transform: none; }
+  body.sidebarCollapsed .compareDock:not(:has(.compareSheet.open)) { bottom: auto; top: 128px; }
+  body:has(.compareDock.hasItems) .sideScroll { padding-bottom: 82px; }
+  .compareSheet.open { max-height: calc(100dvh - 110px); }
+  .mapShell.withTimeline .legend.expanded { max-height: calc(var(--shell-h) - 190px); }
+}

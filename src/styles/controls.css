@@ -1,0 +1,139 @@
+/* Keep the navigation outside the SVG viewport. */
+.hudCard { background: var(--bg-hud); border: 1px solid var(--line); box-shadow: var(--hud-shadow); border-radius: 13px; }
+.hudTopStack { position: relative; z-index: 8; display: flex; flex-direction: column; flex: none; padding-inline: 19px; background: var(--bg-panel); border-bottom: 1px solid var(--line); box-shadow: 0 2px 10px #10252b06; }
+.hudTopBar, .hudSubStack { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: 14px; }
+.hudTopBar { height: 64px; }
+.hudTopLeft { flex: none; }
+.brandBlock { display: flex; align-items: center; gap: 10px; }
+.brandGlyph { width: 36px; height: 36px; color: #08735f; flex: none; }
+.brandBlock h1 { margin: 0; font-size: 18px; line-height: 1.25; letter-spacing: .025em; font-weight: 720; white-space: nowrap; }
+.brandMeta { margin-top: 2px; font-size: 10.5px; color: var(--ink-muted); letter-spacing: .015em; }
+.brandGuideLink { display: inline-flex; padding: 6px 8px; align-items: center; gap: 4px; border-radius: 7px; font-size: 12px; color: var(--ink-muted); text-decoration: none; }
+.brandGuideLink:hover { color: var(--brand); background: var(--bg-subtle); }
+.brandGuideLink svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; }
+.brandGuideLink { border: 0; background: transparent; cursor: pointer; }
+.hudTopRight { min-width: 0; }
+.toolbar { display: flex; gap: 3px; align-items: center; justify-content: flex-end; }
+.toolBtn { border: 0; color: var(--ink-secondary); background: transparent; height: 36px; min-width: 34px; padding: 0 9px; border-radius: 8px; font-size: 13px; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: background .14s, color .14s; white-space: nowrap; }
+.toolBtn:hover { color: var(--brand-ink); background: var(--bg-hover); }
+.toolBtn.active { background: var(--brand-soft); color: var(--brand-ink); }
+.toolBtn svg, .presetBar svg, #legendToggle svg, .searchIcon { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.toolSep { width: 1px; height: 17px; background: var(--line); margin-inline: 4px; }
+#moreTools { display: none; }
+.hudSubStack { height: 52px; border-top: 1px solid var(--line); }
+.metricTabs { display: flex; align-self: stretch; gap: clamp(7px, 1.35vw, 24px); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.metricTabs::-webkit-scrollbar { display: none; }
+.metricTab { padding-inline: 2px; border: 0; background: transparent; color: var(--ink-secondary); font-size: 13px; font-weight: 500; white-space: nowrap; position: relative; }
+.metricTab:focus-visible { outline-offset: -2px; }
+.metricTab:hover, .metricTab.active { color: var(--brand); }
+.metricTab.active { font-weight: 720; }
+.metricTab.active::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: var(--brand); border-radius: 5px 5px 0 0; }
+.presetBar { position: relative; flex: none; display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; }
+.presetBar select { appearance: none; border-radius: 8px; padding: 0 25px 0 28px; height: 32px; border: 1px solid var(--line); background: var(--bg-subtle); color: var(--ink-secondary); text-align: center; max-width: 140px; }
+.presetBar svg { position: absolute; left: 8px; width: 15px; pointer-events: none; color: var(--brand); }
+.presetBar svg:last-child { left: auto; right: 7px; color: var(--ink-muted); }
+.zoomTools { position: absolute; right: 18px; top: 52%; transform: translateY(-42%); z-index: 5; padding: 3px; display: grid; gap: 2px; border-radius: 12px; }
+.zoomTools .toolBtn { height: 38px; width: 38px; }
+.zoomTools .btnTxt { display: none; }
+.zoomTools .toolBtn svg { width: 19px; height: 19px; }
+#reset { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+
+.popoverPanel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 292px; padding: 12px 14px; display: none; flex-direction: column; gap: 11px; }
+.popoverPanel.open { display: flex; }
+.popRow { display: grid; grid-template-columns: 74px minmax(0, 1fr) 42px; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink-secondary); }
+.popRow input[type="range"] { width: 100%; accent-color: var(--brand); cursor: pointer; }
+.popRow span { text-align: right; font-weight: 700; color: var(--ink); }
+.budgetPanel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 350px; padding: 12px 14px; display: none; flex-direction: column; gap: 10px; }
+.budgetPanel.open { display: flex; }
+.budgetHead { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 13px; }
+.budgetSummary { font-size: 12px; color: var(--ink-secondary); background: var(--bg-subtle); border-radius: 8px; padding: 7px 9px; line-height: 1.5; }
+.budgetSummary b { color: var(--brand-ink); }
+.budgetPanel > * { flex-shrink: 0; }
+.budgetPanel .scaleModeBtn { min-height: 32px; font-size: 12px; }
+.budgetPanel .popRow { grid-template-columns: 56px minmax(0,1fr) 61px; }
+.budgetPanel .popRow[hidden] { display: none; }
+.budgetPanel input[type="range"] { width: 100%; margin: 0; min-width: 0; cursor: pointer; }
+.budgetPanel output { font-size: 12px; font-weight: 750; text-align: right; color: var(--brand-ink); font-variant-numeric: tabular-nums; }
+.budgetPanel .criterion { display: grid; gap: 7px; min-width: 0; }
+.budgetPanel .criterion:has(:checked) .estimateSwitch { color: var(--brand-ink); font-weight: 750; }
+.budgetPanel .marketRule { grid-template-columns: 1fr auto; align-items: center; gap: 2px; }
+.marketRule > input { grid-column: span 2; }
+.budgetHead small, .filterHelp { font-size: 11.5px; color: var(--ink-muted); font-weight: 500; line-height: 1.6; margin: 0; }
+.filterResult { padding: 9px 12px; border-radius: 7px; background: var(--brand-soft); font-size: 12px; color: var(--brand-ink); font-weight: 650; }
+
+.radiusPanel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; width: 372px; padding: 12px 14px; display: none; flex-direction: column; gap: 9px; }
+.radiusPanel.open { display: flex; }
+.poiSearchRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.poiCandList { display: flex; flex-direction: column; gap: 4px; background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 136px; overflow-y: auto; }
+.poiCandItem { border: 0; background: var(--bg-panel); border-radius: 6px; padding: 6px 8px; text-align: left; font-size: 12px; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.poiCandItem:hover { background: var(--brand-soft); color: var(--brand-ink); }
+.poiCandItem small { font-size: 11px; color: var(--ink-muted); }
+.commuteActionRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.commuteActionRow .miniBtn { flex: 1 1 auto; justify-content: center; height: 28px; font-size: 12px; }
+.ringModeBar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.ringModeBtn { flex: 1 1 auto; border: 1px solid var(--line); background: var(--bg-subtle); color: var(--ink-secondary); height: 26px; padding: 0 6px; border-radius: 6px; font-size: 11.5px; font-weight: 750; cursor: pointer; white-space: nowrap; }
+.ringModeBtn:hover, .ringModeBtn.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 800; }
+.commuteOriginPin { cursor: grab; }
+.commuteOriginPin:active, svg.draggingPin .commuteOriginPin { cursor: grabbing; }
+svg.commuteFreeClick { cursor: crosshair; }
+.ringStatGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.ringStatCell { background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 7px; padding: 6px 7px; text-align: center; }
+.ringStatCell span { display: block; font-size: 11px; color: var(--ink-muted); }
+.ringStatCell b { display: block; font-size: 12.5px; font-weight: 800; color: var(--ink); margin-top: 2px; }
+.arbList { display: flex; flex-direction: column; gap: 4px; max-height: 164px; overflow-y: auto; }
+.arbItem { border: 1px solid var(--line); background: var(--bg-panel); border-radius: 7px; padding: 5px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; cursor: pointer; }
+.arbItem:hover { border-color: var(--brand); background: var(--brand-soft); }
+
+/* Timeline Playback Bar */
+.timelineDock { display: none; flex: none; align-items: center; justify-content: center; gap: 10px; padding: 8px 16px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+.timelineDock .tlSlider { max-width: 360px; }
+.timelineDock > :not(.tlSlider) { flex-shrink: 0; white-space: nowrap; }
+.timelineDock.open { display: flex; }
+.tlPlayBtn { border: 0; background: var(--brand); color: #fff; width: 30px; height: 30px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+[data-theme="dark"] .tlPlayBtn { color: #06131c; }
+.tlPlayBtn svg { width: 14px; height: 14px; fill: currentColor; }
+.tlMonth { font-size: 13px; font-weight: 800; color: var(--ink); min-width: 58px; white-space: nowrap; }
+.tlSlider { flex: 1 1 auto; accent-color: var(--brand); cursor: pointer; min-width: 90px; }
+
+/* Commute Ring SVG Styles */
+.commuteRing { fill: rgba(12, 110, 140, 0.04); stroke: var(--brand); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.commuteRingLabel { font-size: 11px; font-weight: 800; fill: var(--brand-ink); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3px; pointer-events: none; }
+.rulerLine { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.rulerBadge { font-size: 11.5px; font-weight: 800; fill: #fff; pointer-events: none; }
+.linkBtn { border: 0; background: none; color: var(--brand); font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 4px; }
+.linkBtn:hover { text-decoration: underline; }
+
+:is(.labelPanel, .popoverPanel, .radiusPanel, .budgetPanel).hudCard {
+  max-width: calc(100% - 24px); right: 12px; top: calc(100% + 8px);
+  max-height: calc(var(--shell-h) - 136px); overflow-y: auto; overscroll-behavior: contain;
+  box-shadow: 0 10px 36px #0c202b21, 0 2px 5px #0c202b07; padding: 17px;
+}
+#displayPopover { width: 348px; gap: 13px; }
+.opacityControl { display: grid; grid-template-columns: auto auto; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.opacityControl small { color: var(--ink-muted); font-size: 11px; font-weight: 500; }
+.opacityControl output { justify-self: end; color: var(--brand); font-variant-numeric: tabular-nums; }
+.opacityControl input { grid-column: span 2; width: 100%; margin: 0; cursor: pointer; height: 20px; }
+.estimateSwitch { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.estimateSwitch input { width: 17px; height: 17px; margin: 0; }
+.layerHelp { line-height: 1.6; color: var(--ink-muted); font-size: 11.5px; margin: -5px 0 0; overflow-wrap: anywhere; }
+.bgSegRow .bgSegBtns.two { grid-template-columns: 1fr 1fr; }
+.bgSegRow .bgSegBtns { margin-left: 10px; }
+#displayPopover .bgSegBtns .scaleModeBtn { height: 30px; font-size: 12px; }
+
+/* Keep a generous pointer target while rendering a thin, filled track. */
+@media (forced-colors: none) {
+  :is(.labelPanel, .opacityControl, .budgetPanel) input[type="range"] {
+    appearance: none; height: 24px; background: linear-gradient(to right, var(--brand) var(--slider-fill), var(--line-strong) var(--slider-fill)) center / 100% 5px no-repeat;
+    accent-color: var(--brand); border-radius: 6px; touch-action: pan-y;
+  }
+  :is(.labelPanel, .opacityControl, .budgetPanel) input[type="range"]::-webkit-slider-thumb {
+    appearance: none; width: 16px; height: 16px; background: var(--bg-panel);
+    border: 3px solid var(--brand); border-radius: 50%; box-shadow: 0 1px 3px #0003;
+  }
+  :is(.labelPanel, .opacityControl, .budgetPanel) input[type="range"]::-moz-range-thumb {
+    box-sizing: border-box; width: 16px; height: 16px; background: var(--bg-panel);
+    border: 3px solid var(--brand); border-radius: 50%; box-shadow: 0 1px 3px #0003;
+  }
+}
+
+[data-map-palette]::before { content: ""; display: inline-block; width: clamp(24px, 9vw, 46px); height: 10px; border-radius: 4px; margin-right: 6px; vertical-align: middle; background: var(--sample); box-shadow: inset 0 0 0 1px #0e21421f; }

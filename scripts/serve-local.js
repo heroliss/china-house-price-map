@@ -3,18 +3,22 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
-const { TextDecoder } = require("util");
+const { siteFiles } = require("./lib/site-files");
+const { writeJson } = require("./lib/sources");
+const AtlasGeo = require("../src/micro_geo");
+const PUBLIC_FILES = siteFiles();
+const API_ENABLED = !process.argv.includes("--static");
 const {
   wgs84ToGcj02Coord,
   gcj02ToWgs84Coord,
   classifyMicroPoiTags,
+  readDistrictLinks, findDistrictLink, readMarketPlates,
   parsePlateCommunitiesHtml,
   parseXfEstatesFallbackHtml,
   parseCommunityDetailHtml,
 } = require("../src/xiaoqu_parser");
 
 const ROOT = path.resolve(__dirname, "..");
-const PORT = Number(process.env.PORT || process.argv[2] || 8788);
 const CACHE_FILE = path.join(ROOT, "data", "communities", "_local_cache.json");
 const TTL_MS = 7 * 24 * 3600 * 1000;
 const MOBILE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
@@ -23,6 +27,7 @@ const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".md": "text/plain; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -31,12 +36,27 @@ const MIME = {
 
 let diskCache = { plates: {}, details: {}, cityIndex: {}, districts: {}, pois: {}, microAreas: {}, revGeos: {} };
 try {
-  if (fs.existsSync(CACHE_FILE)) {
+  if (API_ENABLED && fs.existsSync(CACHE_FILE)) {
     const loaded = JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"));
-    diskCache = { plates: {}, details: {}, cityIndex: {}, districts: {}, pois: {}, microAreas: {}, revGeos: {}, ...loaded };
+    for (const key of Object.keys(diskCache)) {
+      if (loaded[key] && typeof loaded[key] === "object" && !Array.isArray(loaded[key])) diskCache[key] = loaded[key];
+    }
   }
 } catch (_) {}
 
+for (const key of Object.keys(diskCache)) {
+  diskCache[key] = Object.assign(Object.create(null), diskCache[key]);
+}
+const cacheLimits = { plates: 350, details: 800, cityIndex: 180, districts: 250, pois: 100, microAreas: 160, revGeos: 300 };
+function trimCache(now = Date.now()) {
+  for (const [name, count] of Object.entries(cacheLimits)) {
+    const entries = Object.entries(diskCache[name]).sort((a, b) => (b[1]?.ts || 0) - (a[1]?.ts || 0));
+    for (const [index, [key, row]] of entries.entries()) {
+      if (!row?.ts || index >= count || now - row.ts >= TTL_MS) delete diskCache[name][key];
+    }
+  }
+  for (const [key, until] of microFailCooldown) if (until <= now) microFailCooldown.delete(key);
+}
 const inFlightMicro = new Map();
 const microFailCooldown = new Map();
 let overpassTail = Promise.resolve();
@@ -81,6 +101,7 @@ async function fetchOverpassJson(query) {
       return await r.json();
     } catch (e) {
       lastErr = e;
+      if (Date.now() < overpassGlobalPauseUntil) break;
     } finally {
       clearTimeout(tm);
     }
@@ -96,12 +117,15 @@ function scheduleSaveCache() {
     saveTimer = 0;
     try {
       fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
-      fs.writeFileSync(CACHE_FILE, JSON.stringify(diskCache), "utf8");
-    } catch (_) {}
+      trimCache();
+      writeJson(CACHE_FILE, diskCache);
+    } catch (error) { console.warn("无法保存本地缓存", error.code); }
   }, 1500);
 }
 
+let fangPauseUntil = 0;
 async function fetchFangHtml(url) {
+  if (Date.now() < fangPauseUntil) throw new Error("upstream_cooldown");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 11000);
   try {
@@ -110,20 +134,28 @@ async function fetchFangHtml(url) {
       redirect: "follow",
       signal: controller.signal,
     });
+    if ([403, 429, 456, 503].includes(res.status) || /captcha|authcode/i.test(res.url)) {
+      fangPauseUntil = Date.now() + 120000;
+      throw new Error("upstream_cooldown");
+    }
     if (!res.ok) throw new Error(`HTTP_${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     const asciiHead = buf.subarray(0, 600).toString("latin1");
-    return /charset=['"]?gb/i.test(asciiHead) ? new TextDecoder("gb18030").decode(buf) : buf.toString("utf8");
+    const html = /charset=['"]?gb/i.test(asciiHead) ? new TextDecoder("gb18030").decode(buf) : buf.toString("utf8");
+    if (html.length < 10000 && /验证码|访问过于频繁|安全验证|captcha/i.test(html)) {
+      fangPauseUntil = Date.now() + 120000;
+      throw new Error("upstream_cooldown");
+    }
+    return html;
   } finally {
     clearTimeout(timer);
   }
 }
 
-function sendJson(res, status, obj, cacheControl = "public, max-age=3600") {
+function sendJson(res, status, obj, cacheControl = "private, no-store") {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
     "Cache-Control": cacheControl,
   });
   res.end(body);
@@ -131,13 +163,38 @@ function sendJson(res, status, obj, cacheControl = "public, max-age=3600") {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    const host = req.headers.host;
+    const port = server.address().port;
+    if (host !== "127.0.0.1:" + port && host !== "localhost:" + port) {
+      return sendJson(res, 403, { error: "invalid_host" });
+    }
+    if (!["GET", "HEAD"].includes(req.method)) {
+      res.setHeader("Allow", "GET, HEAD");
+      return sendJson(res, 405, { error: "method_not_allowed" });
+    }
+    const origin = "http://" + host;
+    const u = new URL(req.url, origin);
+    if (u.origin !== origin) return sendJson(res, 400, { error: "invalid_url" });
+    const qParam = name => u.searchParams.get(name)?.trim() || "";
+    const number = name => qParam(name) ? Number(qParam(name)) : NaN;
+    if (u.pathname.startsWith("/api/")) {
+      if (!API_ENABLED) return sendJson(res, 404, { error: "static" });
+      if ((req.headers.origin && req.headers.origin !== origin) || req.headers["sec-fetch-site"] === "cross-site") {
+        return sendJson(res, 403, { error: "same_origin_required" });
+      }
+      if (req.method !== "GET") return sendJson(res, 405, { error: "get_required" });
+      if (u.searchParams.has("sf") && !(number("sf") >= 0.5 && number("sf") <= 2)) {
+        return sendJson(res, 400, { error: "invalid_scale" });
+      }
+    }
 
     // On-demand API -2: Micro-Area Residential Polygons + 15-Min Living Circle POIs (WGS84 bbox -> GCJ02 compact JSON)
     if (u.pathname === "/api/microarea") {
-      const s = Number(u.searchParams.get("s")), w = Number(u.searchParams.get("w"));
-      const n = Number(u.searchParams.get("n")), e = Number(u.searchParams.get("e"));
-      if (![s, w, n, e].every(Number.isFinite) || n <= s || e <= w || (n - s) > 0.08 || (e - w) > 0.08) {
+      const s = number("s"), w = number("w");
+      const n = number("n"), e = number("e");
+      if (!AtlasGeo.validBox(s, w, n, e)) {
         return sendJson(res, 400, { ok: false, error: "invalid_bbox" }, "no-store");
       }
       const key = `${s.toFixed(3)}:${w.toFixed(3)}:${n.toFixed(3)}:${e.toFixed(3)}`;
@@ -152,59 +209,11 @@ const server = http.createServer(async (req, res) => {
 
       let task = inFlightMicro.get(key);
       if (!task) {
-        const q = `[out:json][timeout:6];
-          way["landuse"="residential"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})->.res;
-          .res out body geom qt 95;
-          (
-            node["place"~"suburb|town|village|quarter|neighbourhood"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-            node["station"="subway"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-            node["railway"~"station|subway_entrance"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-            nwr["amenity"~"school|kindergarten|hospital|clinic|marketplace"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-            nwr["shop"~"mall|supermarket|department_store"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-            nwr["leisure"="park"]["name"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});
-          )->.pois;
-          .pois out center qt 130;`;
+        if (inFlightMicro.size >= 4) return sendJson(res, 429, { error: "queue_full" });
+        const q = AtlasGeo.query(s, w, n, e);
         task = enqueueOverpass(async () => {
           const raw = await fetchOverpassJson(q);
-          const resList = [], poiList = [], seenRes = new Set(), seenPoi = new Set();
-          for (const el of raw.elements || []) {
-            const name = String(el.tags?.name || "").trim();
-            if (!name) continue;
-            if (el.tags?.landuse === "residential" && Array.isArray(el.geometry) && el.geometry.length >= 3) {
-              const pts = [];
-              let sumLon = 0, sumLat = 0;
-              const step = el.geometry.length > 28 ? Math.ceil(el.geometry.length / 28) : 1;
-              for (let i = 0; i < el.geometry.length; i += step) {
-                const g = el.geometry[i];
-                if (!Number.isFinite(g.lon) || !Number.isFinite(g.lat)) continue;
-                const [gLon, gLat] = wgs84ToGcj02Coord(g.lon, g.lat);
-                pts.push([gLon, gLat]);
-                sumLon += gLon; sumLat += gLat;
-              }
-              if (pts.length >= 3) {
-                const cLon = Number((sumLon / pts.length).toFixed(6));
-                const cLat = Number((sumLat / pts.length).toFixed(6));
-                const rk = `${name}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
-                if (!seenRes.has(rk)) {
-                  seenRes.add(rk);
-                  resList.push({ name, pts, center: [cLon, cLat] });
-                }
-              }
-              continue;
-            }
-            const kind = classifyMicroPoiTags(el.tags);
-            if (!kind) continue;
-            const pLat = Number(el.lat ?? el.center?.lat), pLon = Number(el.lon ?? el.center?.lon);
-            if (!Number.isFinite(pLon) || !Number.isFinite(pLat)) continue;
-            const [gLon, gLat] = wgs84ToGcj02Coord(pLon, pLat);
-            const pk = `${kind}:${name}:${gLon.toFixed(3)}:${gLat.toFixed(3)}`;
-            if (seenPoi.has(pk)) continue;
-            seenPoi.add(pk);
-            poiList.push({ kind, name, lon: gLon, lat: gLat });
-          }
-          if (!diskCache.microAreas) diskCache.microAreas = {};
-          const mKeys = Object.keys(diskCache.microAreas);
-          if (mKeys.length > 160) delete diskCache.microAreas[mKeys[0]];
+          const { res: resList, pois: poiList } = AtlasGeo.parse(raw, wgs84ToGcj02Coord, classifyMicroPoiTags);
           diskCache.microAreas[key] = { ts: Date.now(), res: resList, pois: poiList };
           scheduleSaveCache();
           return { res: resList, pois: poiList };
@@ -223,8 +232,8 @@ const server = http.createServer(async (req, res) => {
 
     // On-demand API -1.5: Reverse Geocoding for Cursor Dwell (GCJ02 -> WGS84 -> Street/Community/Road)
     if (u.pathname === "/api/revgeo") {
-      const gLon = Number(u.searchParams.get("lon")), gLat = Number(u.searchParams.get("lat"));
-      if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return sendJson(res, 400, { ok: false, error: "invalid_coords" });
+      const gLon = number("lon"), gLat = number("lat");
+      if (!AtlasGeo.validPoint(gLon, gLat)) return sendJson(res, 400, { ok: false, error: "invalid_coords" });
       const qLon = Math.round(gLon / 0.0018) * 0.0018;
       const qLat = Math.round(gLat / 0.0018) * 0.0018;
       const rKey = `${qLon.toFixed(4)}:${qLat.toFixed(4)}`;
@@ -323,15 +332,12 @@ const server = http.createServer(async (req, res) => {
 
     // On-demand API 0: City + District -> Discover District Slug, Street Plates & District Communities
     if (u.pathname === "/api/district") {
-      const c = String(u.searchParams.get("c") || "").replace(/[^a-z0-9]/gi, "");
+      const c = qParam("c");
       const dRaw = String(u.searchParams.get("d") || "").trim();
-      const anchor = Number(u.searchParams.get("anchor") || 0) || 0;
-      if (!c || !dRaw) return sendJson(res, 400, { error: "invalid_district_query" });
+      const anchor = u.searchParams.has("anchor") ? number("anchor") : 0;
+      if (!/^[a-z0-9]{1,30}$/i.test(c) || !dRaw || dRaw.length > 60 || !(anchor >= 0 && anchor <= 1e6)) return sendJson(res, 400, { error: "invalid_district_query" });
 
-      const dShort = dRaw
-        .replace(/(市辖区|自治县|自治旗|高新区|开发区|新区|区|县|市|旗)$/, "")
-        .replace(/(黎族苗族|土家族苗族|苗族侗族|黎族|苗族|瑶族|壮族|满族|回族|蒙古族|彝族|土家族|侗族|藏族)$/, "") || dRaw;
-      const dKey = `${c}:${dShort}`;
+      const dKey = ["v2", c, dRaw, anchor].join(":");
       const cachedDist = diskCache.districts[dKey];
       if (cachedDist && Date.now() - cachedDist.ts < TTL_MS) {
         return sendJson(res, 200, { ok: true, cached: true, ...cachedDist.payload });
@@ -340,22 +346,11 @@ const server = http.createServer(async (req, res) => {
       let distLinks = diskCache.cityIndex[c];
       if (!distLinks || Date.now() - distLinks.ts >= TTL_MS || !distLinks.list?.some(x => x.fp)) {
         const cityHtml = await fetchFangHtml(`https://m.fang.com/fangjia/${c}/`);
-        const list = [];
-        const re = new RegExp(`href=["']https?:\\/\\/m\\.fang\\.com\\/fangjia\\/(${c}_list_\\d+)\\/["'][^>]*>([\\s\\S]*?)<\\/a>`, "gi");
-        let m;
-        while ((m = re.exec(cityHtml))) {
-          const txt = m[2].replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
-          const nm = txt.match(/^(?:\d+)?([^\d\s]+?)(?:\s+([\d,]+)\s*元|\s*$)/);
-          if (!nm) continue;
-          const dn = nm[1].replace(/房价$/, "").trim();
-          const fp = nm[2] ? Number(nm[2].replace(/,/g, "")) : null;
-          if (dn && !dn.includes("周边")) list.push({ dn, du: m[1], fp });
-        }
-        distLinks = { ts: Date.now(), list };
+        distLinks = { ts: Date.now(), list: readDistrictLinks(cityHtml, c) };
         diskCache.cityIndex[c] = distLinks;
       }
 
-      const matched = distLinks.list.find(x => x.dn === dRaw || x.dn === dShort || dRaw.includes(x.dn) || x.dn.includes(dShort));
+      const matched = findDistrictLink(distLinks.list, dRaw);
       if (!matched) {
         const altc = String(u.searchParams.get("altc") || "").replace(/[^a-z0-9]/gi, "");
         if (altc && altc !== c) {
@@ -367,23 +362,13 @@ const server = http.createServer(async (req, res) => {
       let sf = 1;
       if (anchor > 500 && matched.fp > 500) {
         const ratio = anchor / matched.fp;
-        if (Math.abs(ratio - 1) > 0.05) sf = Number(Math.max(0.72, Math.min(1.38, ratio)).toFixed(3));
+        if (Math.abs(ratio - 1) > 0.05) sf = Number(Math.max(0.78, Math.min(1.32, ratio)).toFixed(3));
       }
 
       const dHtml = await fetchFangHtml(`https://m.fang.com/fangjia/${matched.du}/`);
-      const pRe = /<li[^>]*>\s*<a href=['"]https?:\/\/m\.fang\.com\/fangjia\/([^'"]+_list_\d+_\d+)\/['"][^>]*>[\s\S]*?<h3>([^<]+)<\/h3>[\s\S]*?<div class="price"><span>([\d,]+)<\/span>[\s\S]*?<span class="([^"]*)">([^<]*)<\/span>/gi;
-      const plates = [];
-      const seenP = new Set();
-      let pm;
-      while ((pm = pRe.exec(dHtml)) && plates.length < 18) {
-        const n = pm[2].replace(/<[^>]*>/g, "").trim();
-        const rp = Number(pm[3].replace(/,/g, ""));
-        if (!n || !rp || seenP.has(n) || n.includes("周边")) continue;
-        seenP.add(n);
-        plates.push({ n, u: pm[1].trim(), p: Math.round(rp * sf), rp: sf !== 1 ? rp : undefined });
-      }
-      const rawComms = parsePlateCommunitiesHtml(dHtml, 1);
-      diskCache.plates[matched.du] = { ts: Date.now(), items: rawComms.map(x => ({ ...x, rp: x.p })) };
+      const plates = readMarketPlates(dHtml, matched.du, sf).slice(0, 18);
+      const rawComms = parsePlateCommunitiesHtml(dHtml, 1).filter(item => item.c === c);
+      diskCache.plates[matched.du] = { ts: Date.now(), scoped: true, items: rawComms.map(x => ({ ...x, rp: x.p })) };
       const items = rawComms.map(it => ({ ...it, p: Math.round(it.p * sf), rp: sf !== 1 ? it.p : undefined }));
       const payload = { code: c, du: matched.du, scaleFactor: sf, plates, items };
       diskCache.districts[dKey] = { ts: Date.now(), payload };
@@ -393,19 +378,19 @@ const server = http.createServer(async (req, res) => {
 
     // On-demand API 1: Street/Plate -> Top Communities
     if (u.pathname === "/api/plate") {
-      const slug = String(u.searchParams.get("u") || "").replace(/[^a-z0-9_]/gi, "");
+      const slug = qParam("u");
       const sf = Number(u.searchParams.get("sf") || 1) || 1;
-      if (!slug || !slug.includes("_list_")) return sendJson(res, 400, { error: "invalid_plate_slug" });
+      if (!/^[a-z0-9]{1,30}_list_(?:pinggu|\d{1,12}(?:_\d{1,12})?)$/i.test(slug)) return sendJson(res, 400, { error: "invalid_plate_slug" });
 
       const cached = diskCache.plates[slug];
-      if (cached && Date.now() - cached.ts < TTL_MS && Array.isArray(cached.items)) {
+      if (cached?.scoped && Date.now() - cached.ts < TTL_MS && Array.isArray(cached.items)) {
         const scaled = cached.items.map(it => ({ ...it, p: Math.round((it.rp || it.p) * sf), rp: sf !== 1 ? (it.rp || it.p) : undefined }));
         return sendJson(res, 200, { ok: true, cached: true, items: scaled });
       }
 
       const html = await fetchFangHtml(`https://m.fang.com/fangjia/${slug}/`);
       let rawItems = parsePlateCommunitiesHtml(html, 1);
-      if (!rawItems.length) {
+      if (!rawItems.length && slug.endsWith("_list_pinggu")) {
         const cityPrefix = slug.split("_list_")[0];
         if (cityPrefix) {
           try {
@@ -420,7 +405,8 @@ const server = http.createServer(async (req, res) => {
           }
         }
       }
-      diskCache.plates[slug] = { ts: Date.now(), items: rawItems.map(x => ({ ...x, rp: x.p })) };
+      rawItems = rawItems.filter(item => item.c === slug.split("_")[0]);
+      if (rawItems.length) diskCache.plates[slug] = { ts: Date.now(), scoped: true, items: rawItems.map(x => ({ ...x, rp: x.p })) };
       scheduleSaveCache();
       const scaled = rawItems.map(it => ({ ...it, p: Math.round(it.p * sf), rp: sf !== 1 ? it.p : undefined }));
       return sendJson(res, 200, { ok: true, cached: false, items: scaled });
@@ -428,12 +414,13 @@ const server = http.createServer(async (req, res) => {
 
     // On-demand API 2: Single Community -> Coordinates, Specs, Listings & Yield
     if (u.pathname === "/api/community") {
-      const c = String(u.searchParams.get("c") || "").replace(/[^a-z0-9]/gi, "");
-      const id = String(u.searchParams.get("id") || "").replace(/\D/g, "");
+      const c = qParam("c");
+      const id = qParam("id");
       const sf = Number(u.searchParams.get("sf") || 1) || 1;
-      if (!c || !id) return sendJson(res, 400, { error: "invalid_community_id" });
+      if (!/^[a-z0-9]{1,30}$/i.test(c) || !/^\d{1,22}$/.test(id)) return sendJson(res, 400, { error: "invalid_community_id" });
 
-      const cacheKey = `${c}:${id}`;
+      const isXf = u.searchParams.get("xf") === "1";
+      const cacheKey = (isXf ? "xf:" : "") + c + ":" + id;
       const cached = diskCache.details[cacheKey];
       if (cached && Date.now() - cached.ts < TTL_MS && cached.detail && (cached.detail.schemaV || 0) >= 2) {
         const d = { ...cached.detail };
@@ -441,23 +428,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, cached: true, detail: d });
       }
 
-      const isXf = u.searchParams.get("xf") === "1";
       const targetUrl = isXf ? `https://m.fang.com/xf/${c}/${id}.html` : `https://m.fang.com/xiaoqu/${c}/${id}.html`;
       const html = await fetchFangHtml(targetUrl);
       const detail = parseCommunityDetailHtml(html, c, id, 1);
+      if (!detail?.name && !detail?.rawPrice) return sendJson(res, 502, { error: "detail_unavailable" });
       diskCache.details[cacheKey] = { ts: Date.now(), detail };
       scheduleSaveCache();
       const scaledDetail = { ...detail, price: detail.rawPrice ? Math.round(detail.rawPrice * sf) : null };
       return sendJson(res, 200, { ok: true, cached: false, detail: scaledDetail });
     }
 
-    // Static file serving
-    let reqPath = decodeURIComponent(u.pathname);
-    if (reqPath === "/") reqPath = "/index.html";
-    const filePath = path.join(ROOT, reqPath);
-    if (!filePath.startsWith(ROOT)) {
-      res.writeHead(403); res.end("Forbidden"); return;
+    const reqPath = u.pathname === "/" ? "index.html" : u.pathname.slice(1);
+    if (!PUBLIC_FILES.has(reqPath)) {
+      res.writeHead(404); res.end("Not found"); return;
     }
+    const filePath = path.join(ROOT, reqPath);
     fs.readFile(filePath, (err, buf) => {
       if (err) { res.writeHead(404); res.end("Not found"); return; }
       const ext = path.extname(filePath).toLowerCase();
@@ -465,13 +450,26 @@ const server = http.createServer(async (req, res) => {
         "Content-Type": MIME[ext] || "application/octet-stream",
         "Cache-Control": "no-store, no-cache, must-revalidate",
       });
-      res.end(buf);
+      if (API_ENABLED && (reqPath === "index.html" || reqPath === "china.html")) {
+        res.end(buf.toString("utf8").replace("<head>", '<head><meta name="atlas-api" content="local">'));
+      } else {
+        res.end(buf);
+      }
     });
   } catch (err) {
-    sendJson(res, 502, { ok: false, error: err.message });
+    sendJson(res, 502, { ok: false, error: "upstream_unavailable" });
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`Atlas Hybrid Server listening on http://127.0.0.1:${PORT} (Static + On-Demand /api/plate & /api/community)`);
-});
+if (require.main === module) {
+  const args = process.argv.slice(2).filter(v => v !== "--static");
+  const value = process.env.PORT || args[0] || "8788";
+  if (args.length > 1 || !/^\d{1,5}$/.test(value) || Number(value) > 65535) {
+    console.error("用法：node scripts/serve-local.js [端口号 0–65535] [--static]");
+    process.exit(1);
+  }
+  server.listen(Number(value), "127.0.0.1", () => {
+    console.log("Atlas " + (API_ENABLED ? "hybrid" : "static") + " http://127.0.0.1:" + server.address().port);
+  });
+}
+module.exports = server;

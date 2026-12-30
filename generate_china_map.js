@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 
 const fs = require("fs");
+const { loadProvinceDetailFeatures } = require("./src/detail_boundaries");
 const path = require("path");
 const {
-  createInteractiveMap,
+  createInteractiveMap, regionMetadata,
   formatBeijingTime,
   buildProjection,
   bestLabelPoint,
@@ -15,9 +16,7 @@ const {
 const { buildTopologicalLayerPaths } = require("./src/topo_simplify");
 const {
   PROVINCES,
-  MUNICIPALITIES,
   SUPPLEMENTAL_DISTRICT_RECORDS,
-  wgs84ToGcj02,
   createPriceLookup,
   loadChinaFeatures,
   loadChinaOutlines,
@@ -34,13 +33,11 @@ const STREET_PLATES_FILE = path.join(ROOT, "data", "china_street_plates.json");
 const GBA_DATA_FILE = path.join(ROOT, "data", "gba_house_prices.json");
 const JJJ_DATA_FILE = path.join(ROOT, "data", "jjj_house_prices.json");
 const LAYER_DIR = path.join(ROOT, "data", "layers");
-const CITY_GEO_DIR = path.join(ROOT, "data", "geo", "city");
 const OUT_HTML = path.join(ROOT, "china.html");
 const OUT_INDEX = path.join(ROOT, "index.html");
 
 const MAP_BOX = { x: 56, y: 112, w: 1220, h: 1100 };
-const COLORS = ["#2c5e8a", "#3f87b5", "#6bc0c4", "#bfe3b4", "#f5cf86", "#eb8a4c", "#c8413a", "#781530"];
-const BREAKS = [0, 5500, 8000, 12000, 18000, 30000, 55000, 90000, 200000];
+const { priceColors: COLORS, priceBreaks: BREAKS } = require("./src/atlas_math");
 
 const DETAIL_TOLERANCE_BY_PROVINCE = {
   "110000": 0.025,
@@ -51,21 +48,6 @@ const DETAIL_TOLERANCE_BY_PROVINCE = {
   "710000": 0.025,
   "810000": 0.008,
   "820000": 0.002,
-};
-
-const townAliases = {
-  "东莞|南城街道": "南城区",
-  "东莞|东城街道": "东城区",
-  "东莞|万江街道": "万江区",
-  "东莞|莞城街道": "莞城区",
-  "中山|东区街道": "东区",
-  "中山|西区街道": "西区",
-  "中山|南区街道": "南区",
-  "中山|石岐街道": "石岐区",
-  "中山|南朗街道": "南朗镇",
-  "中山|翠亨新区": "南朗镇",
-  "中山|民众街道": "民众镇",
-  "中山|中山港街道": "火炬开发区",
 };
 
 const PROVINCE_LABEL_CENTERS = {
@@ -89,7 +71,7 @@ const VIEW_PRESETS = [
   { id: "middle-yangtze", label: "长江中游城市群", shortLabel: "长江中游", center: [113.55, 28.8], scale: 6.2 },
   { id: "west-coast", label: "海峡两岸", shortLabel: "闽台海峡", center: [119.6, 24.5], scale: 7.4 },
   { id: "shandong-peninsula", label: "山东半岛", shortLabel: "山东半岛", center: [119.1, 36.5], scale: 6.8 },
-  { id: "hk-macau", label: "港澳细览", shortLabel: "港澳18区", center: [113.88, 22.26], scale: 34.0 },
+  { id: "hk-macau", label: "港澳细览", shortLabel: "港澳", center: [113.88, 22.26], scale: 34.0 },
 ];
 
 function loadData() {
@@ -111,50 +93,6 @@ function regionBounds(regions) {
     maxX: Math.max(acc.maxX, r.cx),
     maxY: Math.max(acc.maxY, r.cy),
   }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
-}
-
-function addPresentField(target, key, value) {
-  if (value !== undefined && value !== null && value !== "" && value !== false) target[key] = value;
-}
-
-function regionMetadata(record, defaultDataLevel = "") {
-  const metadata = {};
-  addPresentField(metadata, "mom", record?.mom);
-  addPresentField(metadata, "yoy", record?.yoy);
-  addPresentField(metadata, "newMom", record?.newMom);
-  addPresentField(metadata, "newYoy", record?.newYoy);
-  addPresentField(metadata, "source", record?.source);
-  addPresentField(metadata, "quality", record?.quality);
-  addPresentField(metadata, "dataLevel", record?.dataLevel || defaultDataLevel);
-  addPresentField(metadata, "priceType", record?.priceType);
-  addPresentField(metadata, "newPrice", record?.newPrice);
-  addPresentField(metadata, "resalePrice", record?.resalePrice);
-  addPresentField(metadata, "newPriceEstimated", Boolean(record?.newPriceEstimated));
-  addPresentField(metadata, "resalePriceEstimated", Boolean(record?.resalePriceEstimated));
-  if (record?.newPriceEstimated || record?.resalePriceEstimated || String(record?.priceType || "").includes("estimated")) {
-    addPresentField(metadata, "estimateRatio", record?.estimateRatio);
-    addPresentField(metadata, "estimateBasis", record?.estimateBasis);
-  }
-  addPresentField(metadata, "rentYield", record?.rentYield);
-  addPresentField(metadata, "priceToIncome", record?.priceToIncome);
-  addPresentField(metadata, "priceToWage", record?.priceToWage);
-  addPresentField(metadata, "peakPrice", record?.peakPrice);
-  addPresentField(metadata, "peakDate", record?.peakDate);
-  addPresentField(metadata, "troughPrice", record?.troughPrice);
-  addPresentField(metadata, "troughDate", record?.troughDate);
-  addPresentField(metadata, "drawdownPct", record?.drawdownPct);
-  addPresentField(metadata, "trendKey", record?.trendKey);
-  addPresentField(metadata, "newSource", record?.newSource);
-  addPresentField(metadata, "newQuality", record?.newQuality);
-  addPresentField(metadata, "resaleSource", record?.resaleSource);
-  addPresentField(metadata, "resaleQuality", record?.resaleQuality);
-  addPresentField(metadata, "rawSourcePrice", record?.rawSourcePrice);
-  addPresentField(metadata, "rawNewPrice", record?.rawNewPrice);
-  addPresentField(metadata, "calibrationFactor", record?.calibrationFactor);
-  addPresentField(metadata, "realDistFund", Boolean(record?.realDistrictFundamentals));
-  addPresentField(metadata, "inherited", Boolean(record?.inheritedCityAverage));
-  addPresentField(metadata, "supplemental", Boolean(record?.supplemental));
-  return metadata;
 }
 
 function createLayerPayload(id, features, outlines, projection, getRecord, tolerance = 0.045) {
@@ -206,96 +144,6 @@ function createLayerPayload(id, features, outlines, projection, getRecord, toler
 function writeDetailLayer(filename, payload) {
   fs.mkdirSync(LAYER_DIR, { recursive: true });
   fs.writeFileSync(path.join(LAYER_DIR, filename), `${JSON.stringify(payload)}\n`, "utf8");
-}
-
-function townDisplayName(city, osmName) {
-  return townAliases[`${city}|${osmName}`] || osmName;
-}
-
-function pointKey(pt) {
-  return `${pt[0].toFixed(6)},${pt[1].toFixed(6)}`;
-}
-
-function stitchRings(segments) {
-  const unused = segments
-    .filter(seg => seg.length > 1)
-    .map(seg => seg.map(pt => [pt[0], pt[1]]));
-  const rings = [];
-  while (unused.length) {
-    const ring = unused.shift();
-    let guard = 0;
-    while (unused.length && guard++ < 600) {
-      const end = pointKey(ring[ring.length - 1]);
-      if (end === pointKey(ring[0])) break;
-      const index = unused.findIndex(seg => pointKey(seg[0]) === end || pointKey(seg[seg.length - 1]) === end);
-      if (index === -1) break;
-      const next = unused.splice(index, 1)[0];
-      if (pointKey(next[next.length - 1]) === end) next.reverse();
-      ring.push(...next.slice(1));
-    }
-    if (ring.length > 2) {
-      if (pointKey(ring[0]) !== pointKey(ring[ring.length - 1])) ring.push(ring[0]);
-      rings.push(ring);
-    }
-  }
-  return rings;
-}
-
-function readOsmTownBoundaries(city, file) {
-  const sourcePath = path.join(ROOT, file);
-  if (!fs.existsSync(sourcePath)) return [];
-  const osm = readGeo(sourcePath);
-  return osm.elements
-    .filter(el => el.type === "relation" && el.tags?.boundary === "administrative" && (
-      el.tags?.admin_level === "8" || (city === "东莞" && el.tags?.admin_level === "9")
-    ))
-    .map(el => {
-      // Transform OSM WGS-84 coordinates into GCJ-02 so towns align seamlessly with ok_geo & AMap tiles
-      const segments = el.members
-        .filter(member => member.type === "way" && member.role === "outer" && Array.isArray(member.geometry))
-        .map(member => member.geometry.map(point => wgs84ToGcj02([point.lon, point.lat])));
-      const rings = stitchRings(segments);
-      if (!rings.length) return null;
-      const name = townDisplayName(city, el.tags.name);
-      const labelNode = el.members.find(member => member.role === "label" && Number.isFinite(member.lon) && Number.isFinite(member.lat));
-      return {
-        type: "Feature",
-        properties: {
-          adcode: el.id,
-          city,
-          name,
-          sourceName: el.tags.name,
-          level: "town",
-          centroid: labelNode ? wgs84ToGcj02([labelNode.lon, labelNode.lat]) : undefined,
-        },
-        geometry: { type: "MultiPolygon", coordinates: rings.map(ring => [ring]) },
-      };
-    })
-    .filter(Boolean);
-}
-
-function withPlace(feature, province, city, name, extra = {}) {
-  return {
-    ...feature,
-    properties: {
-      ...(feature.properties || {}),
-      province,
-      city,
-      name,
-      ...extra,
-    },
-  };
-}
-
-function readGeo(file) {
-  return JSON.parse(fs.readFileSync(file, "utf8"));
-}
-
-function cityGeoPath(code, suffix = "_full") {
-  const preferred = path.join(CITY_GEO_DIR, `datav_${code}${suffix}.json`);
-  if (fs.existsSync(preferred)) return preferred;
-  const legacy = path.join(ROOT, "data", "geo", `datav_${code}${suffix}.json`);
-  return fs.existsSync(legacy) ? legacy : null;
 }
 
 function buildSupplementalLookup(table, source, quality) {
@@ -495,100 +343,29 @@ function createDetailRecordLookup(chinaData) {
   };
 }
 
-function loadProvinceDetailFeatures(provinceName, provinceCode) {
-  const provinceFull = path.join(ROOT, "data", "geo", "china", `datav_${provinceCode}_full.json`);
-  if (!fs.existsSync(provinceFull)) return { features: [], outlines: [] };
-
-  const geo = readGeo(provinceFull);
-  const provinceOutlineFile = path.join(ROOT, "data", "geo", "china", `datav_${provinceCode}.json`);
-  const muniOutlines = fs.existsSync(provinceOutlineFile)
-    ? (readGeo(provinceOutlineFile).features || []).map(f => withPlace(f, provinceName, provinceName, provinceName))
-    : [];
-
-  const townBoundaryFiles = provinceCode === "440000"
-    ? new Map([
-      ["东莞市", "osm_dongguan_boundaries.json"],
-      ["中山市", "osm_zhongshan_boundaries.json"],
-    ])
-    : new Map();
-  if (MUNICIPALITIES.has(provinceCode)) {
-    if (provinceCode === "710000") {
-      return {
-        features: (geo.features || []).map(feature => withPlace(
-          feature,
-          provinceName,
-          feature.properties?.parentCounty || provinceName,
-          feature.properties?.shortTown || feature.properties?.name || provinceName,
-          { twFullKey: feature.properties?.name },
-        )),
-        outlines: muniOutlines,
-      };
-    }
-    return {
-      features: (geo.features || []).map(feature => withPlace(feature, provinceName, provinceName, feature.properties?.name || provinceName)),
-      outlines: muniOutlines,
-    };
-  }
-
-  const detailFeatures = [];
-  const outlines = [];
-  for (const cityFeature of geo.features || []) {
-    const props = cityFeature.properties || {};
-    const cityName = props.name;
-    const cityCode = props.adcode;
-    if (!cityName || !cityCode) continue;
-    outlines.push(withPlace(cityFeature, provinceName, provinceName, cityName));
-
-    const townBoundaryFile = townBoundaryFiles.get(cityName);
-    if (townBoundaryFile) {
-      const shortCityName = cityName.replace(/市$/, "");
-      const townFeatures = readOsmTownBoundaries(shortCityName, townBoundaryFile);
-      if (townFeatures.length) {
-        // Place exact ok_geo watertight city underlay seal beneath OSM towns so outer city borders have zero gaps
-        detailFeatures.push(withPlace(cityFeature, provinceName, provinceName, cityName, { fallbackCityLevel: true, underlaySeal: true }));
-        townFeatures.forEach(part => {
-          detailFeatures.push(withPlace(part, provinceName, cityName, part.properties?.name || cityName));
-        });
-        continue;
-      }
-    }
-
-    const fullPath = cityGeoPath(cityCode, "_full");
-    if (!fullPath) {
-      detailFeatures.push(withPlace(cityFeature, provinceName, provinceName, cityName, { fallbackCityLevel: true }));
-      continue;
-    }
-
-    const cityGeo = readGeo(fullPath);
-    const cityParts = cityGeo.features || [];
-    if (!cityParts.length) {
-      detailFeatures.push(withPlace(cityFeature, provinceName, provinceName, cityName, { fallbackCityLevel: true }));
-      continue;
-    }
-    cityParts.forEach(part => {
-      detailFeatures.push(withPlace(part, provinceName, cityName, part.properties?.name || cityName));
-    });
-  }
-  return { features: detailFeatures, outlines };
-}
-
 function buildProvinceDetailLayers(projection, data) {
   const getRecord = createDetailRecordLookup(data);
   return PROVINCES.map(([provinceName, provinceCode]) => {
-    const { features, outlines } = loadProvinceDetailFeatures(provinceName, provinceCode);
-    if (!features.length) return null;
     const id = `province-${provinceCode}`;
-    const payload = createLayerPayload(id, features, outlines, projection, getRecord, DETAIL_TOLERANCE_BY_PROVINCE[provinceCode] ?? 0.085);
+    const file = `${id}.json`;
+    let payload;
+    if (process.argv.includes("--reuse-layers") && fs.existsSync(path.join(LAYER_DIR, file))) {
+      payload = readOptionalJson(path.join(LAYER_DIR, file));
+    } else {
+      const { features, outlines } = loadProvinceDetailFeatures(provinceName, provinceCode);
+      if (!features.length) return null;
+      payload = createLayerPayload(id, features, outlines, projection, getRecord, DETAIL_TOLERANCE_BY_PROVINCE[provinceCode] ?? 0.085);
+      writeDetailLayer(file, payload);
+    }
     const activeRegs = payload.regions.filter(region => !region.underlaySeal);
     if (!activeRegs.length) return null;
-    const file = `${id}.json`;
-    writeDetailLayer(file, payload);
     return {
       id,
       provinceName,
       file,
       bounds: payload.bounds,
       regions: activeRegs.length,
+      names: activeRegs.map(r => r.city.replace(/市$/, "") + r.name).join("|"),
       priced: activeRegs.filter(region => region.price).length,
       inherited: activeRegs.filter(region => region.price && region.inherited).length,
       independent: activeRegs.filter(region => region.price && !region.inherited).length,
@@ -600,31 +377,32 @@ function buildProvinceDetailLayers(projection, data) {
 function main() {
   const data = loadData();
   const streetPlatesMeta = readOptionalJson(STREET_PLATES_FILE);
-  const generatedAt = new Date().toISOString();
-  const fetchedAt = formatBeijingTime(data.fetchedAt || data.updatedAt || generatedAt);
-  const generatedAtText = formatBeijingTime(generatedAt);
+  const fetchedAt = formatBeijingTime(data.fetchedAt || data.updatedAt);
   const features = loadChinaFeatures(ROOT);
   const outlines = loadChinaOutlines(ROOT);
   const projection = buildProjection(features, MAP_BOX);
   const detailLayers = buildProvinceDetailLayers(projection, data);
+  if (!process.argv.includes("--reuse-layers") || !fs.existsSync(path.join(ROOT, "data/osm/places.json"))) {
+    require("./scripts/lib/places").buildPlaceIndex(ROOT, projection, streetPlatesMeta, detailLayers);
+  }
   const getRecord = createPriceLookup(data);
   const matched = features.filter(feature => getRecord(feature.properties.city, feature.properties.name)).length;
   const detailRegionCount = detailLayers.reduce((sum, layer) => sum + layer.regions, 0);
-  const detailPricedCount = detailLayers.reduce((sum, layer) => sum + layer.priced, 0);
   const detailIndependentCount = detailLayers.reduce((sum, layer) => sum + layer.independent, 0);
   const detailInheritedCount = detailLayers.reduce((sum, layer) => sum + layer.inherited, 0);
-  const realNewCount = data.metadata?.districtSources?.realNewHouseCities || 0;
-  const realDistFundCount = data.metadata?.realFundamentalDistricts || data.metadata?.districtSources?.realFundamentalDistricts || 905;
-  const trendSeriesCount = data.metadata?.districtSources?.cityTrendSeries || 1250;
+  const trendSeriesCount = Object.keys(readOptionalJson(path.join(ROOT, "data/china_city_trends.json")).trends || {}).length;
   const plateCount = Object.values(streetPlatesMeta.platesByDistrict || {}).reduce((s, d) => s + (d.plates?.length || 0), 0);
-  const streetDirCount = streetPlatesMeta.officialStreetDistrictCount || Object.keys(streetPlatesMeta.officialStreets || {}).length;
+  const plateCities = new Set(Object.values(streetPlatesMeta.platesByDistrict || {}).filter(d => d.plates?.length).map(d => d.city)).size;
+  const sampleDate = fetchedAt.slice(0, 10);
+  const osm = readOptionalJson(path.join(ROOT, "data/osm/index.json"));
 
   const html = createInteractiveMap({
-    pageTitle: "中国房价交互舆图 · 全国城市、区县、街道与小区八维买房租房决策台",
-    title: "中国房价交互舆图",
-    subtitle: `覆盖全国34省市区、372城、${detailRegionCount}个区县镇街及${plateCount}+核心街道商圈；支持买房/租房双视角、八维指标、任意起点自适应通勤圈与智能找房`,
-    updateLine: `${matched}城 · ${detailRegionCount}区县 · ${plateCount}街道板块 · ${fetchedAt.slice(0, 10)}`,
-    sideTitle: "全国区域分析台",
+    pageTitle: "中国房价地图 · 城市、区县与小区价格对比",
+    title: "中国房价地图",
+    subtitle: "查看全国主要城市、区县及小区的挂牌价格、估算租金和历史走势。支持预算筛选、通勤距离和多地对比。",
+    updateLine: sampleDate,
+    pricePeriod: data.metadata?.mainlandPeriod?.replace(/（挂牌）$/, "").replace("~", "至"),
+    retainedSources: Boolean(data.metadata?.pausedSources?.length),
     width: 1800,
     height: 1320,
     mapBox: MAP_BOX,
@@ -638,23 +416,22 @@ function main() {
     maxScale: 2400,
     maxDetailLoadsPerPass: 6,
     showPresetButtons: true,
-    initialView: { center: [105.2, 35.4], scale: 1.26 },
     viewPresets: VIEW_PRESETS,
     trendsUrl: "data/china_city_trends.json",
     streetPlatesUrl: "data/china_street_plates.json",
     detailSources: detailLayers.map(layer => ({
       id: layer.id,
       prov: layer.provinceName,
+      names: layer.names,
       url: `data/layers/${layer.file}`,
       minScale: 2.8,
       labelScale: 4.4,
       bounds: layer.bounds,
     })),
     notesHtml: `
-      <b>多源融合与同源标尺校准：</b>城市与区县二手挂牌均价以禧泰数据/中国房价行情为主标尺，深度融合聚汇数据（${realNewCount} 城 + <b>${realDistFundCount} 个核心区县</b>独立实测在售新房均价、同比、租售比、房价收入比、十年峰值回撤及 ${trendSeriesCount} 条月度走势）与房天下核心街道/商圈样本（${plateCount} 个街道板块均经同城配对中位系数校准）。<br>
-      <b>港澳台细分折算：</b>香港 18 区按差估署（RVD）与中原指数（CCL）折算人民币/㎡；澳门 8 堂区按统计暨普查局（DSEC）折算；台湾细化至 366 个乡镇市区，按内政部实价登录折算。<br>
-      <b>空间决策工具箱：</b>支持 <b>八维着色切换</b>（含四户型实时月租参考、十年峰值回撤与一二手价差）、<b>买房/租房双视角与3步新手智能找房</b>、<b>任意起点+随缩放13档自适应通勤圈（800km至100m）</b>、<b>近12个月时光机动态回放</b> 及 <b>多区域走势同图指数对比</b>。<br>
-      <b>防拦截与快照兜底：</b>采集脚本内置礼貌节流、403/429/验证码熔断保护与 Last-Known-Good 历史快照兜底，每周一自动更新；最近生成 ${generatedAtText}。
+      <p>全国快照包含 ${matched} 个城市级单元和 ${detailRegionCount} 个细分区域，其中 ${detailInheritedCount} 个沿用上级均价。${plateCities} 城共 ${plateCount} 个板块样本，月度序列共 ${trendSeriesCount} 条。</p>
+      <p>开放地图摘录截至 ${osm.timestamp.slice(0, 10)}，收录 ${osm.res.toLocaleString("zh-CN")} 个有名称的住宅轮廓，另有 ${osm.pois.toLocaleString("zh-CN")} 个周边地点与地名。轮廓数量和挂牌样本数不同。</p>
+      <p>来源包括中国房价行情、聚汇数据和房天下等。部分挂牌价按区域比例调整。港澳台及部分区域采用另行整理的折算值。不同来源的更新日期、样本和统计周期可能不同。</p>
     `,
   });
 

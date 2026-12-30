@@ -1,0 +1,99 @@
+:root {
+  color-scheme: light;
+  --missing-color: #d8e1e6;
+  --on-brand: #fff;
+  --side-w: clamp(390px, 30vw, 442px);
+  --shell-h: 100dvh;
+  --bg-ocean: #f2f6f7;
+  --bg-ocean-accent: #e4edf0;
+  --bg-panel: #ffffff;
+  --bg-subtle: #f3f7fa;
+  --bg-hover: #e9f2f7;
+  --bg-hud: rgba(255, 255, 255, 0.96);
+  --ink: #14272f;
+  --ink-secondary: #364d59;
+  --ink-muted: #546a74;
+  --line: #dce6e9;
+  --line-strong: #c3d2d7;
+  --brand: #086957;
+  --brand-ink: #065847;
+  --brand-soft: #e0f4ed;
+  --accent: #d97706;
+  --up: #bd302c;
+  --up-bg: #fdeeed;
+  --down: #067351;
+  --down-bg: #eaf8f3;
+  --province-stroke: #315369;
+  --region-stroke: #f4f8fb;
+  --label-fill: #132936;
+  --label-halo: rgba(255, 255, 255, 0.94);
+  --hud-shadow: 0 1px 3px rgba(22, 45, 54, .07), 0 6px 24px rgba(22, 45, 54, .07);
+  --overlay-opacity: .88;
+  --effective-overlay-opacity: .88;
+  --street-fill-opacity: 0.88;
+  --compound-fill-opacity: .82;
+  --compound-hover-opacity: .90;
+  --compound-stroke-opacity: .92;
+  --street-border-opacity: 0.74;
+  --macro-hover-fill-op: 0.13;
+  --macro-hover-stroke-op: 0.96;
+  --macro-sel-fill-op: 0.14;
+  --macro-sel-stroke-op: 0.96;
+  --macro-sel-pulse-op: 0.22;
+  --inv-scale: 1;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --missing-color: #2a3e4e;
+  --on-brand: #07251e;
+  --bg-ocean: #09141e;
+  --bg-ocean-accent: #0d1c29;
+  --bg-panel: #0f1d2a;
+  --bg-subtle: #152738;
+  --bg-hover: #1b3247;
+  --bg-hud: rgba(13, 25, 37, 0.95);
+  --ink: #e7f1f7;
+  --ink-secondary: #b0c7d6;
+  --ink-muted: #93afc2;
+  --line: #1f3548;
+  --line-strong: #31506b;
+  --brand: #65dfbb;
+  --brand-ink: #8be3c7;
+  --brand-soft: rgba(55, 209, 168, 0.14);
+  --accent: #fbbf24;
+  --up: #ff8986;
+  --up-bg: rgba(248, 113, 113, 0.15);
+  --down: #34d399;
+  --down-bg: rgba(52, 211, 153, 0.15);
+  --province-stroke: #cbe3f0;
+  --region-stroke: #0c1a27;
+  --label-fill: #f0f7fc;
+  --label-halo: rgba(9, 20, 30, 0.92);
+  --hud-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+}
+* { box-sizing: border-box; }
+::selection { background: var(--brand); color: var(--on-brand); }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--bg-ocean); color: var(--ink); font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif; font-size: 14px; -webkit-font-smoothing: antialiased; }
+.num, .price, .swatchCount, .kpiVal, .calcVal, .row, .legendLabels, .tooltip { font-variant-numeric: tabular-nums; }
+button, select, input { font: inherit; color: var(--ink); }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+.app { height: 100dvh; width: 100vw; display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); overflow: hidden; transition: grid-template-columns 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+body.sidebarCollapsed .app { grid-template-columns: minmax(0, 1fr) 0px; }
+body.sidebarCollapsed .side { border-left-width: 0; opacity: 0; pointer-events: none; }
+
+.mapShell { position: relative; min-width: 0; height: var(--shell-h); display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: contain; background: radial-gradient(circle at 52% 44%, var(--bg-ocean) 0%, var(--bg-ocean-accent) 100%); }
+svg#map { flex: 1 1 0; min-height: 0; width: 100%; height: 0; display: block; cursor: grab; touch-action: none; user-select: none; }
+svg#map.dragging { cursor: grabbing; }
+
+[hidden] { display: none !important; }
+button, a, select, summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:not(:disabled), select { cursor: pointer; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--brand); }
+input, select { min-width: 0; }
+a { color: var(--brand); }
+svg#map:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }

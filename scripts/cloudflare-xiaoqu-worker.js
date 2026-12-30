@@ -1,52 +1,67 @@
-/**
- * Optional Zero-Cost Cloudflare Worker for GitHub Pages On-Demand Community Proxy
- * Deploy on Cloudflare Workers (100,000 free requests/day) and set ?worker=https://your-worker.workers.dev
- * Automatically caches upstream responses at the Cloudflare Edge for 7 days.
- */
-export default {
-  async fetch(request) {
-    const cors = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Content-Type": "text/html; charset=utf-8",
-    };
-    if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+// Optional module Worker. Only serves text to the map's parser. No API keys.
+// ALLOWED_ORIGINS can contain additional, comma-separated web origins.
+const CITY = /^[a-z0-9]{1,30}$/i;
+const PLATE = /^[a-z0-9]{1,30}_list_(?:pinggu|\d{1,12}(?:_\d{1,12})?)$/i;
 
-    const url = new URL(request.url);
-    let target = "";
-    if (url.pathname === "/raw/plate") {
-      const slug = (url.searchParams.get("u") || "").replace(/[^a-z0-9_]/gi, "");
-      if (!slug.includes("_list_")) return new Response("Bad slug", { status: 400, headers: cors });
-      target = `https://m.fang.com/fangjia/${slug}/`;
-    } else if (url.pathname === "/raw/city") {
-      const c = (url.searchParams.get("c") || "").replace(/[^a-z0-9]/gi, "");
-      if (!c) return new Response("Bad city", { status: 400, headers: cors });
-      target = `https://m.fang.com/fangjia/${c}/`;
-    } else if (url.pathname === "/raw/community") {
-      const c = (url.searchParams.get("c") || "").replace(/[^a-z0-9]/gi, "");
-      const id = (url.searchParams.get("id") || "").replace(/\D/g, "");
-      if (!c || !id) return new Response("Bad id", { status: 400, headers: cors });
-      target = `https://m.fang.com/xiaoqu/${c}/${id}.html`;
-    } else {
-      return new Response("OK", { headers: cors });
+function upstreamPath(url) {
+  const params = url.searchParams;
+  const city = params.get("c") || "", id = params.get("id") || "", slug = params.get("u") || "";
+  const xf = params.get("xf") || "0";
+  if (url.pathname === "/raw/plate" && PLATE.test(slug)) return "/fangjia/" + slug + "/";
+  if (!CITY.test(city)) return null;
+  if (url.pathname === "/raw/city") return "/fangjia/" + city + "/";
+  if (url.pathname === "/raw/community" && /^\d{1,22}$/.test(id) && /^[01]$/.test(xf)) {
+    return (xf === "1" ? "/xf/" : "/xiaoqu/") + city + "/" + id + ".html";
+  }
+  return null;
+}
+
+export default {
+  async fetch(request, env = {}, ctx) {
+    const origin = request.headers.get("Origin") || "";
+    const allowed = new Set(["https://heroliss.github.io", ...(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean)]);
+    if (!allowed.has(origin) && !/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(origin)) {
+      return new Response("Origin denied", { status: 403 });
     }
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
+      "Cache-Control": "no-store",
+      Vary: "Origin",
+    };
+    const reply = (body, status = 200) => new Response(body, { status, headers });
+    if (request.method === "OPTIONS") return reply(null, 204);
+    if (request.method !== "GET") return reply("GET only", 405);
+    const url = new URL(request.url);
+    const path = upstreamPath(url);
+    if (!path) return reply("Unknown query", 400);
 
     const cache = caches.default;
-    const cacheKey = new Request(target, { method: "GET" });
-    let resp = await cache.match(cacheKey);
-    if (!resp) {
-      const upstream = await fetch(target, {
-        headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" },
+    const key = new Request(url.origin + "/stored/v2" + path);
+    try {
+      const hit = await cache.match(key);
+      if (hit) return reply(hit.body);
+      const res = await fetch("https://m.fang.com" + path, {
+        redirect: "error", signal: AbortSignal.timeout(10000),
+        headers: { "User-Agent": "ChinaHousePriceAtlas/3" },
       });
-      if (!upstream.ok) return new Response("Upstream error", { status: 502, headers: cors });
-      const buf = await upstream.arrayBuffer();
-      const head = new TextDecoder("latin1").decode(buf.slice(0, 500));
-      const text = /charset=['"]?gb/i.test(head) ? new TextDecoder("gb18030").decode(buf) : new TextDecoder("utf-8").decode(buf);
-      resp = new Response(text, {
-        headers: { ...cors, "Cache-Control": "public, max-age=604800" },
-      });
-      await cache.put(cacheKey, resp.clone());
+      if (!res.ok || Number(res.headers.get("Content-Length")) > 4000000) return reply("Unavailable", 502);
+      const bytes = await res.arrayBuffer();
+      if (bytes.byteLength > 4000000) return reply("Response too large", 502);
+      const head = (res.headers.get("content-type") || "") + new TextDecoder("latin1").decode(bytes.slice(0, 600));
+      const text = new TextDecoder(/charset=['"]?gb/i.test(head) ? "gb18030" : "utf-8").decode(bytes);
+      if (!/<(?:body|html)\b/i.test(text) || (text.length < 10000 && /验证码|访问过于频繁|安全验证|captcha/i.test(text))) {
+        return reply("Unavailable", 502);
+      }
+      // Cache only validated text. CORS headers are always rebuilt for the caller.
+      const entry = new Response(text, { headers: { "Cache-Control": "public, max-age=86400" } });
+      ctx.waitUntil(cache.put(key, entry).catch(() => {}));
+      return reply(text);
+    } catch (_) {
+      return reply("Unavailable", 502);
     }
-    return resp;
   },
 };

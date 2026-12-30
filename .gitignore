@@ -1,2 +1,14 @@
 /datav_*.json
 /data/communities/_local_cache.json
+/data/communities/_local_cache.json.tmp
+/node_modules/
+/test-results/
+/playwright-report/
+/_site/
+*.log
+*.tmp
+.DS_Store
+/ok_geo.csv
+/ok_data_level4.csv
+*.osm.pbf
+__pycache__/

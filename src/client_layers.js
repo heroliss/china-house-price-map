@@ -1,0 +1,214 @@
+// Layer controls and the values shared by parcel fills, labels, filters and the legend.
+const LAYER_STORAGE_KEY = "atlas-layers-v1";
+const LAYER_DEFAULTS = { plain: 88, tiles: 30, compound: 82, stepped: true, palette: "classic", estimates: true, background: "auto" };
+const layerPrefs = { ...LAYER_DEFAULTS };
+const compoundOpacityInput = document.getElementById("compoundOpacity");
+const compoundOpacityValue = document.getElementById("compoundOpacityValue");
+
+// The second scale uses monotonic lightness, with a neutral centre for signed metrics.
+const blueGold = ["#132558", "#214781", "#416993", "#647f9b", "#889497", "#b6ae81", "#e8ca58", "#fff397"];
+const blueOrange = ["#143d72", "#2476ae", "#70b1d0", "#c2dfec", "#efece0", "#f8ce90", "#e58134", "#a8430f"];
+let originalPalettes;
+
+function applyPalette() {
+  originalPalettes ??= new Map([...Object.values(METRIC_CONFIGS), TIMELINE_CUM_CFG].map(cfg => [cfg, cfg.colors]));
+  const alternative = layerPrefs.palette === "blueGold";
+  for (const [cfg, original] of originalPalettes) {
+    const divergent = cfg === TIMELINE_CUM_CFG || cfg === METRIC_CONFIGS.yoy || cfg === METRIC_CONFIGS.spread;
+    cfg.colors = alternative ? (divergent ? blueOrange : blueGold) : original;
+  }
+  if (dynamicColorCfg?._baseRef) dynamicColorCfg.colors = dynamicColorCfg._baseRef.colors;
+  for (const btn of document.querySelectorAll("[data-map-palette]")) {
+    const on = btn.dataset.mapPalette === layerPrefs.palette;
+    btn.style.setProperty("--sample", `linear-gradient(90deg,${(btn.dataset.mapPalette === "blueGold" ?
+      blueGold : AtlasMath.priceColors).join(",")})`);
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+  }
+}
+
+function saveLayerPrefs() {
+  layerPrefs.background = regionBgMode;
+  try { localStorage.setItem(LAYER_STORAGE_KEY, JSON.stringify(layerPrefs)); } catch (_) {}
+}
+
+function updateSliderTrack(input) {
+  const pct = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min)) * 100;
+  input.style.setProperty("--slider-fill", pct + "%");
+}
+
+function syncLayerControls() {
+  const macro = layerPrefs[tilesVisible ? "tiles" : "plain"];
+  overlayOpacity = macro / 100;
+  overlayOpacityInput.value = String(macro);
+  overlayOpacityValue.textContent = macro + "%";
+  overlayOpacityInput.setAttribute("aria-valuetext", macro + "%");
+  compoundOpacityInput.value = String(layerPrefs.compound);
+  compoundOpacityValue.textContent = layerPrefs.compound + "%";
+  compoundOpacityInput.setAttribute("aria-valuetext", layerPrefs.compound + "%");
+  document.getElementById("layerMacroHint").textContent = tilesVisible ? "叠加底图" : "无底图";
+  document.getElementById("showEstimates").checked = layerPrefs.estimates;
+  for (const button of document.querySelectorAll("[data-fill-mode]")) {
+    const on = button.dataset.fillMode === (layerPrefs.stepped ? "steps" : "smooth");
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+  mapShell.classList.toggle("samplesOnly", !layerPrefs.estimates);
+  for (const slider of [overlayOpacityInput, compoundOpacityInput]) {
+    updateSliderTrack(slider);
+  }
+  updateEffectiveLayerOpacities();
+}
+
+function initLayerControls() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(LAYER_STORAGE_KEY));
+    if (stored && typeof stored === "object") {
+      for (const k of ["tiles", "plain", "compound"]) layerPrefs[k] = AtlasMath.percent(stored[k], LAYER_DEFAULTS[k]);
+      for (const k of ["stepped", "estimates"]) if (typeof stored[k] === "boolean") layerPrefs[k] = stored[k];
+      if (stored.palette === "blueGold") layerPrefs.palette = stored.palette;
+      if (["auto", "micro", "macro"].includes(stored.background)) regionBgMode = stored.background;
+    }
+  } catch (_) {}
+  applyPalette();
+  syncLayerControls();
+  if (layerPrefs.palette !== "classic") recolorMapOnly();
+  function commitStyle() {
+    activeBin = -1;
+    lastAutoScaleRange = null;
+    lastViewportRangeKey = "";
+    syncLayerControls();
+    saveLayerPrefs();
+    refreshLegendUI();
+    recolorAndFilterAll();
+  }
+  for (const input of [overlayOpacityInput, compoundOpacityInput]) {
+    input.addEventListener("input", () => {
+      const key = input === compoundOpacityInput ? "compound" : (tilesVisible ? "tiles" : "plain");
+      layerPrefs[key] = Number(input.value);
+      syncLayerControls();
+      saveLayerPrefs();
+    });
+  }
+  document.getElementById("resetLayers").onclick = () => {
+    Object.assign(layerPrefs, LAYER_DEFAULTS);
+    regionBgMode = LAYER_DEFAULTS.background;
+    applyPalette();
+    commitStyle();
+    showToast("已恢复图层默认设置");
+  };
+  document.getElementById("showEstimates").onchange = event => {
+    layerPrefs.estimates = event.target.checked;
+    commitStyle();
+  };
+  for (const btn of document.querySelectorAll("[data-map-palette]")) {
+    btn.onclick = () => {
+      layerPrefs.palette = btn.dataset.mapPalette;
+      applyPalette();
+      saveLayerPrefs();
+      refreshLegendUI();
+      recolorMapOnly();
+    };
+  }
+  for (const btn of document.querySelectorAll("[data-fill-mode]")) {
+    btn.onclick = () => {
+      layerPrefs.stepped = btn.dataset.fillMode === "steps";
+      commitStyle();
+    };
+  }
+}
+
+function parcelMetric(unitPrice, dist, yieldHint = null) {
+  if (!(unitPrice > 0 && Number.isFinite(unitPrice))) return null;
+  if (timelineActive) {
+    const value = effectiveMetricValue(dist);
+    if (tlMode === "cumChg") return value;
+    return value && dist?.price ? Math.round(unitPrice * value / dist.price) : null;
+  }
+  if (metricMode === "resale") return unitPrice;
+  if (metricMode === "newPrice") return dist?.newPrice && dist.price ? Math.round(unitPrice * dist.newPrice / dist.price) : null;
+  if (metricMode === "estRent") return estMonthlyRentFromUnit(unitPrice, yieldHint || effectiveRentYield(dist));
+  return effectiveMetricValue(dist);
+}
+
+function parcelText(price, dist, estimate, yieldHint) {
+  if (!timelineActive && !["resale", "estRent", "newPrice"].includes(metricMode)) return "";
+  if (timelineActive && tlMode === "cumChg") return "";
+  const val = parcelMetric(price, dist, yieldHint);
+  if (!Number.isFinite(val)) return "";
+  const formatted = !timelineActive && metricMode === "estRent" ? fmtRentShort(val) : fmtWan(val, 2);
+  return (estimate || timelineActive || metricMode !== "resale" ? "≈" : "") + formatted;
+}
+
+// A paint, statistics, directory and legend refresh all read the same frame.
+// Drop the cache whenever either underlying collection is rebuilt.
+let lastParcelView = null;
+function visibleParcels(vb = visibleContentBounds()) {
+  const enabled = fineModeEnabled && state.scale >= osmThreshold();
+  const signature = [enabled, layerPrefs.estimates, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
+  if (lastParcelView?.signature === signature) return lastParcelView;
+  const compounds = [], pins = [], seen = new Set();
+  const inside = p => p && p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
+  if (enabled) {
+    for (const c of renderedCompoundsByKey.values()) {
+      if (!inside(c.cPt) || (!layerPrefs.estimates && !c.isMatched)) continue;
+      // One listing may cover multiple separate OSM ways. Paint all, count once.
+      if (c.matchedItem) {
+        const id = communityKey(c.matchedItem);
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      compounds.push(c);
+    }
+    for (const pin of visibleCommunityPins.values()) {
+      if (inside(pin.pt) && !seen.has(pin.key)) pins.push(pin);
+    }
+  }
+  lastParcelView = { signature, compounds, pins };
+  return lastParcelView;
+}
+
+function parcelSamples(vb) {
+  if (timelineActive ? tlMode === "cumChg" : !["resale", "newPrice", "estRent"].includes(metricMode)) return [];
+  const view = visibleParcels(vb);
+  const { compounds, pins } = view;
+  return view.samples ??= [
+    ...compounds.map(c => ({ key: c.key, price: c.unitPrice, dist: c.dist, estimated: !c.isMatched, yieldHint: c.yieldHint, name: c.name, plateName: c.plateName })),
+    ...pins.map(p => ({ key: p.key, pin: true, price: p.price, dist: p.dist, name: p.name, yieldHint: p.estRentYield })),
+  ].filter(s => s.price > 0);
+}
+
+function visibleRegions(vb) {
+  const detail = fineModeEnabled && state.scale >= MAP_ZOOM.districts;
+  return places.filter(r => {
+    const covered = detail && coveredProvinces.has(r.province);
+    if (covered !== Boolean(r.isDetail)) return false;
+    return r.cx >= vb.minX && r.cx <= vb.maxX && r.cy >= vb.minY && r.cy <= vb.maxY;
+  });
+}
+
+function metricTick(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (baseColorConfig().unit === "元/㎡") return String(Number((value / 1e4).toFixed(4)));
+  if (baseColorConfig().unit === "元/月") return String(Math.round(value));
+  return String(Number(value.toFixed(2)));
+}
+
+function rangeLabels(stops) {
+  const labels = stops.map(metricTick);
+  return ["<" + labels[0], ...labels.slice(1).map((v, i) => labels[i] + "–" + v), "≥" + labels.at(-1)];
+}
+
+function paintScaleTicks(cfg) {
+  // Seven threshold marks sit exactly between the eight swatches.
+  const markup = cfg.breaks.slice(1, 8).map(v => "<span>" + escapeHtml(metricTick(v)) + "</span>").join("");
+  if (legendLabelsEl.innerHTML !== markup) legendLabelsEl.innerHTML = markup;
+  const unit = cfg.unit === "元/㎡" ? "万元/㎡" : cfg.unit;
+  legendTitleEl.textContent = cfg.short + " · " + unit + (timelineActive && tlMonths[tlIndex] ? " · " + tlMonths[tlIndex] : "");
+  for (const [i, button] of swatchesEl.querySelectorAll(".swatchBtn").entries()) {
+    const desc = "筛选 " + cfg.labels[i] + " " + unit;
+    button.title = desc;
+    button.setAttribute("aria-label", desc);
+    button.setAttribute("aria-pressed", String(i === activeBin));
+  }
+}

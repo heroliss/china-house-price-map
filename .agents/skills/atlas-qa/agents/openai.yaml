@@ -1,0 +1,4 @@
+interface:
+  display_name: "中国房价地图验收"
+  short_description: "按改动范围验证地图色阶、小区图层、数据快照与发布包的完整性"
+  default_prompt: "请使用 $atlas-qa 检查本次地图改动，复测关键交互并列出验收证据。"

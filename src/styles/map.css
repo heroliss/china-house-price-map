@@ -1,0 +1,92 @@
+/* SVG Map Paths & Labels */
+.detailDataset { transition: opacity 0.16s; }
+.detailDataset.hidden { display: none; }
+#priceOverlay { opacity: var(--effective-overlay-opacity, var(--overlay-opacity)); transition: opacity 0.22s ease; }
+/* Follow the slider directly without starting a transition on every input tick. */
+.mapShell:has(#displayPopover.open) #priceOverlay { transition: none; }
+.mapShell.microInteractOn #priceOverlay { pointer-events: none; }
+.region { stroke: var(--region-stroke); stroke-width: 0.85; vector-effect: non-scaling-stroke; paint-order: fill stroke; stroke-linejoin: round; stroke-linecap: round; fill-rule: evenodd; cursor: pointer; transition: opacity 0.14s; }
+svg.dragging .region, .mapShell.isMoving .region { transition: none; pointer-events: none; }
+.coveredByDetail { visibility: hidden; pointer-events: none; }
+.underlaySeal { pointer-events: none; stroke: none; }
+.cityBoundary { fill: var(--inset-fill, none); fill-rule: evenodd; stroke: var(--province-stroke); stroke-width: var(--inset-stroke, 1.55); vector-effect: non-scaling-stroke; pointer-events: none; opacity: var(--inset-opacity, .58); stroke-linejoin: round; stroke-linecap: round; }
+.highlightPath { fill: none; pointer-events: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+#hoverHighlight { stroke: #fbbf24; stroke-width: 2.6; stroke-opacity: var(--macro-hover-stroke-op, 0.96); }
+#hoverSubHighlight { fill: #fbbf24; fill-opacity: var(--macro-hover-fill-op, 0.13); stroke: #fbbf24; stroke-opacity: var(--macro-hover-stroke-op, 0.96); stroke-width: 2.2; stroke-dasharray: 4 2.5; }
+#hoverSubHighlight.parcelHover { fill: none; fill-opacity: 0; stroke: #fbbf24; stroke-opacity: 0.98; stroke-width: 2.3; stroke-dasharray: none; }
+#selectedHighlight { fill: #0ea5e9; fill-opacity: var(--macro-sel-fill-op, 0.14); stroke: #0ea5e9; stroke-opacity: var(--macro-sel-stroke-op, 0.96); stroke-width: 3.2; }
+#selectedPulse { stroke: #0ea5e9; stroke-width: 6.2; stroke-opacity: var(--macro-sel-pulse-op, 0.22); }
+.inheritedRegion { stroke-dasharray: 2.6 2; }
+.dimmed { opacity: 0.14 !important; }
+
+.streetZone { cursor: pointer; stroke: none; fill-opacity: var(--street-fill-opacity, 0.88); transition: fill-opacity 0.18s; }
+svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none; transition: none; }
+.streetZoneBorder { fill: none; stroke: var(--region-stroke); stroke-width: 1.05; stroke-dasharray: 3.5 2.5; stroke-opacity: var(--street-border-opacity, 0.74); vector-effect: non-scaling-stroke; pointer-events: none; stroke-linejoin: round; transition: stroke-opacity 0.2s; }
+.mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
+[data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
+
+.samplesOnly .resCompound:not(.matched) { display: none; }
+.resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(42, 60, 75, .86); stroke-opacity: var(--compound-stroke-opacity, 0.66); stroke-width: 1.28; paint-order: fill stroke; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: stroke-width 0.12s; }
+[data-theme="dark"] .resCompound { stroke: rgba(235, 245, 255, 0.68); }
+.microFocusActive .resCompound { stroke-width: 1.42; }
+.resCompound.matched { stroke-width: 1.68; }
+.resCompound:hover, .resCompound.active { fill-opacity: var(--compound-hover-opacity, 0.74) !important; stroke: #fbbf24 !important; stroke-opacity: 1 !important; stroke-width: 2.3 !important; }
+svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: none; transition: none; }
+
+.compLabelNode { pointer-events: auto; cursor: pointer; }
+.compLabelNode:hover .compLabelBg { stroke: #f59e0b; stroke-width: 1.5; fill-opacity: 1; }
+svg.dragging .compLabelNode, .mapShell.isMoving .compLabelNode { pointer-events: none; }
+.compLabelBg { fill: var(--bg-panel); fill-opacity: .9; stroke: var(--line-strong); stroke-width: .5; }
+.compLabelNode.matched .compLabelBg { stroke: var(--brand); stroke-width: 1.2; }
+.compLabelTxt { font-size: 10px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: none; stroke-width: 0; stroke-linejoin: round; }
+[data-theme="dark"] .compLabelTxt { fill: #f1f7fb; stroke: rgba(9, 20, 30, 0.94); }
+.compLabelVal { fill: #075985; font-weight: 850; }
+[data-theme="dark"] .compLabelVal { fill: #7dd3fc; }
+
+.microPoiNode { cursor: pointer; }
+svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }
+.microPoiBg { fill: transparent; stroke: none; pointer-events: all; }
+.microPoiNode:hover .microPoiBg { fill: var(--bg-hud); stroke: #fbbf24; stroke-width: 1.4; }
+.microPoiMedallion { stroke: #ffffff; stroke-width: 1.15; }
+[data-theme="dark"] .microPoiMedallion { stroke: #09141e; }
+.microPoiTxt { font-size: 10px; font-weight: 780; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.3px; stroke-linejoin: round; pointer-events: none; }
+[data-theme="dark"] .microPoiTxt { stroke: rgba(9, 20, 30, 0.95); }
+
+/* Nationwide Metro Network Lines & Official-Colored Stations */
+.metroLineCasing { fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 3.6; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+[data-theme="dark"] .metroLineCasing { stroke: rgba(9, 20, 30, 0.78); }
+.metroLinePath { fill: none; stroke-width: 2.2; stroke-opacity: 0.90; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; transition: stroke-opacity 0.12s; }
+.railOverview .metroLineCasing { stroke-width: 2.2; stroke-opacity: .6; }
+.railOverview .metroLinePath { stroke-width: 1.45; stroke-opacity: .54; }
+.metroLinePath:hover { stroke-width: 3.6; stroke-opacity: 1; }
+svg.dragging .metroLinePath, .mapShell.isMoving .metroLinePath { pointer-events: none; }
+.metroStDot { pointer-events: none; }
+.metroStNode { cursor: pointer; }
+svg.dragging .metroStNode, .mapShell.isMoving .metroStNode { pointer-events: none; }
+.metroStBg { fill: transparent; stroke: none; pointer-events: all; }
+.metroStNode:hover .metroStBg { fill: var(--bg-hud); stroke: #fbbf24; stroke-width: 1.5; }
+.metroStShield { stroke: rgba(255, 255, 255, 0.88); stroke-width: 0.95; }
+[data-theme="dark"] .metroStShield { stroke: rgba(9, 20, 30, 0.85); }
+.metroStTxt { font-size: 10.4px; font-weight: 800; fill: #0f222d; paint-order: stroke; stroke: rgba(255, 255, 255, 0.96); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+[data-theme="dark"] .metroStTxt { fill: #f8fafc; stroke: rgba(9, 20, 30, 0.95); }
+.metroBadgeTxt { font-size: 8.6px; font-weight: 850; fill: #ffffff; pointer-events: none; }
+.metroLineChip { display: inline-flex; align-items: center; padding: 1.5px 6.5px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+
+.cityLabel, .detailLabel { display: none; dominant-baseline: central; font-size: 12px; font-weight: 620; fill: var(--label-fill); paint-order: stroke; stroke: var(--label-halo); stroke-width: 3px; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.cityLabel { font-size: 15px; font-weight: 650; letter-spacing: 1px; opacity: .81; }
+.detailLabel.regionalAnchor { font-size: 15px; font-weight: 800; stroke-width: 3.8px; }
+.detailLabel .anchorName { font-size: 14px; font-weight: 720; stroke-width: 3.3px; }
+.detailLabel .anchorVal { font-size: 12px; font-weight: 620; stroke-width: 2.8px; font-variant-numeric: tabular-nums; }
+.streetModeOn .detailLabel { opacity: 0.50; }
+.plateNode { cursor: pointer; }
+svg.dragging .plateNode, .mapShell.isMoving .plateNode { pointer-events: none; }
+.plateBg { fill: var(--bg-panel); fill-opacity: 0.68; stroke: var(--brand); stroke-opacity: 0.55; stroke-width: 1.1; stroke-dasharray: 3 2; }
+[data-theme="dark"] .plateBg { fill-opacity: 0.56; stroke-opacity: 0.62; }
+.plateNode:hover .plateBg, .plateNode.active .plateBg { stroke: var(--brand); stroke-opacity: 1; stroke-dasharray: none; stroke-width: 1.65; fill: var(--brand-soft); fill-opacity: 0.92; }
+.plateTxt { font-size: 10.6px; font-weight: 760; fill: var(--ink); paint-order: stroke; stroke: var(--label-halo); stroke-width: 2.2px; stroke-linejoin: round; pointer-events: none; }
+.plateValSpan { fill: var(--brand-ink); font-weight: 800; }
+
+.tileBuffer { opacity: 0; transition: opacity 0.16s ease; }
+.tileBuffer.active { opacity: 0.94; }
+[data-theme="dark"] .mapShell.amapTiles .tileBuffer.active { opacity: 0.62; }
+.tileImage { opacity: 1; image-rendering: auto; }

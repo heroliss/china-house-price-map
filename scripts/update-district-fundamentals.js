@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { normalizeProvince, normalizeCity, normalizeArea, comparableRecord } = require("../src/china_map_shared");
+const { normalizeCity, normalizeArea } = require("../src/china_map_shared");
 
 const ROOT = path.resolve(__dirname, "..");
 const DATA_FILE = path.join(ROOT, "data", "china_house_prices.json");
@@ -23,155 +23,19 @@ const CORE_CITIES = new Set([
   "西安", "兰州", "西宁", "银川", "乌鲁木齐",
 ]);
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+const { fetchText, writeJson, mapPool, runCli } = require("./lib/sources");
+const { parseGotohuiCityDetail, parseDistrictLinks } = require("./lib/gotohui");
+const fetchPolite = url => fetchText(url, { userAgent: DESKTOP_UA });
 
-function cleanHtml(value) {
-  return String(value || "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function parsePrice(value) {
-  const parsed = Number(cleanHtml(value).replace(/[^\d.]/g, ""));
-  return Number.isFinite(parsed) && parsed >= 600 && parsed <= 450000 ? Math.round(parsed) : null;
-}
-
-function parseFloatMetric(value, decimals = 2) {
-  const parsed = Number(cleanHtml(value).replace(/[^\d.+-]/g, ""));
-  return Number.isFinite(parsed) && parsed > 0 && parsed < 200 ? Number(parsed.toFixed(decimals)) : null;
-}
-
-function normalizeChange(raw, cls = "") {
-  const text = cleanHtml(raw);
-  if (!text || text.includes("--")) return "";
-  const down = /[▼↓]/.test(text) || /\b(green|down|price-down|text-success)\b/i.test(cls);
-  const num = Number(text.replace(/[▲▼↑↓%]/g, "").replace(/[^\d.+-]/g, ""));
-  if (!Number.isFinite(num)) return "";
-  const val = text.startsWith("-") ? -Math.abs(num) : (down && !text.startsWith("+") ? -Math.abs(num) : num);
-  return `${val >= 0 ? "+" : ""}${val.toFixed(2)}%`;
-}
-
-async function fetchPolite(url) {
-  await sleep(75 + Math.floor(Math.random() * 110));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const res = await fetch(url, {
-      headers: { "user-agent": DESKTOP_UA, accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
-      signal: controller.signal,
-    });
-    if (res.status === 403 || res.status === 429 || res.status === 456 || res.status === 503) {
-      const err = new Error(`BLOCKED_${res.status}`);
-      err.blocked = true;
-      throw err;
-    }
-    if (!res.ok) throw new Error(`HTTP_${res.status}`);
-    const html = await res.text();
-    if (/验证码|访问过于频繁|安全验证|captcha/i.test(html) && html.length < 8000) {
-      const err = new Error("CAPTCHA_DETECTED");
-      err.blocked = true;
-      throw err;
-    }
-    return html;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function mapPool(items, concurrency, worker) {
-  const out = new Array(items.length);
-  let idx = 0;
-  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (idx < items.length) {
-      const cur = idx++;
-      out[cur] = await worker(items[cur], cur);
-    }
-  });
-  await Promise.all(runners);
-  return out;
-}
-
-function parseDistrictDetail(html) {
-  const out = {
-    resalePrice: null,
-    yoy: "",
-    mom: "",
-    newPrice: null,
-    newYoy: "",
-    newMom: "",
-    peakPrice: null,
-    peakDate: "",
-    troughPrice: null,
-    troughDate: "",
-    rentYield: null,
-    priceToIncome: null,
-    history: [],
-  };
-
-  const gridStart = html.indexOf("pro-quote-grid");
-  if (gridStart >= 0) {
-    const gridEnd = html.indexOf("content-card", gridStart);
-    const gridHtml = html.slice(gridStart, gridEnd > gridStart ? gridEnd : gridStart + 6500);
-    const parts = gridHtml.split(/<div class="pro-quote-item">/i).slice(1);
-    for (const part of parts) {
-      const label = cleanHtml((part.match(/<div class="pro-quote-label">([\s\S]*?)<\/div>/i) || [])[1]);
-      if (!label) continue;
-      if (label.includes("二手房均价")) {
-        const val = parsePrice((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1]);
-        const yoyM = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        const momM = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        if (val) {
-          out.resalePrice = val;
-          if (yoyM) out.yoy = normalizeChange(yoyM[2], yoyM[1]);
-          if (momM) out.mom = normalizeChange(momM[2], momM[1]);
-        }
-      } else if (label.includes("新房均价")) {
-        const val = parsePrice((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1]);
-        const yoyM = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        const momM = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        if (val) {
-          out.newPrice = val;
-          if (yoyM) out.newYoy = normalizeChange(yoyM[2], yoyM[1]);
-          if (momM) out.newMom = normalizeChange(momM[2], momM[1]);
-        }
-      } else if (label.includes("近十年房价极值")) {
-        const extremes = [...part.matchAll(/<div class="pro-quote-extreme[^"]*">[\s\S]*?<span[^>]*>([\d,]+)<\/span>[\s\S]*?<span class="pro-quote-extreme-date">([^<]+)<\/span>/gi)];
-        if (extremes[0]) { out.peakPrice = parsePrice(extremes[0][1]); out.peakDate = cleanHtml(extremes[0][2]); }
-        if (extremes[1]) { out.troughPrice = parsePrice(extremes[1][1]); out.troughDate = cleanHtml(extremes[1][2]); }
-      } else if (label === "租售比") {
-        out.rentYield = parseFloatMetric((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1], 2);
-      } else if (label === "房价收入比") {
-        out.priceToIncome = parseFloatMetric((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1], 1);
-      }
-    }
-  }
-
-  const histRe = /<tr[^>]*>\s*<td[^>]*>\s*(20\d{2}-\d{2})\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/gi;
-  let hm;
-  while ((hm = histRe.exec(html))) {
-    const rP = parsePrice(hm[2]);
-    const nP = parsePrice(hm[3]);
-    if (rP || nP) out.history.push([hm[1], rP || null, nP || null]);
-  }
-  if (out.history.length > 1) {
-    out.history.sort((a, b) => a[0].localeCompare(b[0]));
-    if (out.history.length > 12) out.history = out.history.slice(-12);
-  }
-  return out;
-}
-
-async function main() {
+async function main(districtLinks) {
   const data = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
   const trendsData = fs.existsSync(TRENDS_FILE) ? JSON.parse(fs.readFileSync(TRENDS_FILE, "utf8")) : { trends: {} };
   const trends = trendsData.trends || {};
+  const enrichmentTime = new Date().toISOString();
 
   // Step 1: Align city-level Gotohui newPrice to Creprice city resale scale when paired Gotohui resale exists in trends
   let alignedCityNewCount = 0;
-  for (const [key, rec] of Object.entries(data.cityRecords || {})) {
+  for (const rec of Object.values(data.cityRecords || {})) {
     if (!rec?.price || !rec?.newPrice || rec.newPriceEstimated || rec.cityNewAligned) continue;
     const tObj = rec.trendKey ? trends[rec.trendKey] : null;
     const ghResale = tObj?.series ? [...tObj.series].reverse().find(s => s[1])?.[1] : null;
@@ -201,7 +65,7 @@ async function main() {
     const normC = normalizeCity(row.city);
     if (!CORE_CITIES.has(normC) || seenCityNorm.has(normC)) continue;
     const rec = data.cityRecords?.[`${row.province}|${row.city}`] || data.cityRecords?.[row.city];
-    if (rec?.url && rec.url.includes("gotohui.com/fjdata-")) {
+    if (/^https:\/\/fangjia\.gotohui\.com\/fjdata-\d+$/.test(rec?.url || "")) {
       seenCityNorm.add(normC);
       targetCityEntries.push({ province: row.province, city: row.city, normC, url: rec.url });
     }
@@ -212,23 +76,19 @@ async function main() {
   let circuitBroken = false;
   let consecutiveBlocks = 0;
 
-  await mapPool(targetCityEntries, 5, async entry => {
+  await mapPool(targetCityEntries, 3, async entry => {
     if (circuitBroken) return;
     try {
-      const html = await fetchPolite(entry.url);
+      const links = districtLinks?.get(entry.url) || parseDistrictLinks(await fetchPolite(entry.url));
       consecutiveBlocks = 0;
-      const re = /href="(https:\/\/fangjia\.gotohui\.com\/fjdata-\d+)"[^>]*class="housing-name"[^>]*title="([^"]+)"/gi;
-      let m;
       const seenD = new Set();
-      while ((m = re.exec(html))) {
-        const dUrl = m[1];
-        const dName = cleanHtml(m[2]);
-        if (!dName || dName === "市区" || seenD.has(dUrl)) continue;
-        seenD.add(dUrl);
-        distTasks.push({ ...entry, distName: dName, distUrl: dUrl });
+      for (const { name, url } of links) {
+        if (!url || seenD.has(url)) continue;
+        seenD.add(url);
+        distTasks.push({ ...entry, distName: name, distUrl: url });
       }
     } catch (e) {
-      if (e.blocked && ++consecutiveBlocks >= 4) circuitBroken = true;
+      if (e.blocked && ++consecutiveBlocks >= 1) circuitBroken = true;
     }
   });
 
@@ -246,12 +106,12 @@ async function main() {
   let enrichedDists = 0;
   let distTrendsAdded = 0;
 
-  await mapPool(distTasks, 6, async task => {
+  await mapPool(distTasks, 3, async task => {
     if (circuitBroken) return;
     try {
       const html = await fetchPolite(task.distUrl);
       consecutiveBlocks = 0;
-      const det = parseDistrictDetail(html);
+      const det = parseGotohuiCityDetail(html);
       if (!det.resalePrice && !det.newPrice) return;
 
       const nk = `${task.normC}|${normalizeArea(task.distName)}`;
@@ -307,7 +167,7 @@ async function main() {
           yoy: det.yoy || existing?.yoy || "",
           resaleYoy: det.yoy || existing?.resaleYoy || "",
           newPrice: calNewPrice,
-          rawNewPrice: det.newPrice && scaleK !== 1 ? det.newPrice : undefined,
+          rawNewPrice: det.newPrice ? (scaleK !== 1 ? det.newPrice : undefined) : existing?.rawNewPrice,
           newPriceEstimated: !det.newPrice && Boolean(existing?.newPriceEstimated),
           newYoy: det.newYoy || existing?.newYoy || "",
           newMom: det.newMom || existing?.newMom || "",
@@ -322,6 +182,7 @@ async function main() {
           drawdownPct: drawdownPct ?? undefined,
           trendKey: distTrendKey || existing?.trendKey || "",
           realDistrictFundamentals: true,
+          fundamentalsAt: enrichmentTime,
         };
 
         data.districtRecords[fullKey] = updated;
@@ -336,21 +197,19 @@ async function main() {
     }
   });
 
-  trendsData.updatedAt = new Date().toISOString();
+  if (distTrendsAdded) trendsData.updatedAt = new Date().toISOString();
   trendsData.trends = trends;
-  data.metadata.realFundamentalDistricts = enrichedDists;
+  data.metadata.realFundamentalDistricts = Object.values(data.districtRecords).filter(r => r.realDistrictFundamentals).length;
   data.metadata.districtSources = {
     ...(data.metadata.districtSources || {}),
-    realFundamentalDistricts: enrichedDists,
+    realFundamentalDistricts: data.metadata.realFundamentalDistricts,
     cityTrendSeries: Object.keys(trends).length,
   };
 
-  fs.writeFileSync(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-  fs.writeFileSync(TRENDS_FILE, `${JSON.stringify(trendsData)}\n`, "utf8");
+  writeJson(DATA_FILE, data, 2);
+  writeJson(TRENDS_FILE, trendsData);
   console.log(`District fundamentals enrichment complete: ${enrichedDists} districts upgraded with real newPrice/YoY/yield/PTI/peak, +${distTrendsAdded} district 12-month trend series.`);
 }
 
-main().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+if (require.main === module) runCli(main);
+module.exports = { main };

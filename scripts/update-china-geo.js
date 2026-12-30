@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const fs = require("fs");
+const { writeGeoBatch } = require("./lib/geodata");
 const path = require("path");
 const { PROVINCES, transformGeometryToGcj02 } = require("../src/china_map_shared");
 
@@ -47,12 +48,16 @@ async function fetchJson(url) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const response = await fetch(url, {
+        signal: AbortSignal.timeout(20000),
         headers: { "user-agent": "Mozilla/5.0 (compatible; house-price-map/2.0)" },
       });
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      if (!response.ok) {
+        throw Object.assign(new Error(`${response.status} ${response.statusText}`), { permanent: response.status < 500 });
+      }
       return await response.json();
     } catch (error) {
       lastError = error;
+      if (error.permanent || attempt === 3) break;
       await sleep(attempt * 800);
     }
   }
@@ -68,7 +73,7 @@ function collectCityCodes() {
     const geo = JSON.parse(fs.readFileSync(file, "utf8"));
     for (const feature of geo.features || []) {
       const props = feature.properties || {};
-      if (!props.adcode || !props.name) continue;
+      if (!/^\d{6}$/.test(props.adcode) || !props.name || !String(props.adcode).startsWith(provinceCode.slice(0, 2))) continue;
       items.push({ provinceName, cityName: props.name, cityCode: String(props.adcode) });
     }
   }
@@ -77,8 +82,9 @@ function collectCityCodes() {
 
 async function ensureTaiwanCountyGeo() {
   const target = path.join(PROVINCE_DIR, "datav_710000_full.json");
-  if (!FORCE && fs.existsSync(target)) {
-    console.log("Taiwan county GeoJSON already cached.");
+  // A general --force refresh must never replace township polygons with county outlines.
+  if (fs.existsSync(target) && (!FORCE || JSON.parse(fs.readFileSync(target, "utf8")).features?.length > 100)) {
+    console.log("Keeping cached Taiwan boundaries.");
     return;
   }
   try {
@@ -101,7 +107,7 @@ async function ensureTaiwanCountyGeo() {
       });
     }
     if (features.length >= 18) {
-      fs.writeFileSync(target, `${JSON.stringify({ type: "FeatureCollection", features })}\n`, "utf8");
+      writeGeoBatch([[target, { type: "FeatureCollection", features }]]);
       console.log(`Generated Taiwan county GeoJSON (${features.length} counties/cities) -> data/geo/china/datav_710000_full.json`);
     }
   } catch (error) {
@@ -111,6 +117,7 @@ async function ensureTaiwanCountyGeo() {
 
 async function main() {
   fs.mkdirSync(CITY_DIR, { recursive: true });
+  fs.mkdirSync(PROVINCE_DIR, { recursive: true });
   await ensureTaiwanCountyGeo();
 
   const cities = collectCityCodes();
@@ -134,8 +141,7 @@ async function main() {
     const url = `https://geo.datav.aliyun.com/areas_v3/bound/${city.cityCode}_full.json`;
     try {
       const geo = await fetchJson(url);
-      if (!Array.isArray(geo.features)) throw new Error("invalid geojson");
-      fs.writeFileSync(target, `${JSON.stringify(geo)}\n`, "utf8");
+      writeGeoBatch([[target, geo]]);
       downloaded += 1;
       console.log(`Downloaded ${city.provinceName} ${city.cityName} (${city.cityCode})`);
       await sleep(80);
@@ -145,6 +151,7 @@ async function main() {
     }
   }
 
+  if (failed) process.exitCode = 1;
   console.log(`City boundary cache: ${downloaded} downloaded, ${skipped} cached, ${failed} unavailable.`);
 }
 
