@@ -794,7 +794,7 @@ ${readSources(STYLES)}
         <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
         <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
       </div>
-      <div id="coverageStatus"></div>
+      <div id="coverageStatus" role="status"></div>
     </section>
     <div class="legend hudCard">
       <div class="legendHead">

@@ -16,7 +16,7 @@ function closeFeature() {
   poiFocusLayer.replaceChildren();
   contextLayer.querySelector(".inspected")?.classList.remove("inspected");
 }
-function setScoutOpen(open) {
+function setScoutOpen(open, { refreshLabels = true } = {}) {
   if (open) {
     closeFeature();
     closeAllPopovers();
@@ -24,7 +24,7 @@ function setScoutOpen(open) {
   scoutToggle.setAttribute("aria-expanded", String(open));
   scoutPanel.hidden = !open;
   if (open) { scoutPanel.scrollTop = 0; syncScoutVisibility(); refreshScoutPanel(); }
-  scheduleLabelRefreshOnly();
+  if (refreshLabels) scheduleLabelRefreshOnly();
 }
 function handleScoutEscape() {
   if (pickingSite) { cancelSitePick(); return true; }
@@ -123,8 +123,16 @@ function placeFeatureCard(pt, vb) {
 function setCoverage(visible) {
   coverageMode = visible;
   closeFeature();
-  setScoutOpen(false);
+  // The transform already redraws all labels. Start any additional coverage
+  // tiles immediately instead of waiting for the pan debounce to finish.
+  setScoutOpen(false, { refreshLabels: false });
   syncScoutVisibility();
+  if (coverageOn()) {
+    if (pendingHomeNavigation !== navigationRequest && (!contextView.key || contextView.partial || contextView.pending)) {
+      ensureViewportMicroArea();
+    }
+    updateCoverageHint();
+  }
   scheduleTransform({ forceLabels: true });
 }
 
@@ -155,10 +163,21 @@ function updateCoverageStatus() {
   scoutNode("coverageBuilding").textContent = buildings.toLocaleString("zh-CN");
   scoutNode("coveragePublic").textContent = published.toLocaleString("zh-CN");
   scoutNode("coveragePublic").parentElement.hidden = !published;
-  const busy = contextView.pending || osmLoading;
-  const partial = (estateMapKey && (!estateStats || estatePartial)) || osmPartial || osmUnavailable || contextView.failed || contextView.incomplete || contextView.partial;
-  const hint = busy ? "正在更新…" : partial ? "仅部分数据，放大或稍后重试" : "按视野内代表点计数，空白处可能漏标";
-  scoutNode("coverageStatus").textContent = hint;
+  updateCoverageHint();
+}
+
+// A price request can complete after the context tiles, even when the
+// visible tile IDs did not change. Refresh the hint without recounting paths.
+function updateCoverageHint() {
+  if (!coverageOn()) return;
+  const busy = contextView.pending || osmLoading || (estateMapKey && estateLoading);
+  let hint = "按视野内代表点计数，空白处可能漏标";
+  if (busy) hint = "正在更新…";
+  else if (contextView.failed || osmUnavailable) hint = "部分数据加载失败，可点上方重试";
+  else if (contextView.incomplete || (estateMapKey && (!estateStats || estatePartial))) hint = "部分记录暂缺，计数可能偏少";
+  else if (osmPartial || contextView.partial) hint = "当前范围仅显示部分数据，请放大查看";
+  const status = scoutNode("coverageStatus");
+  if (status.textContent !== hint) status.textContent = hint;
 }
 
 function setScoutFilter(group, kind = "") {

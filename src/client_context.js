@@ -2,7 +2,7 @@
 // on prices, samples, filters, exports or quantiles. No third party is contacted.
 const contextLayer = document.getElementById("contextLayer");
 const contextTiles = new Map(), visibleContext = new Map();
-const makeTileView = () => ({ tiles: [], key: "", pending: "", token: 0, partial: false, failed: false, incomplete: false, ranged: false });
+const makeTileView = () => ({ tiles: [], key: "", pending: "", inFlight: null, token: 0, partial: false, failed: false, incomplete: false, ranged: false });
 const contextView = makeTileView();
 let coverageMode = false, contextDraw = null;
 const coverageOn = () => coverageMode && fineModeEnabled && state.scale >= osmThreshold();
@@ -35,15 +35,24 @@ async function readSupplement(cache, table, prefix, fields, id) {
 async function loadSupplement(view, cache, table, prefix, fields, candidates, limit = 12) {
   const ids = candidates.slice(0, limit);
   const key = ids.join(":") || "empty";
-  view.partial = candidates.length > ids.length;
-  if (view.pending === key) return false;
+  const partial = candidates.length > ids.length;
+  const changed = partial !== view.partial || Boolean(view.pending && view.pending !== key);
+  view.partial = partial;
+  // Two successive requests can need the same tiles for different purposes
+  // (display vs. distance). Share the fetch, let the latest caller commit it.
+  const shared = view.pending === key ? view.inFlight : null;
   const token = ++view.token;
-  view.pending = "";
-  if (view.key === key && (!view.failed || ids.some(i => assetPaused(prefix + i + ".json")))) return false;
+  if (!shared && view.key === key && (!view.failed || ids.some(i => assetPaused(prefix + i + ".json")))) {
+    view.pending = "";
+    view.inFlight = null;
+    return changed;
+  }
   view.pending = key;
-  const tiles = await Promise.all(ids.map(id => readSupplement(cache, table, prefix, fields, id)));
-  if (token !== view.token) return false;
+  view.inFlight = shared || Promise.all(ids.map(id => readSupplement(cache, table, prefix, fields, id)));
+  const tiles = await view.inFlight;
+  if (token !== view.token) return null;
   view.pending = "";
+  view.inFlight = null;
   view.key = key;
   view.failed = tiles.some(t => !t);
   view.incomplete = false;
@@ -68,11 +77,10 @@ async function requestContextView(index, lon, lat, hw, hh) {
   const dy = ranged ? .019 : .0005;
   const dx = dy / Math.cos(lat * Math.PI / 180);
   const candidates = AtlasOsm.tiles(index.context, lon, lat, hw * 1.14 + dx, hh * 1.14 + dy, hw + .0005, hh + .0005);
-  const full = await loadSupplement(contextView, contextTiles, index.context, "data/osm/land-",
+  const updated = await loadSupplement(contextView, contextTiles, index.context, "data/osm/land-",
     contextLayers, candidates, coverageOn() || ranged ? 18 : 12);
-  if (!contextActive() || contextView.pending || ranged !== needAreaMargin()) return;
-  const expanded = ranged && !contextView.ranged;
-  if (!full && !expanded) return;
+  if (updated === null || !contextActive() || contextView.pending || ranged !== needAreaMargin()) return;
+  if (!updated && ranged === contextView.ranged) return;
   contextView.ranged = ranged;
   livingCircleMemo.clear();
   if (ranged) contextView.incomplete ||= facilityAreas().incomplete;

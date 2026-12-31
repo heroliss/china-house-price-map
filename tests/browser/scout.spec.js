@@ -1,4 +1,4 @@
-/* globals directoryItems, lastTileSet, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
+/* globals directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
   distanceRules, rulesForLink, commuteAnchor, inspectedFeature, activeColorConfig, colorScaleMode, getComputedStyle, activeId, svgToLonLat, svgToContent, svgCenterPoint */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
@@ -130,6 +130,47 @@ test("覆盖图保留有孔多边形，区分楼栋与无价地块，周边可�
   await expect(p.locator(".commuteOriginPin")).toContainText("示例小学");
 });
 
+test("覆盖图扩容时先提示更新，区分分片失败、重试成功和视野过大", async ({ app: p }) => {
+  const box = [11386880, 2244630, 11396880, 2254630];
+  let count = 13, fail = true, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await p.route("**/data/osm/index.json", r => r.fulfill({ json: {
+    schema: 2, nameGroups: 1, tiles: [], lines: [], context: Array.from({ length: count }, () => [...box, 0, 0, 0]),
+  } }));
+  await p.route("**/data/osm/land-*.json", async r => {
+    if (r.request().url().endsWith("/land-12.json") && fail) {
+      await gate;
+      return r.abort();
+    }
+    return r.fulfill({ json: { land: [], building: [], shade: [] } });
+  });
+  await p.goto(base);
+  await ready(p);
+  expect(await p.evaluate(() => [contextView.tiles.length, contextView.partial])).toEqual([12, true]);
+  const toggle = p.locator("#coverageToggle"), hint = p.locator("#coverageStatus");
+  try {
+    await toggle.click();
+    await p.waitForFunction(() => !!contextView.pending);
+    await expect(hint).toHaveText("正在更新…", { timeout: 2000 });
+  } finally {
+    release();
+  }
+  await expect(hint).toContainText("加载失败");
+  await expect(p.locator("#retryNearby")).toBeEnabled();
+  fail = false;
+  await p.locator("#retryNearby").click();
+  await expect(hint).toContainText("按视野内代表点计数");
+  expect(await p.evaluate(() => contextView.tiles.length)).toBe(13);
+  await toggle.click();
+  count = 19;
+  await p.reload();
+  await ready(p);
+  await toggle.click();
+  await expect(hint).toContainText("放大");
+  await expect(p.locator("#retryNearby")).toBeHidden();
+  expect(await p.evaluate(() => [contextView.tiles.length, contextView.partial])).toEqual([18, true]);
+});
+
 test("无需选择小区即可核对并分享视野，选择性锁定分档且不带原网址私有参数", async ({ app: p }) => {
   await p.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: {
@@ -240,4 +281,44 @@ test("用地范围离小区很近但标记在远处，仍可筛选并查看定�
   await group.locator("button").first().click();
   await expect(p.locator("#featureSummary")).toContainText("最近点");
   await expect(p.locator("#featureSource")).toHaveAttribute("href", "https://www.openstreetmap.org/way/610");
+});
+
+test("公园数据未返回就改变筛选条件时，复用同一次请求并按最新条件测距", async ({ app: p }) => {
+  const x = 11391880, y = 2249630;
+  const box = [x-10000, y-10000, x+10000, y+10000];
+  let requests = 0, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await p.route("**/data/osm/index.json", r => r.fulfill({ json: {
+    schema: 2, nameGroups: 1, tiles: [[...box, 1, 0]], context: [[...box, 0, 0, 1]], lines: [],
+  } }));
+  await p.route("**/data/osm/tile-0.json", r => r.fulfill({ json: {
+    res: [[602, "邻园测试小区", x, y, [x-40, y-40, 80, 0, 0, 80, -80, 0]]], pois: [],
+  } }));
+  await p.route("**/data/osm/land-0.json", async r => {
+    requests++;
+    await gate;
+    return r.fulfill({ json: {
+      land: [], building: [], shade: [[610, "park", x+900, y, [x+145, y-420, 1500, 0, 0, 840, -1500, 0]]],
+    } });
+  });
+  await p.goto(base);
+  const home = p.locator(".localEntry").filter({ hasText: "邻园测试小区" });
+  try {
+    await expect(home).toBeVisible({ timeout: 15000 });
+    await p.waitForFunction(() => !!contextView.pending && !osmLoading && !loadingDetailSources.size);
+    await p.locator("#scoutToggle").click();
+    await p.locator('[data-group="nature"]').click();
+    await p.selectOption("#scoutKind", "park");
+    await p.selectOption("#distanceRadius", "200");
+    const before = await p.evaluate(() => osmViewRequest);
+    await p.locator("#distanceAdd").click();
+    await p.waitForFunction(n => osmViewRequest > n && !!contextView.pending && !osmLoading && distanceRules.has("park"), before);
+    await expect(home).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(home).toBeVisible({ timeout: 5000 });
+  await expect(home).toContainText(/公园与花园 1[4-5]\d m/);
+  expect(await p.evaluate(() => contextView.ranged)).toBe(true);
+  expect(requests).toBe(1);
 });

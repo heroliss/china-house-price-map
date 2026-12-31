@@ -2024,7 +2024,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
         <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
         <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
       </div>
-      <div id="coverageStatus"></div>
+      <div id="coverageStatus" role="status"></div>
     </section>
     <div class="legend hudCard">
       <div class="legendHead">
@@ -4014,6 +4014,7 @@ async function showOsmView(lon, lat, force = false) {
         if (hasExclusion()) scheduleMicroLayerRefresh(30);
       }
       syncNearbyRetry();
+      updateCoverageHint();
       updateScaleBadge();
     }
   }
@@ -5662,7 +5663,7 @@ function refreshLivingSites() {
 // on prices, samples, filters, exports or quantiles. No third party is contacted.
 const contextLayer = document.getElementById("contextLayer");
 const contextTiles = new Map(), visibleContext = new Map();
-const makeTileView = () => ({ tiles: [], key: "", pending: "", token: 0, partial: false, failed: false, incomplete: false, ranged: false });
+const makeTileView = () => ({ tiles: [], key: "", pending: "", inFlight: null, token: 0, partial: false, failed: false, incomplete: false, ranged: false });
 const contextView = makeTileView();
 let coverageMode = false, contextDraw = null;
 const coverageOn = () => coverageMode && fineModeEnabled && state.scale >= osmThreshold();
@@ -5695,15 +5696,24 @@ async function readSupplement(cache, table, prefix, fields, id) {
 async function loadSupplement(view, cache, table, prefix, fields, candidates, limit = 12) {
   const ids = candidates.slice(0, limit);
   const key = ids.join(":") || "empty";
-  view.partial = candidates.length > ids.length;
-  if (view.pending === key) return false;
+  const partial = candidates.length > ids.length;
+  const changed = partial !== view.partial || Boolean(view.pending && view.pending !== key);
+  view.partial = partial;
+  // Two successive requests can need the same tiles for different purposes
+  // (display vs. distance). Share the fetch, let the latest caller commit it.
+  const shared = view.pending === key ? view.inFlight : null;
   const token = ++view.token;
-  view.pending = "";
-  if (view.key === key && (!view.failed || ids.some(i => assetPaused(prefix + i + ".json")))) return false;
+  if (!shared && view.key === key && (!view.failed || ids.some(i => assetPaused(prefix + i + ".json")))) {
+    view.pending = "";
+    view.inFlight = null;
+    return changed;
+  }
   view.pending = key;
-  const tiles = await Promise.all(ids.map(id => readSupplement(cache, table, prefix, fields, id)));
-  if (token !== view.token) return false;
+  view.inFlight = shared || Promise.all(ids.map(id => readSupplement(cache, table, prefix, fields, id)));
+  const tiles = await view.inFlight;
+  if (token !== view.token) return null;
   view.pending = "";
+  view.inFlight = null;
   view.key = key;
   view.failed = tiles.some(t => !t);
   view.incomplete = false;
@@ -5728,11 +5738,10 @@ async function requestContextView(index, lon, lat, hw, hh) {
   const dy = ranged ? .019 : .0005;
   const dx = dy / Math.cos(lat * Math.PI / 180);
   const candidates = AtlasOsm.tiles(index.context, lon, lat, hw * 1.14 + dx, hh * 1.14 + dy, hw + .0005, hh + .0005);
-  const full = await loadSupplement(contextView, contextTiles, index.context, "data/osm/land-",
+  const updated = await loadSupplement(contextView, contextTiles, index.context, "data/osm/land-",
     contextLayers, candidates, coverageOn() || ranged ? 18 : 12);
-  if (!contextActive() || contextView.pending || ranged !== needAreaMargin()) return;
-  const expanded = ranged && !contextView.ranged;
-  if (!full && !expanded) return;
+  if (updated === null || !contextActive() || contextView.pending || ranged !== needAreaMargin()) return;
+  if (!updated && ranged === contextView.ranged) return;
   contextView.ranged = ranged;
   livingCircleMemo.clear();
   if (ranged) contextView.incomplete ||= facilityAreas().incomplete;
@@ -6121,7 +6130,7 @@ function closeFeature() {
   poiFocusLayer.replaceChildren();
   contextLayer.querySelector(".inspected")?.classList.remove("inspected");
 }
-function setScoutOpen(open) {
+function setScoutOpen(open, { refreshLabels = true } = {}) {
   if (open) {
     closeFeature();
     closeAllPopovers();
@@ -6129,7 +6138,7 @@ function setScoutOpen(open) {
   scoutToggle.setAttribute("aria-expanded", String(open));
   scoutPanel.hidden = !open;
   if (open) { scoutPanel.scrollTop = 0; syncScoutVisibility(); refreshScoutPanel(); }
-  scheduleLabelRefreshOnly();
+  if (refreshLabels) scheduleLabelRefreshOnly();
 }
 function handleScoutEscape() {
   if (pickingSite) { cancelSitePick(); return true; }
@@ -6228,8 +6237,16 @@ function placeFeatureCard(pt, vb) {
 function setCoverage(visible) {
   coverageMode = visible;
   closeFeature();
-  setScoutOpen(false);
+  // The transform already redraws all labels. Start any additional coverage
+  // tiles immediately instead of waiting for the pan debounce to finish.
+  setScoutOpen(false, { refreshLabels: false });
   syncScoutVisibility();
+  if (coverageOn()) {
+    if (pendingHomeNavigation !== navigationRequest && (!contextView.key || contextView.partial || contextView.pending)) {
+      ensureViewportMicroArea();
+    }
+    updateCoverageHint();
+  }
   scheduleTransform({ forceLabels: true });
 }
 
@@ -6260,10 +6277,21 @@ function updateCoverageStatus() {
   scoutNode("coverageBuilding").textContent = buildings.toLocaleString("zh-CN");
   scoutNode("coveragePublic").textContent = published.toLocaleString("zh-CN");
   scoutNode("coveragePublic").parentElement.hidden = !published;
-  const busy = contextView.pending || osmLoading;
-  const partial = (estateMapKey && (!estateStats || estatePartial)) || osmPartial || osmUnavailable || contextView.failed || contextView.incomplete || contextView.partial;
-  const hint = busy ? "正在更新…" : partial ? "仅部分数据，放大或稍后重试" : "按视野内代表点计数，空白处可能漏标";
-  scoutNode("coverageStatus").textContent = hint;
+  updateCoverageHint();
+}
+
+// A price request can complete after the context tiles, even when the
+// visible tile IDs did not change. Refresh the hint without recounting paths.
+function updateCoverageHint() {
+  if (!coverageOn()) return;
+  const busy = contextView.pending || osmLoading || (estateMapKey && estateLoading);
+  let hint = "按视野内代表点计数，空白处可能漏标";
+  if (busy) hint = "正在更新…";
+  else if (contextView.failed || osmUnavailable) hint = "部分数据加载失败，可点上方重试";
+  else if (contextView.incomplete || (estateMapKey && (!estateStats || estatePartial))) hint = "部分记录暂缺，计数可能偏少";
+  else if (osmPartial || contextView.partial) hint = "当前范围仅显示部分数据，请放大查看";
+  const status = scoutNode("coverageStatus");
+  if (status.textContent !== hint) status.textContent = hint;
 }
 
 function setScoutFilter(group, kind = "") {

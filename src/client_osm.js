@@ -111,6 +111,7 @@ async function showOsmView(lon, lat, force = false) {
         if (hasExclusion()) scheduleMicroLayerRefresh(30);
       }
       syncNearbyRetry();
+      updateCoverageHint();
       updateScaleBadge();
     }
   }
