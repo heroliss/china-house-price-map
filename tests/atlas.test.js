@@ -68,7 +68,7 @@ test("月度走势只引用目标月份，缺首月或缺当月时不虚构涨�
 
 test("周边估算只受附近有效样本影响，极端样本限制权重", () => {
   const center = { x: 0, y: 0 };
-  const estimate = pins => A.estimatePrice(20000, center, pins);
+  const estimate = pins => A.estimatePrice(20000, center, pins, 6);
   assert.equal(estimate([]), 20000);
   assert.equal(estimate([{ x: 2, y: 0, p: 100000 }, { ...center, p: null }]), 20000);
   assert.equal(A.estimatePrice(null, center, []), null);

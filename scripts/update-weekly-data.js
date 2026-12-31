@@ -83,7 +83,27 @@ async function optionalSnapshot(filename, update) {
 
 async function main() {
   const args = new Set(process.argv.slice(2));
-  if (!args.has("--skip-china")) await require("./update-china-data").main();
+  if (!args.has("--skip-china")) {
+    if (args.has("--public-markets")) {
+      const rail = spawnSync(process.execPath, [path.join(__dirname, "update-metro-data.js")],
+        { cwd: ROOT, stdio: "inherit", timeout: 5 * 60000 });
+      if (rail.status !== 0) console.warn("::warning::轨道更新不完整，保留上次全量快照");
+      const result = spawnSync(process.platform === "win32" ? "python" : "python3",
+        ["-X", "utf8", path.join(__dirname, "update-regional-statistics.py")],
+        { cwd: ROOT, stdio: "inherit", timeout: 7 * 60000 });
+      if (result.status !== 0) console.warn("::warning::港澳台公开统计刷新未完成，沿用有效快照");
+      for (const [group, args] of [["港澳楼盘", []], ["地方住建", ["--municipal"]]]) {
+        const result = spawnSync(process.platform === "win32" ? "python" : "python3",
+          ["-X", "utf8", path.join(__dirname, "update-public-estates.py"), ...args],
+          { cwd: ROOT, stdio: "inherit", timeout: 6 * 60000 });
+        if (result.status !== 0) console.warn("::warning::" + group + "参考刷新未完成，保留上次有效快照");
+      }
+    }
+    await require("./update-official-indices").main();
+    await require("./update-china-data").main();
+    await require("./update-street-plates").main();
+    await require("./update-community-shards").main(["--rotate"]);
+  }
   await optionalSnapshot("gba_house_prices.json", refreshPrices);
   await optionalSnapshot("jjj_house_prices.json", require("./update-jjj-data").main);
   if (args.has("--generate")) {

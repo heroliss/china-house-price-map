@@ -5,8 +5,8 @@ const compoundLabelLayer = document.getElementById("compoundLabelLayer");
 const microPoiLayer = document.getElementById("microPoiLayer");
 const metroLineLayer = document.getElementById("metroLineLayer");
 const metroStationLayer = document.getElementById("metroStationLayer");
-const XQ_CACHE_KEY = "atlas-xq-cache-v3";
-const MICRO_CACHE_KEY = "atlas-micro-v1";
+const XQ_CACHE_KEY = "atlas-xq-cache-v4";
+const MICRO_CACHE_KEY = "atlas-micro-v2";
 const XQ_TTL_MS = 7 * 24 * 3600 * 1000;
 const cityShardCache = new Map();
 const cityShardLoading = new Map();
@@ -43,13 +43,22 @@ function validCommunityItem(it, code) {
     /^\d{1,22}$/.test(it.id) && validPrice(it.p) && (it.rp == null || validPrice(it.rp)) &&
     (it.isXf == null || typeof it.isXf === "boolean") && (it.m == null || typeof it.m === "string");
 }
-function publicSampleDate(item) {
-  if (!item?.c || !item.id) return "";
+function publicSampleRecord(item) {
+  if (!item?.c || !item.id) return null;
   const shard = cityShardCache.get(item.c);
-  const raw = item.rp ?? item.rawSample ?? item.p ?? item.price;
-  const exact = Object.values(shard?.plates || {}).some(list => Array.isArray(list) && list.some(it =>
-    it.id === item.id && !!it.isXf === !!item.isXf && (it.rp || it.p) === raw));
-  return exact ? shard.updatedAt?.slice(0, 10) || "" : "";
+  const ref = shard?._records?.get(communityKey(item));
+  if (!ref || ref.price !== (item.rp ?? item.p ?? item.price ?? item.rawSample)) return null;
+  return ref;
+}
+function publicSampleDate(item) {
+  return sampleDay(publicSampleRecord(item)?.at);
+}
+function boardUrl(slug) {
+  return /^[a-z0-9]+_list_(?:pinggu|\d+(?:_\d+)?)$/.test(slug || "") ?
+    "https://m.fang.com/fangjia/" + slug + "/" : "";
+}
+function normalItems(items) {
+  return items.map(item => ({ ...item, p: item.rp ?? item.p, rp: undefined }));
 }
 
 function knownDetail(item) {
@@ -82,10 +91,11 @@ try {
     for (const [k, v] of Object.entries(rawMicro)) {
       if (isFresh(v) && Array.isArray(v.res) && Array.isArray(v.pois)) {
         if (microCellCache.size >= 24) break;
-        const res = v.res.filter(c => typeof c?.name === "string" && Array.isArray(c.center) &&
+        const res = v.res.filter(c => typeof c?.name === "string" && !c.rings &&
+          (!c.osmId || (Number.isSafeInteger(c.osmId) && c.osmId > 0)) && Array.isArray(c.center) &&
           AtlasGeo.validPoint(...c.center) && Array.isArray(c.pts) && c.pts.length >= 3 &&
           c.pts.every(t => Array.isArray(t) && AtlasGeo.validPoint(...t)));
-        const pois = v.pois.filter(p => p && typeof p.name === "string" && AtlasGeo.validPoint(p.lon, p.lat));
+        const pois = v.pois.filter(p => p && Object.hasOwn(osmCatalog, p.kind) && typeof p.name === "string" && AtlasGeo.validPoint(p.lon, p.lat));
         microCellCache.set(k, { ts: v.ts, res, pois });
       }
     }
@@ -118,22 +128,13 @@ const fangNormByCity = new Map();
 const streetMetaBySlug = new Map();
 
 function indexDistrictSlugs(sk, dp) {
-  const sf = dp.scaleFactor || 1;
   const add = (slug, plateName, plateIdx) => {
     if (slug && !slug.endsWith("_list_pinggu") && slug.startsWith(dp.code + "_list_")) {
-      streetMetaBySlug.set(slug, { sk, sf, code: dp.code, plateName, plateIdx });
+      streetMetaBySlug.set(slug, { sk: dp.cityScope ? "" : sk, code: dp.code, plateName, plateIdx });
     }
   };
   add(dp.du, dp.district, -1);
   (dp.plates || []).forEach((pl, i) => add(pl.u, pl.n, i));
-}
-
-function scaleCommunityItems(items, sf = 1) {
-  return items.map(item => {
-    const raw = item.rp || item.p;
-    const factor = item.isXf ? 1 : sf;
-    return { ...item, p: Math.round(raw * factor), rp: factor === 1 ? undefined : raw };
-  });
 }
 
 let fangNormVersion = 1;
@@ -254,25 +255,6 @@ function gcj02ToWgs84Client(gLon, gLat) {
   return typeof gcj02ToWgs84Coord === "function" ? gcj02ToWgs84Coord(gLon, gLat) : [gLon, gLat];
 }
 
-function normalizeCommName(name) {
-  let s = String(name || "")
-    .replace(/[·・.\-_\s()（）【】[\]]+/g, "")
-    .replace(/Ⅲ|III/g, "3")
-    .replace(/Ⅳ|IV/g, "4")
-    .replace(/Ⅱ|II/g, "2")
-    .replace(/Ⅰ/g, "1")
-    .replace(/[壹一](?=[期区号栋])/g, "1")
-    .replace(/[贰二两](?=[期区号栋])/g, "2")
-    .replace(/[叁三](?=[期区号栋])/g, "3")
-    .replace(/[肆四](?=[期区号栋])/g, "4")
-    .replace(/[伍五](?=[期区号栋])/g, "5")
-    .toLowerCase()
-    .trim();
-  // Preserve phases, directions and distinctive suffixes. A different development
-  // in the same city must never inherit a price just because its prefix matches.
-  return s.length > 4 ? s.replace(/小区$/, "") : s;
-}
-
 const PREWARMED_SHARD_CODES = new Set(communityCities.filter(([, , ready]) => ready).map(([, code]) => code));
 const communityCityNames = new Map(communityCities.map(([name, code]) => [code, name]));
 const HAS_LOCAL_API = Boolean(document.querySelector('meta[name="atlas-api"][content="local"]'));
@@ -281,10 +263,21 @@ function indexShardCommunities(cityCode, shard) {
   if (!shard?.plates) return;
   const hasSp = Boolean(typeof streetPlatesCache !== "undefined" && streetPlatesCache?.platesByDistrict);
   if (shard._indexedWithSp && hasSp) return;
+  shard._records = new Map();
   for (const [slug, rawItems] of Object.entries(shard.plates)) {
-    if (!Array.isArray(rawItems) || !rawItems.length) continue;
-    const sf = streetMetaBySlug.get(slug)?.sf || 1;
-    rememberPlateCommunities(slug, scaleCommunityItems(rawItems, sf), sf);
+    if (!rawItems.length) continue;
+    const at = shard.dates?.[slug] || shard.updatedAt;
+    for (const item of rawItems) {
+      shard._records.set(communityKey(item), { at, price: item.p, slug,
+        ranking: !!shard.references?.[slug] && at === shard.references[slug].at });
+    }
+    rememberPlateCommunities(slug, rawItems);
+  }
+  for (const d of Object.values(shard.details || {})) {
+    const key = communityKey(d);
+    const record = shard._records.get(key);
+    if (record) d.price = record.price;
+    else if (d.rawPrice || d.price) shard._records.set(key, { at: shard.detailsAt || shard.updatedAt, price: d.rawPrice || d.price });
   }
   shard._indexedWithSp = hasSp;
 }
@@ -298,7 +291,7 @@ async function ensureCityShard(cityCode) {
   }
   if (cityShardLoading.has(cityCode)) return cityShardLoading.get(cityCode);
   const p = loadAsset(`data/communities/${cityCode}.json`, j =>
-    j?.code === cityCode && j.plates && typeof j.plates === "object" &&
+    j?.code === cityCode && j.city === communityCityNames.get(cityCode) && j.plates && typeof j.plates === "object" &&
     Object.entries(j.plates).every(([slug, items]) => slug.startsWith(cityCode + "_list_") &&
       Array.isArray(items) && items.every(it => validCommunityItem(it, cityCode))))
     .then(j => {
@@ -324,85 +317,63 @@ async function fetchCorsHtml(url) {
   return /charset=['"]?gb/i.test(head) ? new TextDecoder("gb18030").decode(buf) : new TextDecoder("utf-8").decode(buf);
 }
 
-// 4-Channel Hybrid Loader for Street-Plate Communities
-function rememberPlateCommunities(slug, items, sf = 1, meta = {}) {
+// Keep a bucket per spelling and city. Replacing a slug removes old candidates,
+// including an old ambiguity, before indexing the new snapshot.
+function rememberPlateCommunities(slug, items, meta = {}) {
   if (!slug || !Array.isArray(items) || !items.length) return;
-  const prev = plateCommunitiesMemory.get(slug) || {};
-  const merged = { ...prev, ...meta, ...streetMetaBySlug.get(slug), items, sf, ts: Date.now() };
+  const prev = plateCommunitiesMemory.get(slug);
+  const merged = { ...prev, ...meta, ...streetMetaBySlug.get(slug), items, ts: Date.now() };
   plateCommunitiesMemory.set(slug, merged);
-  const slugCode = slug.split("_")[0] || "";
-  let changed = false;
-  for (let i = 0; i < items.length; i += 1) {
-    const it = items[i];
-    if (it.isXf) continue; // Primary-market prices cannot anchor a resale parcel.
-    const norm = it._norm || (it._norm = normalizeCommName(it.n));
-    if (norm.length >= 2) {
-      const entry = { item: it, sk: merged.sk || "", plateName: merged.sk ? merged.plateName : "",
-        pIdx: merged.sk ? merged.plateIdx : -1, sf };
-      const cCode = it.c || slugCode;
-      if (cCode) {
-        let cityMap = fangNormByCity.get(cCode);
-        if (!cityMap) { cityMap = new Map(); fangNormByCity.set(cCode, cityMap); }
-        const previous = cityMap.get(norm);
-        if (previous === null) continue; // Conflicting names without a unique sample.
-        if (previous?.item?.id !== it.id && previous) {
-          cityMap.set(norm, null);
-          changed = true;
-          continue;
-        }
-        if (!previous || previous.item.p !== it.p || previous.plateName !== entry.plateName ||
-            previous.sk !== entry.sk || previous.pIdx !== entry.pIdx) changed = true;
-        cityMap.set(norm, entry);
-      }
-    }
+  if (prev && prev.items === items && prev.sk === merged.sk && prev.plateIdx === merged.plateIdx) return;
+  for (const item of prev?.items || []) {
+    const city = fangNormByCity.get(item.c);
+    const key = item._norm || normalizeCommName(item.n);
+    const entries = city?.get(key);
+    if (!entries) continue;
+    entries.delete(slug + ":" + item.id);
+    if (!entries.size) city.delete(key);
   }
-  if (changed) fangNormVersion += 1;
+  for (const item of items) {
+    if (item.isXf) continue;
+    const norm = item._norm || (item._norm = normalizeCommName(item.n));
+    if (norm.length < 2) continue;
+    let city = fangNormByCity.get(item.c);
+    if (!city) { city = new Map(); fangNormByCity.set(item.c, city); }
+    if (!city.has(norm)) city.set(norm, new Map());
+    city.get(norm).set(slug + ":" + item.id, { item, slug, sk: merged.sk || "",
+      plateName: merged.sk ? merged.plateName : "", pIdx: merged.sk ? merged.plateIdx : -1 });
+  }
+  fangNormVersion++;
 }
 
-function getKnownPlateCommunities(slug, sf = 1) {
+function getKnownPlateCommunities(slug) {
   if (!slug) return null;
-  const inMem = plateCommunitiesMemory.get(slug);
-  if (inMem?.items?.length) return inMem.items;
-  const cached = xqBrowserCache.plates[slug];
-  if (isFresh(cached) && cached.items?.length) {
-    const scaled = scaleCommunityItems(cached.items, sf);
-    rememberPlateCommunities(slug, scaled, sf);
-    return scaled;
-  }
+  const record = plateCommunitiesMemory.get(slug);
+  if (record?.items?.length) return record.items;
   const code = slug.split("_")[0];
   const shard = cityShardCache.get(code);
-  if (shard?.plates?.[slug]?.length) {
-    const scaled = scaleCommunityItems(shard.plates[slug], sf);
-    rememberPlateCommunities(slug, scaled, sf);
-    return scaled;
-  }
-  return null;
+  const cached = xqBrowserCache.plates[slug];
+  const items = shard?.plates?.[slug] || (isFresh(cached) && cached.items?.length && normalItems(cached.items));
+  if (!items?.length) return null;
+  rememberPlateCommunities(slug, items);
+  return items;
 }
 
-async function loadPlateCommunitiesHybrid(slug, cityCode, scaleFactor = 1, meta = {}) {
-  const sf = scaleFactor || 1;
-  const applyScale = items => scaleCommunityItems(items, sf);
-
-  // 1. Browser 7d cache
-  const mem = xqBrowserCache.plates[slug];
-  if (isFresh(mem) && mem.items?.length) {
-    const out = applyScale(mem.items);
-    rememberPlateCommunities(slug, out, sf, meta);
-    return { items: out, sourceTag: "本地缓存" };
-  }
-
-  // 2. Pre-warmed static shard (data/communities/<city>.json)
+async function loadPlateCommunitiesHybrid(slug, cityCode, meta = {}) {
   const code = cityCode || slug.split("_")[0];
   const shard = await ensureCityShard(code);
   if (shard?.plates?.[slug]?.length) {
-    const rawItems = shard.plates[slug].map(x => ({ ...x, rp: x.rp || x.p }));
-    xqBrowserCache.plates[slug] = { ts: Date.now(), items: rawItems };
-    persistXqBrowserCache();
-    const out = applyScale(rawItems);
-    rememberPlateCommunities(slug, out, sf, meta);
-    return { items: out, sourceTag: "公开样本" };
+    const items = shard.plates[slug];
+    rememberPlateCommunities(slug, items, meta);
+    const date = sampleDay(shard.dates?.[slug] || shard.updatedAt);
+    return { items, sourceTag: "平台样本" + (date ? " · " + date : "") };
   }
-
+  const mem = xqBrowserCache.plates[slug];
+  if (isFresh(mem) && mem.items?.length) {
+    const items = normalItems(mem.items);
+    rememberPlateCommunities(slug, items, meta);
+    return { items, sourceTag: "本地缓存" };
+  }
   if (!liveExtras) return { items: [], sourceTag: "暂无本地样本" };
   // 3. Local / Worker Proxy (/api/plate)
   if (HAS_LOCAL_API) {
@@ -414,8 +385,8 @@ async function loadPlateCommunitiesHybrid(slug, cityCode, scaleFactor = 1, meta 
           const rawItems = json.items.filter(it => validCommunityItem(it, code)).map(x => ({ ...x, rp: x.rp || x.p }));
           xqBrowserCache.plates[slug] = { ts: Date.now(), items: rawItems };
           persistXqBrowserCache();
-          const out = applyScale(rawItems);
-          rememberPlateCommunities(slug, out, sf, meta);
+          const out = normalItems(rawItems);
+          rememberPlateCommunities(slug, out, meta);
           return { items: out, sourceTag: json.cached ? "服务缓存" : "按需实时" };
         }
       }
@@ -447,8 +418,8 @@ async function loadPlateCommunitiesHybrid(slug, cityCode, scaleFactor = 1, meta 
     if (rawItems.length) {
       xqBrowserCache.plates[slug] = { ts: Date.now(), items: rawItems };
       persistXqBrowserCache();
-      const out = applyScale(rawItems);
-      rememberPlateCommunities(slug, out, sf, meta);
+      const out = normalItems(rawItems);
+      rememberPlateCommunities(slug, out, meta);
       return { items: out, sourceTag: "跨域直连" };
     }
   } catch (_) {}
@@ -457,8 +428,7 @@ async function loadPlateCommunitiesHybrid(slug, cityCode, scaleFactor = 1, meta 
 }
 
 // 4-Channel Hybrid Loader for Single Community Specs & Coordinates
-async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallbackItem = null) {
-  const sf = scaleFactor || 1;
+async function loadCommunityDetailHybrid(cityCode, xqId, fallbackItem = null) {
   const cacheKey = communityKey({ c: cityCode, id: xqId, isXf: fallbackItem?.isXf });
   const rememberDetail = detail => {
     const record = { ...detail, c: cityCode, id: xqId, isXf: !!fallbackItem?.isXf };
@@ -467,23 +437,23 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
     persistXqBrowserCache();
     return record;
   };
-  const scaleDet = d => ({
+  const withPrice = d => ({
     ...d,
     isXf: !!fallbackItem?.isXf,
     name: d.name || fallbackItem?.n || "",
-    price: d.rawPrice ? Math.round(d.rawPrice * sf) : (fallbackItem?.p || null),
+    price: fallbackItem?.p || d.rawPrice || d.price || null,
   });
 
   // 1. Browser 7d cache
   const mem = xqBrowserCache.details[cacheKey];
   if (isFresh(mem) && mem.detail) {
-    return scaleDet(mem.detail);
+    return withPrice(mem.detail);
   }
 
   // 2. Pre-warmed static shard
   const shard = await ensureCityShard(cityCode);
   if (shard?.details?.[xqId] && !!shard.details[xqId].isXf === !!fallbackItem?.isXf) {
-    return scaleDet(shard.details[xqId]);
+    return withPrice(shard.details[xqId]);
   }
 
   if (!liveExtras) return fallbackItem ? { id: xqId, c: cityCode, isXf: !!fallbackItem.isXf, name: fallbackItem.n, price: fallbackItem.p, mom: fallbackItem.m } : null;
@@ -495,7 +465,7 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
       if (apiRes.ok && (apiRes.headers.get("content-type") || "").includes("json")) {
         const json = await apiRes.json();
         if (json.ok && json.detail) {
-          return scaleDet(rememberDetail(json.detail));
+          return withPrice(rememberDetail(json.detail));
         }
       }
     } catch (_) {}
@@ -510,7 +480,7 @@ async function loadCommunityDetailHybrid(cityCode, xqId, scaleFactor = 1, fallba
     const html = await fetchCorsHtml(target);
     const det = parseCommunityDetailHtml(html, cityCode, xqId, 1);
     if (!det?.name && !det?.rawPrice) throw new Error("小区资料不可用");
-    return scaleDet(rememberDetail(det));
+    return withPrice(rememberDetail(det));
   } catch (_) {}
 
   return fallbackItem ? { id: xqId, c: cityCode, isXf: !!fallbackItem.isXf, name: fallbackItem.n, price: fallbackItem.p, mom: fallbackItem.m } : null;

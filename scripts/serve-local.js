@@ -142,7 +142,7 @@ async function fetchFangHtml(url) {
     const buf = Buffer.from(await res.arrayBuffer());
     const asciiHead = buf.subarray(0, 600).toString("latin1");
     const html = /charset=['"]?gb/i.test(asciiHead) ? new TextDecoder("gb18030").decode(buf) : buf.toString("utf8");
-    if (html.length < 10000 && /验证码|访问过于频繁|安全验证|captcha/i.test(html)) {
+    if (html.length < 10000 && /验证码|访问过于频繁|安全验证|请完成(?:下列|以下)?验证|滑块验证|captcha/i.test(html)) {
       fangPauseUntil = Date.now() + 120000;
       throw new Error("upstream_cooldown");
     }
@@ -337,7 +337,7 @@ const server = http.createServer(async (req, res) => {
       const anchor = u.searchParams.has("anchor") ? number("anchor") : 0;
       if (!/^[a-z0-9]{1,30}$/i.test(c) || !dRaw || dRaw.length > 60 || !(anchor >= 0 && anchor <= 1e6)) return sendJson(res, 400, { error: "invalid_district_query" });
 
-      const dKey = ["v2", c, dRaw, anchor].join(":");
+      const dKey = ["v3", c, dRaw].join(":");
       const cachedDist = diskCache.districts[dKey];
       if (cachedDist && Date.now() - cachedDist.ts < TTL_MS) {
         return sendJson(res, 200, { ok: true, cached: true, ...cachedDist.payload });
@@ -359,18 +359,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, code: c, du: `${c}_list_pinggu`, scaleFactor: 1, plates: [], items: [] });
       }
 
-      let sf = 1;
-      if (anchor > 500 && matched.fp > 500) {
-        const ratio = anchor / matched.fp;
-        if (Math.abs(ratio - 1) > 0.05) sf = Number(Math.max(0.78, Math.min(1.32, ratio)).toFixed(3));
-      }
-
       const dHtml = await fetchFangHtml(`https://m.fang.com/fangjia/${matched.du}/`);
-      const plates = readMarketPlates(dHtml, matched.du, sf).slice(0, 18);
+      const plates = readMarketPlates(dHtml, matched.du).slice(0, 18);
       const rawComms = parsePlateCommunitiesHtml(dHtml, 1).filter(item => item.c === c);
       diskCache.plates[matched.du] = { ts: Date.now(), scoped: true, items: rawComms.map(x => ({ ...x, rp: x.p })) };
-      const items = rawComms.map(it => ({ ...it, p: Math.round(it.p * sf), rp: sf !== 1 ? it.p : undefined }));
-      const payload = { code: c, du: matched.du, scaleFactor: sf, plates, items };
+      const payload = { code: c, du: matched.du, plates, items: rawComms };
       diskCache.districts[dKey] = { ts: Date.now(), payload };
       scheduleSaveCache();
       return sendJson(res, 200, { ok: true, cached: false, ...payload });

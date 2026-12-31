@@ -51,6 +51,38 @@ function toSimp(str) {
   return String(str || "").replace(/./g, ch => TRAD_CHAR_MAP[ch] || ch);
 }
 
+// Several historical islands and waterfront pieces have distinct names or
+// reused codes. Match by county and current town name before joining parts.
+function normalizeTownFeatures(features) {
+  const joined = new Map();
+  const parts = geometry => geometry.type === "MultiPolygon" ? geometry.coordinates : [geometry.coordinates];
+  for (const feature of features) {
+    const { parentCounty: county, shortTown } = feature.properties;
+    let town = shortTown.replace(/\(海\)$/, "").replace("壢", "坜");
+    if (county === "桃园市") town = town.replace(/[市镇乡]$/, "区");
+    if (county === "彰化县" && town === "员林镇") town = "员林市";
+    if (county === "苗栗县" && town === "头份镇") town = "头份市";
+    const key = county + "|" + town;
+    const previous = joined.get(key);
+    if (previous) {
+      previous.geometry = { type: "MultiPolygon", coordinates: [
+        ...parts(previous.geometry), ...parts(feature.geometry),
+      ] };
+      if (!shortTown.endsWith("(海)")) previous.properties.adcode = feature.properties.adcode;
+    } else {
+      const name = county.replace(/[市县]$/, "") + "·" + town;
+      joined.set(key, { ...feature, properties: { ...feature.properties, shortTown: town, name } });
+    }
+  }
+  const distinct = ring => new Set(ring.map(p => p.join(","))).size >= 3;
+  for (const feature of joined.values()) {
+    const polygons = parts(feature.geometry).filter(poly => distinct(poly[0])).map(poly => poly.filter(distinct));
+    if (!polygons.length) throw Error("乡镇边界缺少面积 " + feature.properties.name);
+    feature.geometry = { type: "MultiPolygon", coordinates: polygons };
+  }
+  return [...joined.values()];
+}
+
 function parsePolygonString(polyStr) {
   if (!polyStr || polyStr === "EMPTY") return null;
   const parts = polyStr.split(";").filter(Boolean);
@@ -204,13 +236,13 @@ async function main() {
       });
     }
     if (twTownFeatures.length < 300) throw new Error("Incomplete township GeoJSON");
-    queue(townFile, twTownFeatures);
+    queue(townFile, normalizeTownFeatures(twTownFeatures));
   }
   writeGeoBatch(changes);
   console.log(`Watertight Geo rebuild complete: ${writtenProv} provinces, ${writtenCity} multi-district prefecture cities.`);
 }
 
-module.exports = { parsePolygonString };
+module.exports = { parsePolygonString, normalizeTownFeatures };
 if (require.main === module) main().catch(err => {
   console.error(err);
   process.exit(1);

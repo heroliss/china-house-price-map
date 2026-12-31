@@ -26,6 +26,20 @@ test("城市汇总与区县行允许嵌套标记，空值不能串到下一行",
   assert.throws(() => parseCityPage({ name: "测试市" }, "请验证"));
 });
 
+test("滑块提示即使不含验证码字样也立即暂停该来源，保留其他来源", async t => {
+  t.mock.method(console, "warn", () => {});
+  const sent = [];
+  const client = createSourceClient(async url => {
+    sent.push(String(url));
+    return new Response(sent.length === 1 ? "<html>请完成下列验证后继续：</html>" : "正常");
+  });
+  const get = name => client.fetchText("https://" + name + ".invalid/", { jitterMs: 0 });
+  await assert.rejects(get("a"), { blocked: true });
+  await assert.rejects(get("a"), { blocked: true });
+  assert.equal(await get("b"), "正常");
+  assert.deepEqual(sent, ["https://a.invalid/", "https://b.invalid/"]);
+});
+
 test("JSON 包装的 HTML 正确解包，限制页暂停同来源且只告警一次", async t => {
   // 断言模拟来源的警告，避免 GitHub Actions 把测试样例当成本次更新的故障。
   const warnings = t.mock.method(console, "warn", () => {});
@@ -55,10 +69,11 @@ test("数据源不可用时不丢区县基准和独立指标，不重复校准�
   const old = { "甲|北城区": { price: 11000, realDistrictFundamentals: true, peakPrice: 12500,
     source: "禧泰数据", fetchedAt: "2026-01-01", trendKey: "dist:甲|北城", newPrice: 11100, newPriceEstimated: false } };
   const meta = () => ({ ratioInfo: { ratio: 1.2, count: 3, hasEvidence: true } });
-  const fallback = mergeAllDistrictRecords({}, { "甲|北城": { price: 6000 } }, {}, "2026-02-01", meta, old);
+  const areas = new Set(["甲|北城"]);
+  const fallback = mergeAllDistrictRecords({}, { "甲|北城": { price: 6000 } }, {}, "2026-02-01", meta, old, areas);
   assert.deepEqual(fallback.districtRecords["甲|北城区"], old["甲|北城区"]);
   assert.equal(fallback.districtRecords["甲|北城"], undefined);
-  const fresh = mergeAllDistrictRecords({ "甲|北城区": [11500, "+0.1%"] }, {}, {}, "2026-02-01", meta, old).districtRecords["甲|北城区"];
+  const fresh = mergeAllDistrictRecords({ "甲|北城区": [11500, "+0.1%"] }, {}, {}, "2026-02-01", meta, old, areas).districtRecords["甲|北城区"];
   assert.equal(fresh.price, 11500);
   assert.equal(fresh.newPrice, 11100);
   assert.equal(fresh.peakPrice, 12500);

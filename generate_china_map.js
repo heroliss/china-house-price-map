@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const fs = require("fs");
+const rentGuide = require("./data/guangzhou_rents_2025.json").byDistrict;
 const { loadProvinceDetailFeatures } = require("./src/detail_boundaries");
 const path = require("path");
 const {
@@ -16,7 +17,6 @@ const {
 const { buildTopologicalLayerPaths } = require("./src/topo_simplify");
 const {
   PROVINCES,
-  SUPPLEMENTAL_DISTRICT_RECORDS,
   createPriceLookup,
   loadChinaFeatures,
   loadChinaOutlines,
@@ -112,7 +112,9 @@ function createLayerPayload(id, features, outlines, projection, getRecord, toler
       province,
       city,
       name,
-      sk: isSeal ? undefined : `${normalizeCity(city)}|${normalizeArea(name)}`,
+      sk: isSeal ? undefined : `${normalizeCity(city)}|${normalizeArea(feature.properties.marketName || name)}`,
+      alias: feature.properties.marketName,
+      formerName: feature.properties.formerName,
       label,
       price,
       ...regionMetadata(record),
@@ -124,6 +126,7 @@ function createLayerPayload(id, features, outlines, projection, getRecord, toler
       span: Number(Math.max(1.8, Math.min(labelBox.w, labelBox.h)).toFixed(1)),
       labelMinScale: Number(Math.max(3.6, Math.min(18, ((label.length + 4) * 6.2) / Math.max(6, Math.min(labelBox.w, labelBox.h * 2)))).toFixed(2)),
     };
+    if (reg.sk && rentGuide[reg.sk]) reg.rentGuide = rentGuide[reg.sk];
     if (isSeal) reg.underlaySeal = true;
     return reg;
   });
@@ -188,9 +191,11 @@ function buildEstimateRatioLookup(chinaData) {
   for (const [key, raw] of Object.entries(chinaData.cityRecords || {})) {
     const cityName = key.includes("|") ? key.split("|").pop() : key;
     const cityKey = normalizeCity(cityName);
+    if (byCity.has(cityKey)) continue;
     const record = comparableRecord(raw);
     if (!record.newPrice || !record.resalePrice || record.newPriceEstimated || record.resalePriceEstimated) continue;
-    const ratio = clampEstimateRatio(record.newPrice / record.resalePrice);
+    if (record.period && !record.paired) continue;
+    const ratio = clampEstimateRatio(record.paired ? record.paired[2] / record.paired[1] : record.newPrice / record.resalePrice);
     byCity.set(cityKey, ratio);
     national.push(ratio);
     const province = raw.province || cityRowsByName.get(cityKey)?.province;
@@ -272,7 +277,11 @@ function buildDistrictRecordLookup(chinaData) {
     || null;
 }
 
-function createDetailRecordLookup(chinaData) {
+function createDetailRecordLookup(chinaData, market = readOptionalJson(STREET_PLATES_FILE), trends = {}) {
+  const { withDistrictReference, monthlyFloor } = require("./scripts/lib/price-view");
+  const firstMonth = monthlyFloor(chinaData, trends);
+  const byDistrict = market.platesByDistrict || {};
+  const { districtKey } = require("./src/detail_boundaries");
   const cityLookup = createPriceLookup(chinaData);
   const nationalDistrictLookup = buildDistrictRecordLookup(chinaData);
   const gbaLookup = buildSupplementalLookup(
@@ -285,57 +294,39 @@ function createDetailRecordLookup(chinaData) {
     "禧泰数据/中国房价行情",
     "区县住宅挂牌均价",
   );
-  const builtInSupLookup = buildSupplementalLookup(
-    SUPPLEMENTAL_DISTRICT_RECORDS,
-    "官方统计折算",
-    "分区住宅均价折算",
-  );
+  const { publicRecord } = require("./scripts/lib/public-markets");
 
   return (city, name, feature) => {
     const province = feature?.properties?.province || city;
+    const stats = publicRecord(province, city, name);
+    if (stats) return stats;
     if (feature?.properties?.fallbackCityLevel) {
       return cityLookup(province, name) || cityLookup("", name);
     }
 
     const parentCity = cityLookup(province, city)
       || cityLookup(city, city)
-      || cityLookup("", city)
-      || (province === "台湾" ? (nationalDistrictLookup("台湾", city) || builtInSupLookup("台湾", city) || cityLookup("台湾", "台湾")) : null);
-    const twFullKey = feature?.properties?.twFullKey ? String(feature.properties.twFullKey).replace(/\(.*\)$/, "") : "";
-    const direct = (twFullKey ? (nationalDistrictLookup("台湾", twFullKey) || builtInSupLookup("台湾", twFullKey)) : null)
-      || nationalDistrictLookup(city, name)
-      || gbaLookup(city, name)
-      || jjjLookup(city, name)
-      || builtInSupLookup(city, name)
-      || (feature?.properties?.sourceName ? (
-        nationalDistrictLookup(city, feature.properties.sourceName)
-        || gbaLookup(city, feature.properties.sourceName)
-        || builtInSupLookup(city, feature.properties.sourceName)
-      ) : null);
+      || cityLookup("", city);
+    const alt = feature?.properties?.sourceName;
+    const local = nationalDistrictLookup(city, name);
+    const legacy = alt && alt !== name && nationalDistrictLookup(city, alt);
+    // An old alias in a city directory must not hide a verified monthly series.
+    const listing = (legacy?.period && (!local?.period || legacy.period > local.period) ? legacy : local || legacy) ||
+      gbaLookup(city, name) || jjjLookup(city, name) ||
+      (alt && (gbaLookup(city, alt) || jjjLookup(city, alt)));
 
+    const district = byDistrict[districtKey(city, feature?.properties?.marketName || name)];
+    const direct = withDistrictReference(listing, district, firstMonth, trends[listing?.trendKey]);
     if (direct) {
-      // Enrich district with parent city trendKey / drawdown / fundamentals if missing
-      return {
-        ...direct,
-        yoy: direct.yoy || parentCity?.yoy,
-        trendKey: direct.trendKey || parentCity?.trendKey,
-        rentYield: direct.rentYield || (parentCity?.rentYield && parentCity?.price
-          ? Number((parentCity.rentYield * Math.pow(Math.max(0.45, Math.min(2.4, direct.price / parentCity.price)), -0.35)).toFixed(2))
-          : undefined),
-        priceToIncome: direct.priceToIncome || (parentCity?.priceToIncome && parentCity?.price
-          ? Number((parentCity.priceToIncome * Math.pow(Math.max(0.35, Math.min(3.0, direct.price / parentCity.price)), 0.85)).toFixed(1))
-          : undefined),
-        drawdownPct: direct.drawdownPct ?? parentCity?.drawdownPct,
-        peakPrice: direct.peakPrice || (parentCity?.peakPrice && parentCity?.price ? Math.round(parentCity.peakPrice * (direct.price / parentCity.price)) : undefined),
-        peakDate: direct.peakDate || parentCity?.peakDate,
-        troughPrice: direct.troughPrice || (parentCity?.troughPrice && parentCity?.price ? Math.round(parentCity.troughPrice * (direct.price / parentCity.price)) : undefined),
-        troughDate: direct.troughDate || parentCity?.troughDate,
-      };
+      // A city series can support the explicitly labelled historical fallback.
+      // Do not manufacture district yields, income ratios, YoY or historical extremes.
+      return { ...direct, trendKey: direct.trendKey || parentCity?.trendKey };
     }
 
     return parentCity ? {
       ...parentCity,
-      quality: province === "台湾" ? `${city}住宅实价登录折算，用于乡镇市区底色` : "城市住宅挂牌均价，用于区县底色",
+      alternate: undefined,
+      quality: "城市住宅参考均价，用于区县底色",
       dataLevel: "city-inherited",
       inheritedCityAverage: true,
       supplemental: true,
@@ -343,13 +334,13 @@ function createDetailRecordLookup(chinaData) {
   };
 }
 
-function buildProvinceDetailLayers(projection, data) {
-  const getRecord = createDetailRecordLookup(data);
+function buildProvinceDetailLayers(projection, data, market, trends, reuse) {
+  const getRecord = createDetailRecordLookup(data, market, trends);
   return PROVINCES.map(([provinceName, provinceCode]) => {
     const id = `province-${provinceCode}`;
     const file = `${id}.json`;
     let payload;
-    if (process.argv.includes("--reuse-layers") && fs.existsSync(path.join(LAYER_DIR, file))) {
+    if (reuse) {
       payload = readOptionalJson(path.join(LAYER_DIR, file));
     } else {
       const { features, outlines } = loadProvinceDetailFeatures(provinceName, provinceCode);
@@ -365,7 +356,7 @@ function buildProvinceDetailLayers(projection, data) {
       file,
       bounds: payload.bounds,
       regions: activeRegs.length,
-      names: activeRegs.map(r => r.city.replace(/市$/, "") + r.name).join("|"),
+      names: activeRegs.flatMap(r => [r.name, r.alias].filter(Boolean).map(name => r.city.replace(/市$/, "") + name)).join("|"),
       priced: activeRegs.filter(region => region.price).length,
       inherited: activeRegs.filter(region => region.price && region.inherited).length,
       independent: activeRegs.filter(region => region.price && !region.inherited).length,
@@ -374,33 +365,54 @@ function buildProvinceDetailLayers(projection, data) {
   }).filter(Boolean);
 }
 
+function loadMarketView() {
+  const data = require("./scripts/lib/public-markets").synchronizeMarkets(loadData());
+  const trendSeries = readOptionalJson(path.join(ROOT, "data/china_city_trends.json")).trends || {};
+  const snapshot = require("./scripts/lib/price-view").applyMonthly(data, trendSeries);
+  return { data, trendSeries, snapshot };
+}
+
 function main() {
-  const data = loadData();
+  const { data, trendSeries, snapshot } = loadMarketView();
   const streetPlatesMeta = readOptionalJson(STREET_PLATES_FILE);
-  const fetchedAt = formatBeijingTime(data.fetchedAt || data.updatedAt);
+  const fetchedAt = formatBeijingTime(snapshot.at || data.updatedAt);
   const features = loadChinaFeatures(ROOT);
   const outlines = loadChinaOutlines(ROOT);
   const projection = buildProjection(features, MAP_BOX);
-  const detailLayers = buildProvinceDetailLayers(projection, data);
-  if (!process.argv.includes("--reuse-layers") || !fs.existsSync(path.join(ROOT, "data/osm/places.json"))) {
+  const cache = require("./scripts/lib/layer-cache").layerCache(ROOT, process.argv.includes("--reuse-layers"));
+  const detailLayers = buildProvinceDetailLayers(projection, data, streetPlatesMeta, trendSeries, cache.reuse);
+  let located;
+  if (!cache.reuse) {
     require("./scripts/lib/places").buildPlaceIndex(ROOT, projection, streetPlatesMeta, detailLayers);
+    located = require("./scripts/lib/home-anchors").buildHomeCenters(ROOT, projection, streetPlatesMeta, detailLayers);
+    cache.save();
   }
+  require("./scripts/lib/estate-places").buildEstatePlaces(ROOT, projection);
   const getRecord = createPriceLookup(data);
-  const matched = features.filter(feature => getRecord(feature.properties.city, feature.properties.name)).length;
+  const matched = features.filter(feature => getRecord(feature.properties.city, feature.properties.name)?.price).length;
   const detailRegionCount = detailLayers.reduce((sum, layer) => sum + layer.regions, 0);
   const detailIndependentCount = detailLayers.reduce((sum, layer) => sum + layer.independent, 0);
   const detailInheritedCount = detailLayers.reduce((sum, layer) => sum + layer.inherited, 0);
-  const trendSeriesCount = Object.keys(readOptionalJson(path.join(ROOT, "data/china_city_trends.json")).trends || {}).length;
+  const trendSeriesCount = Object.keys(trendSeries).length;
   const plateCount = Object.values(streetPlatesMeta.platesByDistrict || {}).reduce((s, d) => s + (d.plates?.length || 0), 0);
   const plateCities = new Set(Object.values(streetPlatesMeta.platesByDistrict || {}).filter(d => d.plates?.length).map(d => d.city)).size;
+  const priceCities = new Set(Object.values(streetPlatesMeta.platesByDistrict || {}).filter(d => d.ranking || d.plates?.length).map(d => d.city)).size;
   const sampleDate = fetchedAt.slice(0, 10);
   const osm = readOptionalJson(path.join(ROOT, "data/osm/index.json"));
 
+  const communitySamples = Object.values(readOptionalJson(path.join(ROOT, "data/china_community_names.json")))
+    .reduce((n, names) => n + (names ? names.split("\n").length : 0), 0);
+  const officialMonth = readOptionalJson(path.join(ROOT, "data/china_nbs.json")).months.at(-1).period;
+
+  const { evaluateEstimates, estimateReport } = require("./scripts/evaluate-estimates");
+  const estimateReportHtml = estimateReport(evaluateEstimates({ projection, market: streetPlatesMeta, located }));
   const html = createInteractiveMap({
+    estimateReportHtml,
     pageTitle: "中国房价地图 · 城市、区县与小区价格对比",
     title: "中国房价地图",
-    subtitle: "查看全国主要城市、区县及小区的挂牌价格、估算租金和历史走势。支持预算筛选、通勤距离和多地对比。",
+    subtitle: "对比全国城市、区县与小区的二手房参考价、估算租金和历史走势。按预算、通勤距离和周边配套选房。",
     updateLine: sampleDate,
+    monthlyPeriod: snapshot.latest,
     pricePeriod: data.metadata?.mainlandPeriod?.replace(/（挂牌）$/, "").replace("~", "至"),
     retainedSources: Boolean(data.metadata?.pausedSources?.length),
     width: 1800,
@@ -429,15 +441,18 @@ function main() {
       bounds: layer.bounds,
     })),
     notesHtml: `
-      <p>全国快照包含 ${matched} 个城市级单元和 ${detailRegionCount} 个细分区域，其中 ${detailInheritedCount} 个沿用上级均价。${plateCities} 城共 ${plateCount} 个板块样本，月度序列共 ${trendSeriesCount} 条。</p>
-      <p>开放地图摘录截至 ${osm.timestamp.slice(0, 10)}，收录 ${osm.res.toLocaleString("zh-CN")} 个有名称的住宅轮廓，另有 ${osm.pois.toLocaleString("zh-CN")} 个周边地点与地名。轮廓数量和挂牌样本数不同。</p>
-      <p>来源包括中国房价行情、聚汇数据和房天下等。部分挂牌价按区域比例调整。港澳台及部分区域采用另行整理的折算值。不同来源的更新日期、样本和统计周期可能不同。</p>
+      <p>全国 ${features.length} 个城市级区域中，${matched} 个有住宅参考价。${detailRegionCount} 个细分区域中，${detailIndependentCount} 个有独立价格，${detailInheritedCount} 个沿用上级均价。月度序列共 ${trendSeriesCount} 条。</p>
+      <p>优先采用核对过城市和统计期的聚汇月均价，共覆盖 ${snapshot.cities} 个城市和 ${snapshot.zones} 个区县。其他区域沿用可查的挂牌快照或补充值。月内数据仍可能修订。一二手价差取最近一期可比的同月样本。</p>
+      <p>房天下区县或板块数据覆盖 ${priceCities} 城，其中 ${plateCities} 城有 ${plateCount} 个细分板块。站内可检索 ${communitySamples.toLocaleString("zh-CN")} 个城市内去重的小区名称。榜单按各页采集日标记，样本可能偏向热门小区。</p>
+      <p>© OpenStreetMap 贡献者 · ${osm.timestamp.slice(0, 10)}。收录 ${osm.res.toLocaleString("zh-CN")} 个有名住宅轮廓、${osm.land.toLocaleString("zh-CN")} 个无价地块和 ${osm.building.toLocaleString("zh-CN")} 个独立住宅楼栋轮廓。周边有 ${(osm.pois - osm.kinds.place).toLocaleString("zh-CN")} 条设施与地物记录。空白处可能漏标。</p>
+      <p>全国行情来源包括中国房价行情、聚汇数据、房天下等。港澳台按本地公开统计或登记样本折算人民币，详情可查原币与面积口径。灰色表示缺少该指标。国家统计局 70 城住宅销售价格指数更新至 ${officialMonth}，可在对应城市详情中查看。各来源的统计期和覆盖范围不同。</p>
     `,
   });
 
   fs.writeFileSync(OUT_HTML, html, "utf8");
   fs.writeFileSync(OUT_INDEX, html, "utf8");
-  console.log(`Wrote ${path.relative(ROOT, OUT_HTML)} and ${path.relative(ROOT, OUT_INDEX)} (${features.length}/${matched} cities, ${detailIndependentCount}/${detailRegionCount} independent districts)`);
+  console.log(`Wrote ${path.relative(ROOT, OUT_HTML)} and ${path.relative(ROOT, OUT_INDEX)} (${matched}/${features.length} cities, ${detailIndependentCount}/${detailRegionCount} independent districts)`);
 }
 
-main();
+if (require.main === module) main();
+module.exports = { MAP_BOX, loadMarketView, createDetailRecordLookup };

@@ -65,3 +65,63 @@
   .guideHeader, .guideBody { padding-inline: 15px; }
   .guideBody { font-size: 13px; }
 }
+
+
+/* Candidate homes and regional series share a dock but have separate counts. */
+.homeActions { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; }
+.homeActions button { min-height: 32px; }
+.homeActions .miniBtn { border-color: var(--brand); color: var(--brand-ink); }
+.homeActions .miniBtn[aria-pressed="true"] { background: var(--brand-soft); }
+.compareBar { align-self: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.compareBar button, .homeCompareHead button { min-height: 30px; font-size: 12px; white-space: nowrap; }
+.compareSheet { max-height: calc(100dvh - 110px); overscroll-behavior: contain; }
+.compareSheet.homeMode { padding: 12px; overflow-y: auto; background: var(--bg-panel); }
+.homeCompareHead { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.homeCompareHead b { font-size: 15px; }
+.homeCompareHead span { margin-right: auto; color: var(--ink-muted); font-size: 11px; }
+.homeCompareScroll { max-height: min(55dvh, 510px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 9px; }
+.homeCompareTable { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.homeCompareTable :is(th, td) {
+  min-width: 148px; max-width: 240px; padding: 7px 10px; text-align: left; line-height: 1.5;
+  border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); vertical-align: middle;
+}
+.homeCompareTable :is(th, td):last-child { border-right: 0; }
+.homeCompareTable tbody tr:last-child > * { border-bottom: 0; }
+.homeCompareTable th { position: sticky; z-index: 1; background: var(--bg-subtle); color: var(--ink-secondary); font-weight: 600; }
+.homeCompareTable thead th { top: 0; z-index: 2; padding-right: 28px; }
+.homeCompareTable th:first-child { left: 0; width: 98px; min-width: 98px; white-space: nowrap; }
+.homeCompareTable thead th:first-child { z-index: 3; }
+.homeCompareTable thead button { font-size: 12px; text-align: left; text-wrap: pretty; line-height: 1.45; overflow-wrap: anywhere; }
+.homeCompareTable .removeHome {
+  position: absolute; top: 4px; right: 2px; height: 30px; width: 28px; font-size: 18px; text-align: center;
+  border: 0; border-radius: 6px; color: var(--ink-muted); background: transparent;
+}
+.homeCompareTable tbody tr:hover, .homeCompareTable .removeHome:hover { background: var(--brand-soft); }
+.homeCompareTable tbody tr:not(.nearbyRow) td { font-weight: 650; }
+.homeCompareTable .nearbyRow:first-child, .homeCompareTable tr:not(.nearbyRow) + .nearbyRow > * { border-top: 1px solid var(--brand); }
+.homeCompareTable small { display: block; color: var(--ink-muted); font-size: 11px; font-weight: 400; overflow-wrap: anywhere; }
+.homeMode .trendNote { margin: 10px 0 0; line-height: 1.6; }
+@media (max-width: 900px), (max-height: 650px) {
+  .compareBar { gap: 6px; padding: 5px 9px; }
+  .compareBar button { min-height: 34px; }
+  .compareSheet.homeMode { padding: 8px; max-height: min(73dvh, calc(100dvh - 83px)); }
+  .homeCompareScroll { max-height: min(49dvh, calc(100dvh - 167px)); }
+  .homeCompareTable :is(th,td) { padding: 6px 7px; min-width: 124px; }
+  .homeCompareTable th:first-child { min-width: 76px; width: 76px; font-size: 11px; }
+  .homeCompareHead { gap: 7px; }
+}
+@media (max-width: 390px) {
+  .homeCompareTable :is(th, td) { min-width: 108px; }
+  .homeCompareHead span { display: none; }
+  .homeCompareHead b { margin-right: auto; }
+  .compareBar { padding: 4px 7px; gap: 4px; }
+  .compareBar button { padding-inline: 5px; font-size: 11.5px; }
+}
+
+
+#estimateReport table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+#estimateReport :is(th, td) { text-align: right; border-bottom: 1px solid var(--line); padding: 6px 3px; }
+#estimateReport th:first-child { text-align: left; }
+#estimateReport td:last-child { color: var(--brand-ink); font-weight: 700; }
+#estimateReport small { display: block; color: var(--ink-secondary); font-weight: 400; }
+.metricBasis [data-estimate-report] { display: inline-block; padding: 2px 6px; }

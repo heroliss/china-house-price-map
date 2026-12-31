@@ -55,6 +55,44 @@ const AtlasMath = (() => {
     return stops;
   }
 
+  // Spatial hysteresis. Measure movement from a fixed geographic anchor, never
+  // from the previous animation frame. Repainting the same frame cannot drift.
+  function stabilityRadius(percentValue) {
+    const s = percent(percentValue, 0) / 100;
+    return s * (.4 + .5 * s);
+  }
+
+  function stableStops(anchor, view, signature, stops, strength, precision = 1) {
+    const hold = stabilityRadius(strength);
+    const next = { ...view, signature, stops };
+    const fresh = { anchor: hold ? next : null, stops, blend: 1 };
+    if (!hold || !anchor || anchor.signature !== signature || !view.w || !view.h) return fresh;
+    const pan = Math.max(Math.abs(view.cx - anchor.cx) / anchor.w, Math.abs(view.cy - anchor.cy) / anchor.h);
+    const zoom = Math.max(Math.abs(Math.log2(view.w / anchor.w)), Math.abs(Math.log2(view.h / anchor.h)));
+    const delta = Math.max(pan, zoom * 1.8);
+    // A stationary first load may acquire a better sample from pending shards.
+    if (delta < 1e-8 || !Number.isFinite(delta)) return fresh;
+    if (delta <= hold) return { anchor, stops: anchor.stops, blend: 0 };
+    const t = (delta - hold) / (.08 + percent(strength, 0) * .0086);
+    if (t >= 1) return fresh;
+    const blend = t * t * (3 - 2 * t);
+    // The same convex weight on every internal boundary preserves their order.
+    const mixed = stops.map((v, i) => anchor.stops[i] * (1 - blend) + v * blend);
+    const tidy = mixed.map(v => Math.round(v * precision) / precision);
+    const ordered = tidy.every((v, i) => !i || v > tidy[i - 1]);
+    return { anchor, stops: ordered ? tidy : mixed, blend };
+  }
+
+  function readScaleStops(raw, unit) {
+    if (typeof raw !== "string" || raw.length > 150) return null;
+    const parts = raw.split(",");
+    if (parts.length !== 7 || !parts.every(s => /^-?\d{1,7}(?:\.\d{1,9})?$/.test(s))) return null;
+    const stops = parts.map(Number);
+    const cap = unit === "元/㎡" ? 2e6 : unit === "元/月" ? 1e6 : 1000;
+    return stops.every((v, i) => Math.abs(v) <= cap && (!i || v > stops[i-1]) &&
+      (cap <= 1000 || v > 0)) ? stops : null;
+  }
+
   // One slot for every calendar month, including gaps. Months are YYYY-MM.
   function monthsEndingAt(last, size = 12) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(last)) return [];
@@ -90,22 +128,38 @@ const AtlasMath = (() => {
 
   // An unlisted polygon is an area estimate. Names, sizes and amenities do not
   // create a premium or a discount. Neighbouring observations have a bounded influence.
-  function estimatePrice(base, point, pins) {
+  function estimatePrice(base, point, pins, kmPerUnit, boards = [], evidence = null) {
     if (!Number.isFinite(base) || base <= 0) return null;
-    let weight = 0, total = 0, proximity = 0;
-    for (const pin of pins || []) {
-      if (!Number.isFinite(pin.p) || pin.p <= 0) continue;
-      const d2 = (point.x - pin.x) ** 2 + (point.y - pin.y) ** 2;
-      if (!(d2 < .055)) continue;
-      const edge = 1 - Math.sqrt(d2 / .055);
-      const w = edge / (d2 + .0035);
-      weight += w;
-      total += w * Math.min(base * 1.48, Math.max(base * .68, pin.p));
-      proximity += edge;
+    // Mercator units differ by latitude. Inputs are already scoped to one
+    // district. Fade smoothly to zero near 2 km so a map edge cannot set a price.
+    let amount = Math.log(base);
+    for (const [list, board] of [[boards, true], [pins, false]]) {
+      let weight = 0, total = 0, max = 0, count = 0, nearest = Infinity;
+      for (const item of list || []) {
+        if (!item || !Number.isFinite(item.p) || item.p <= 0) continue;
+        const d2 = (point.x - item.x) ** 2 + (point.y - item.y) ** 2;
+        if (!(d2 * kmPerUnit * kmPerUnit < 4)) continue;
+        const distance = Math.sqrt(d2) * kmPerUnit;
+        const w = Math.min(1, (2 - distance) / .4) * Math.exp(-distance / (board ? .85 : .55));
+        total += w * Math.log(Math.max(base * .5, Math.min(base * 2, item.p)));
+        weight += w;
+        max = Math.max(max, w);
+        nearest = Math.min(nearest, distance);
+        count++;
+      }
+      if (evidence) {
+        evidence[board ? "boards" : "samples"] = count;
+        if (!board && count) evidence.nearest = Math.round(nearest * 1000);
+      }
+      if (!weight) continue;
+      // Keep a district prior and limit a lone price's influence. Averaging
+      // log prices makes upward and downward price ratios comparable.
+      const rest = weight - max;
+      const blend = board ? Math.min(.64, weight / (weight + .45)) :
+        Math.min(.84, weight / (weight + .35), (.31 * max + 1.6 * rest) / (1 + rest));
+      amount += (total / weight - amount) * blend;
     }
-    const blend = Math.min(.56, proximity * .36);
-    const price = weight ? base + (total / weight - base) * blend : base;
-    return Math.round(price / 100) * 100;
+    return Math.max(100, Math.round(Math.exp(amount) / 100) * 100);
   }
 
   // Reserve most of the track for the current interval. The short tails keep
@@ -141,6 +195,6 @@ const AtlasMath = (() => {
     return true;
   }
 
-  return { withinLimits, badgeColors, priceColors, priceBreaks, quantile, median, bin, localBreaks, monthsEndingAt, alignedTrends, trendValue, estimatePrice, sliderScale, percent };
+  return { withinLimits, badgeColors, priceColors, priceBreaks, quantile, median, bin, localBreaks, stabilityRadius, stableStops, readScaleStops, monthsEndingAt, alignedTrends, trendValue, estimatePrice, sliderScale, percent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = AtlasMath;

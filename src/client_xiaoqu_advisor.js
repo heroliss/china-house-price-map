@@ -5,18 +5,47 @@ function invalidateCommunityRequest() {
   loadingCommunityId = "";
 }
 
+// An early click may precede the city price shard or the district index.
+// Keep the inspector on the same polygon while its price evidence changes.
+function refreshSelectedParcel() {
+  const previous = selectedMicroCompound;
+  const latest = renderedCompoundsByKey.get(previous.key);
+  if (!latest?.dist || latest.dist.id !== activeId || latest === previous) return;
+  selectedMicroCompound = latest;
+  const matched = latest.matchedItem;
+  if (previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
+      matched?.id === previous.matchedItem?.id && latest.plateName === previous.plateName &&
+      previous.evidence?.samples === latest.evidence?.samples &&
+      previous.evidence?.boards === latest.evidence?.boards) return;
+  const r = latest.dist;
+  queueMicrotask(() => {
+    if (selectedMicroCompound !== latest || activeId !== r.id) return;
+    const dp = streetPlatesCache?.platesByDistrict?.[r.sk];
+    if (matched) inspectCommunityItem(r, dp, matched, false, latest);
+    else {
+      invalidateCommunityRequest();
+      selectedCommunityDetail = null;
+      renderFocusedCommunity(r);
+      renderBuyingAdviceUI(r);
+    }
+  });
+}
+
 function renderFocusedCommunity(r) {
   const mount = document.getElementById("focusedCommunity");
   if (!mount || activeId !== r.id) return;
   const detail = selectedCommunityDetail?.regionId === r.id ? selectedCommunityDetail : null;
   const comp = selectedMicroCompound?.dist?.id === r.id ? selectedMicroCompound : null;
   const provenance = comp?.isMatched
-    ? '<div class="metricBasis">按名称匹配挂牌样本。已知所属区县的样本限同区匹配，请核对地址和分期。</div>' : "";
+    ? '<div class="metricBasis">按名称匹配平台样本。已知所属区县的样本限同区匹配，请核对地址和分期。</div>' : "";
   let html = detail ? renderCommunitySpecCardHtml(detail, detail.platePrice)
     : comp ? renderMicroCompoundCardHtml(comp, r) : "";
   if (loadingCommunityId && !html) html = '<p class="filterHelp">正在读取小区资料…</p>';
-  const source = Number.isSafeInteger(comp?.osmId) ? `<a class="parcelCredit" href="https://www.openstreetmap.org/way/${comp.osmId}" target="_blank" rel="noopener noreferrer">查看 OpenStreetMap 地块 ↗</a>` : "";
-  mount.innerHTML = html + provenance + source;
+  const source = Number.isSafeInteger(comp?.osmId) ? `<a class="parcelCredit" href="${AtlasOsm.sourceUrl(comp.osmId)}" target="_blank" rel="noopener noreferrer">查看 OpenStreetMap 地块 ↗</a>` : "";
+  const quote = !detail?.isXf && r.rentGuide?.matches?.find(row =>
+    row[1] === (comp?.name || detail?.name) && (!detail?.name || row[1] === detail.name));
+  mount.innerHTML = (html && !loadingCommunityId ? homeCompareActions(r) : "") +
+    html + provenance + rentReferenceHtml(quote) + source;
 }
 
 async function inspectCommunityItem(r, dp, item, fly = true, parcel = null) {
@@ -27,13 +56,14 @@ async function inspectCommunityItem(r, dp, item, fly = true, parcel = null) {
   loadingCommunityId = item.id;
   inspectorToTop();
   renderXqSubPanel(r, dp);
-  const sf = dp?.scaleFactor || 1;
-  const det = await loadCommunityDetailHybrid(item.c, item.id, sf, item);
+  const det = await loadCommunityDetailHybrid(item.c, item.id, item);
   if (token !== communityRequest || activeId !== r.id) return;
   loadingCommunityId = "";
   if (det) {
     selectedCommunityDetail = { ...det, regionId: r.id, price: item.p || det.price,
-      rawSample: item.rp, sampleDate: publicSampleDate(item),
+      name: item.n || det.name, rawSample: item.rp ?? item.p, sampleDate: publicSampleDate(item),
+      sampleSlug: publicSampleRecord(item)?.slug, isWeekly: !!publicSampleRecord(item)?.ranking,
+      detailDate: cityShardCache.get(item.c)?.details?.[item.id] ? sampleDay(cityShardCache.get(item.c).detailsAt) : "",
       platePrice: selectedPlateInfo?.p || r.price, comparison: selectedPlateInfo?.p ? "板块" : "区域",
       plateName: selectedPlateInfo?.n || parcel?.plateName || "", lng: det.lng ?? parcel?.center[0], lat: det.lat ?? parcel?.center[1] };
     if (det.lng && det.lat) ensureViewportMicroArea(det.lng, det.lat);
@@ -64,7 +94,12 @@ function onTapCommunityPin(xqId, xqC = "") {
 function onTapResidentialCompound(compKey) {
   const comp = renderedCompoundsByKey.get(compKey);
   if (!comp) return;
-  const r = comp.dist || (activeId ? placeById.get(activeId) : null);
+  if (comp.publicRef && !comp.isMatched) return openEstates(comp.publicRef.key, comp.publicRef);
+  if (!comp.dist || !(comp.unitPrice > 0)) {
+    inspectMapFeature({ ...comp, layer: "land" });
+    return;
+  }
+  const r = comp.dist;
   if (!r) return;
   if (comp.plateIdx >= 0 && typeof selectStreetPlate === "function") {
     selectStreetPlate(r.id, comp.plateIdx, false);
@@ -140,7 +175,7 @@ for (const layer of [microFootprintLayer, compoundLabelLayer]) {
           plateName: comp.plateName,
           lng: comp.center[0],
           lat: comp.center[1],
-          isMatched: comp.isMatched,
+          isMatched: comp.isMatched, evidence: comp.evidence, publicRef: comp.publicRef,
         });
       });
     }
@@ -177,37 +212,68 @@ function renderLivingCircleCardHtml(gLon, gLat) {
     lc = queryNearbyLivingCircle(gLon, gLat, 2.0);
     radiusUsed = 2.0;
   }
+  const coords = `data-lon="${gLon}" data-lat="${gLat}" data-radius="${radiusUsed}"`;
   if (!lc.hasData) {
     if (cellLoaded) {
-      return '<div class="livingBox"><div class="livingCatRow"><b>附近配套</b><span>2 公里内暂无相关标注，实际情况需另行核实。</span></div></div>';
+      return '<div class="livingBox" ' + coords + '><div class="livingCatRow"><b>附近配套</b><span>2 公里内暂无相关标注，实际情况需另行核实。</span></div></div>';
     }
-    return '<div class="livingBox"><div class="livingCatRow"><b>附近配套</b><span>周边资料尚未加载或暂不可用。</span></div></div>';
+    return '<div class="livingBox" ' + coords + '><div class="livingCatRow"><b>附近配套</b><span>周边资料尚未加载或暂不可用。</span></div></div>';
   }
-  const fmtD = m => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
-  const row = (icon, title, list) => list.length
-    ? `<div class="livingCatRow"><b>${icon} ${title} (${list.length})</b><span>${escapeHtml(list.slice(0, 3).map(x => `${x.shortName}(${fmtD(x.distM)})`).join("、"))}</span></div>`
-    : "";
-  const rowsHtml = [
-    row("🚇", "地铁/车站", lc.subway),
-    row("🏫", "学校教育", lc.school),
-    row("🏥", "医疗医院", lc.hospital),
-    row("🛒", "商超菜场", lc.shop),
-    row("🌳", "公园绿地", lc.park),
-  ].filter(Boolean).join("");
-  if (!rowsHtml) return "";
-  return '<div class="livingBox"><div style="font-size:11.5px;font-weight:800;color:var(--ink)">附近配套 · 直线距离（周边 ' + radiusUsed + 'km）</div>' + rowsHtml + '</div>';
+  const rows = Object.entries(livingSections).map(([key, label]) => {
+    const list = lc[key];
+    if (!list.length) return "";
+    const p = list[0];
+    const buttons = list.slice(0, 5).map((poi, index) => {
+      const type = osmCatalog[poi.kind].label;
+      return `<button type="button" data-living="${key}" data-n="${index}" title="在地图上查看${escapeHtml(facilityName(poi))}">${scoutBadge(poi.kind)}<span>${escapeHtml(facilityName(poi))}${poi.boundary ? `<small>${type === poi.name ? "" : type + " · "}用地范围</small>` : type === poi.name ? "" : `<small>${type}</small>`}</span><b>${formatScoutDistance(poi.distM)}</b></button>`;
+    }).join("");
+    return `<details class="livingDetail"><summary><b>${label}</b><span>${escapeHtml(p.shortName)}</span><strong>${formatScoutDistance(p.distM)}</strong></summary>
+      <div>${buttons}<p>${scoutAdvice(p.kind)}</p></div></details>`;
+  }).join("");
+  return `<div class="livingBox" ${coords}>
+    <div class="scoutHead"><b>周边 ${radiusUsed} 公里</b><span>按直线距离 · 点击定位</span></div>
+    ${rows}
+    <p>${osmPartial || osmUnavailable || contextView.partial || contextView.failed ? "资料不全，可能漏标。" : ""}同类同名取最近一处。标明用地范围的按最近边界或范围内 0 米计算，其余按代表点。入口和路线请另查。</p></div>`;
 }
+
+document.querySelector(".sideScroll").addEventListener("click", event => {
+  const line = event.target.closest("[data-local-line]");
+  if (line) {
+    const { lon, lat } = line.closest(".homeLines").dataset;
+    const p = lineNearby(Number(lon), Number(lat))[Number(line.dataset.localLine)];
+    if (p && p.ref === line.dataset.ref) focusLine(p);
+    else showToast("周边线路已更新，请重新选择");
+    return;
+  }
+  const button = event.target.closest("[data-living]");
+  if (!button) return;
+  const { lon, lat, radius } = button.closest(".livingBox").dataset;
+  const result = queryNearbyLivingCircle(Number(lon), Number(lat), Number(radius));
+  const p = result[button.dataset.living]?.[Number(button.dataset.n)];
+  if (!p || button.title !== "在地图上查看" + facilityName(p)) {
+    showToast("附近资料已变化，请重新选择小区");
+    return;
+  }
+  navigationRequest++;
+  cancelMoveAnimation();
+  fineModeEnabled = true;
+  coverageMode = false;
+  setScoutFilter(osmCatalog[p.kind].group, p.kind);
+  focusLonLat(p.lon, p.lat, Math.max(state.scale, 1050), false);
+  inspectMapFeature(p, true);
+  if (window.innerWidth <= 900) mapShell.scrollIntoView({ block: "start" });
+});
 
 function communityBudget(price, yieldRate) {
   if (!(price > 0)) return "";
-  const total = price * calcArea;
+  const area = homeBudgetArea();
+  const total = price * area;
   const monthly = Math.round(calcMonthlyPayment(total * (1 - calcDown), calcRate, 30));
-  const rent = estMonthlyRentFromUnit(price, yieldRate);
-  const layout = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
+  const rent = estimatedAreaRent(price, yieldRate, area);
   return `<div class="localBudget">
-    <div><small>${calcArea}㎡ 总价约</small><b>${(total / 10000).toFixed(1)} 万</b></div>
+    <div><small>${area}㎡ 总价约</small><b>${(total / 10000).toFixed(1)} 万</b></div>
     <div><small>首付 ${Math.round(calcDown * 100)}% 月供</small><b>¥${fmt(monthly)}</b></div>
-    ${rent ? `<div><small>${layout.short}估算月租</small><b>¥${fmt(rent)}</b></div>` : ""}
+    ${rent ? `<div><small>${area}㎡ 估算月租</small><b>¥${fmt(rent)}</b></div>` : ""}
   </div><div class="metricBasis">等额本息 30 年，年利率 ${calcRate}%。可在下方月供测算中调整。</div>`;
 }
 
@@ -222,8 +288,10 @@ function renderCommunitySpecCardHtml(xq, platePrice) {
     ["竣工 / 楼龄", ageTxt], ["容积率", prTxt], ["绿化率", xq.greenRate],
     ["建筑结构", xq.archType || xq.propType], ["社区规模", scaleTxt], ["物业费", xq.propertyFee],
   ].filter(([, value]) => value && value !== "待查");
-  const sampleInfo = [xq.isXf ? "新房参考" : "挂牌样本", xq.sampleDate,
-    xq.rawSample && xq.rawSample !== xq.price ? `原值 ${fmt(xq.rawSample)} 元/㎡，已按区域口径调整` : ""].filter(Boolean).join(" · ");
+  const sampleInfo = [xq.isXf ? "新房参考" : xq.isWeekly ? "平台样本 · 小区周榜" : "平台样本",
+    xq.sampleDate ? "采集于 " + xq.sampleDate : ""].filter(Boolean).join(" · ");
+  const original = boardUrl(xq.sampleSlug);
+  const verify = original ? `<a class="parcelCredit" href="${original}" target="_blank" rel="noopener noreferrer">房天下 · 核对来源 ↗</a>` : "";
 
   const utilStr = [xq.water, xq.power, xq.heating, xq.gas].filter(Boolean).join(" / ");
   let parkRatioStr = xq.parking || "";
@@ -295,22 +363,25 @@ function renderCommunitySpecCardHtml(xq, platePrice) {
     (xq.mainLayouts ? '<div style="font-size:11.3px;color:var(--ink-secondary)"><b>主力户型：</b>' + escapeHtml(xq.mainLayouts) + '</div>' : '') +
     (sampleParts.length ? '<div style="font-size:11.5px;color:var(--ink-secondary);line-height:1.45">' + escapeHtml(sampleParts.join(" ｜ ")) + '</div>' : '') +
     dealsHtml +
-    renderLivingCircleCardHtml(xq.lng, xq.lat) +
+    (fields.length && xq.detailDate ? `<div class="metricBasis">楼盘资料采集于 ${xq.detailDate}</div>` : "") +
+    verify +
+    renderLivingCircleCardHtml(xq.lng, xq.lat) + homeLines(xq.lng, xq.lat) +
     nearHtml +
   '</div>';
 }
 
 function renderMicroCompoundCardHtml(comp, r) {
   if (!comp) return "";
-  const uPrice = comp.unitPrice || r?.price || 0;
-  const basis = comp.isMatched ? "同城名称匹配，需核对楼盘地址。" :
-    comp.plateName ? `按区域和附近样本估算，临近${comp.plateName}。` : "按所属区域与附近样本估算，暂无独立挂牌样本。";
+  const uPrice = comp.unitPrice || 0;
+  const report = !comp.isMatched && uPrice && document.getElementById("estimateReport") ?
+    '<button type="button" class="linkBtn" data-estimate-report aria-haspopup="dialog">查看估算误差</button>' : "";
+  const basis = comp.isMatched ? "平台同名样本，需核对楼盘地址。" : !uPrice ? "缺少价格，未计入小区统计。" : estimateBasis(comp.evidence);
   return '<div class="xqSpecCard">' +
-    '<div class="plateHead"><span>' + escapeHtml(comp.name) + '</span><small>' + (comp.isMatched ? "挂牌样本" : "周边估算") + '</small></div>' +
+    '<div class="plateHead"><span>' + escapeHtml(comp.name) + '</span><small>' + parcelBasis(comp) + '</small></div>' +
     '<div class="parcelPrice"><b>' + (uPrice ? (comp.isMatched ? "" : "≈") + fmt(uPrice) + ' 元/㎡' : '暂无均价') + '</b></div>' +
-    '<div class="metricBasis">' + escapeHtml(basis) + '</div>' +
-    communityBudget(uPrice, comp.yieldHint || effectiveRentYield(r)) +
-    renderLivingCircleCardHtml(comp.center?.[0], comp.center?.[1]) +
+    '<div class="metricBasis">' + escapeHtml(basis) + report + '</div>' +
+    (uPrice ? communityBudget(uPrice, comp.yieldHint || effectiveRentYield(r)) : "") +
+    renderLivingCircleCardHtml(comp.center?.[0], comp.center?.[1]) + homeLines(comp.center?.[0], comp.center?.[1]) +
   '</div>';
 }
 
@@ -369,7 +440,6 @@ async function discoverDistrictOnDemandHybrid(cityCode, r, altCountyCode = "") {
             code: json.code || cityCode,
             du: json.du,
             district: r.name,
-            scaleFactor: existingDp?.scaleFactor || json.scaleFactor || 1,
             plates: mergedPlates,
           };
           indexDistrictSlugs(dynKey, streetPlatesCache.platesByDistrict[dynKey]);
@@ -391,15 +461,11 @@ async function discoverDistrictOnDemandHybrid(cityCode, r, altCountyCode = "") {
     const matched = findDistrictLink(readDistrictLinks(cityHtml, cityCode), r.name);
     const finalCode = (!matched && altCountyCode) ? altCountyCode : cityCode;
     const du = matched ? matched.du : `${finalCode}_list_pinggu`;
-    let sf = existingDp?.scaleFactor || 1;
-    if (!existingDp && matched?.fp > 500 && r.price > 500 && Math.abs(r.price / matched.fp - 1) > 0.05) {
-      sf = Number(Math.max(0.78, Math.min(1.32, r.price / matched.fp)).toFixed(3));
-    }
     let plates = existingDp?.plates || [];
     if (matched) {
       const dTarget = workerUrl ? `${workerUrl.replace(/\/$/, "")}/raw/plate?u=${encodeURIComponent(du)}` : `https://m.fang.com/fangjia/${du}/`;
       const dHtml = await fetchCorsHtml(dTarget);
-      const discovered = readMarketPlates(dHtml, du, sf).slice(0, 18);
+      const discovered = readMarketPlates(dHtml, du).slice(0, 18);
       plates = plates.length
         ? plates.map(pl => ({ ...pl, u: pl.u || discovered.find(dp2 => dp2.n === pl.n)?.u }))
         : discovered;
@@ -415,7 +481,7 @@ async function discoverDistrictOnDemandHybrid(cityCode, r, altCountyCode = "") {
     }
     r.sk = dynKey;
     if (!streetPlatesCache.platesByDistrict) streetPlatesCache.platesByDistrict = {};
-    streetPlatesCache.platesByDistrict[dynKey] = { city: (r.city || "").replace(/市$/, ""), code: finalCode, du, district: r.name, scaleFactor: sf, plates };
+    streetPlatesCache.platesByDistrict[dynKey] = { city: (r.city || "").replace(/市$/, ""), code: finalCode, du, district: r.name, plates };
     indexDistrictSlugs(dynKey, streetPlatesCache.platesByDistrict[dynKey]);
     return streetPlatesCache.platesByDistrict[dynKey];
   } catch (_) {}
@@ -435,23 +501,23 @@ function resolveTargetXqScope(r, dp) {
     (!dp && (r.dataLevel !== "city" || cInfo.isUmbrella))
   );
   if (needsDiscovery && !discoveredDistrictAttempted.has(`${r.id}:${cityCode}`)) {
-    return { slug: "", label: r.name, code: cityCode, altCountyCode: cInfo.altCountyCode, refPrice: r.price, sf: 1, needsDiscovery: true };
+    return { slug: "", label: r.name, code: cityCode, altCountyCode: cInfo.altCountyCode, refPrice: r.price, needsDiscovery: true };
   }
 
   if (sp) {
     const slug = sp.u || (dp?.du?.endsWith("_list_pinggu") ? "" : dp?.du) || "";
-    return { slug, label: sp.u ? sp.n : r.name, code: cityCode, refPrice: sp.p || r.price, sf: dp?.scaleFactor || 1 };
+    return { slug, label: sp.u ? sp.n : r.name, code: cityCode, refPrice: sp.p || r.price };
   }
   if (r.dataLevel === "city" && !dp?.du) {
-    return { slug: cityCode ? `${cityCode}_list_pinggu` : "", label: `${r.name}热门`, code: cityCode, refPrice: r.price, sf: 1 };
+    return { slug: cityCode ? `${cityCode}_list_pinggu` : "", label: `${r.name}热门`, code: cityCode, refPrice: r.price };
   }
   if (dp?.du && !dp.du.endsWith("_list_pinggu")) {
-    return { slug: dp.du, label: `${r.name}`, code: cityCode, refPrice: r.price, sf: dp.scaleFactor || 1 };
+    return { slug: dp.du, label: `${r.name}`, code: cityCode, refPrice: r.price };
   }
   if (dp?.plates?.[0]?.u) {
-    return { slug: dp.plates[0].u, label: dp.plates[0].n, code: cityCode, refPrice: dp.plates[0].p || r.price, sf: dp.scaleFactor || 1 };
+    return { slug: dp.plates[0].u, label: dp.plates[0].n, code: cityCode, refPrice: dp.plates[0].p || r.price };
   }
-  return { slug: "", label: r.name, code: cityCode, refPrice: r.price, sf: 1 };
+  return { slug: "", label: r.name, code: cityCode, refPrice: r.price };
 }
 
 function renderXqSubPanel(r, dp) {
@@ -481,7 +547,7 @@ function renderXqSubPanel(r, dp) {
   if (activePlateSlug !== scope.slug) {
     mount.innerHTML = '<div class="xqBox"><div class="plateHead"><span>正在按需获取「' + escapeHtml(scope.label) + '」代表小区...</span><small>查询中</small></div></div>';
     const reqSlug = scope.slug;
-    loadPlateCommunitiesHybrid(reqSlug, scope.code, scope.sf, { distId: r.id, plateIdx: selectedPlateInfo?.pIdx ?? -1, plateName: scope.label }).then(res => {
+    loadPlateCommunitiesHybrid(reqSlug, scope.code, { distId: r.id, plateIdx: selectedPlateInfo?.pIdx ?? -1, plateName: scope.label }).then(res => {
       const curDp = r.sk ? streetPlatesCache?.platesByDistrict?.[r.sk] : dp;
       const latestScope = resolveTargetXqScope(r, curDp);
       if (activeId !== r.id || latestScope.slug !== reqSlug) return;

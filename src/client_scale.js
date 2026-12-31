@@ -187,8 +187,10 @@ function syncDualSliderDom() {
   const hi = cfg.isDynamic ? cfg.rangeHigh : base.breaks[7];
   const fixed = isDivergingMetric();
   document.getElementById("scaleModeText").textContent = activeBin >= 0 ? "清除筛选" :
-    (fixed ? "固定色阶" : { auto: "智能色阶", global: "全国色阶", viewport: "局部色阶", custom: "自定色阶" }[colorScaleMode]);
+    (fixed ? "固定色阶" : { locked: "色阶已锁定", auto: "智能色阶", global: "全国色阶", viewport: "局部色阶", custom: "自定色阶" }[colorScaleMode]);
   for (const el of [scaleModeAutoBtn, scaleModeViewportBtn, toggleRangeDimBtn, rangeMinSlider, rangeMaxSlider]) el.disabled = fixed;
+  syncStabilityControls();
+  if (colorScaleMode === "locked") rangeMinSlider.disabled = rangeMaxSlider.disabled = true;
   if (!sliderDomain || sliderBase !== base || colorScaleMode !== "custom" ||
       sliderDomain.position(hi) - sliderDomain.position(lo) < 100) {
     const k = getBaseMetricDomainKnots(base);
@@ -211,6 +213,22 @@ function syncDualSliderDom() {
   if (scaleModeGlobalBtn) scaleModeGlobalBtn.classList.toggle("active", fixed || colorScaleMode === "global");
   if (scaleModeViewportBtn) scaleModeViewportBtn.classList.toggle("active", !fixed && colorScaleMode === "viewport");
   if (toggleRangeDimBtn) toggleRangeDimBtn.classList.toggle("active", !fixed && rangeFilterDim);
+}
+
+// Inherited rows remain selectable on the map. Count independent areas
+// first. When only parent statistics exist, count each parent scope once.
+function regionalObservations(records) {
+  const direct = [], parents = new Map();
+  for (const r of records) {
+    const value = effectiveMetricValue(r);
+    if (!Number.isFinite(value)) continue;
+    if (!isInherited(r)) direct.push(r);
+    else {
+      const key = [r.province, r.city, r.stat?.area, r.period, r.source, value].join("|");
+      if (!parents.has(key)) parents.set(key, r);
+    }
+  }
+  return direct.length || !parents.size ? direct : [...parents.values()];
 }
 
 function collectVisibleMetricSamples() {
@@ -239,7 +257,7 @@ function collectVisibleMetricSamples() {
     }
   }
   if (!vals.length) {
-    for (const r of visibleRegions(vb)) {
+    for (const r of regionalObservations(visibleRegions(vb))) {
       const value = effectiveMetricValue(r);
       if (Number.isFinite(value)) vals.push(value);
     }
@@ -326,6 +344,7 @@ function renderCustomScaleTip() {
 }
 
 function setColorScaleMode(nextMode, silent = false) {
+  scaleAnchor = null;
   colorScaleMode = nextMode;
   lastViewportRangeKey = "";
   lastAutoScaleRange = null;
@@ -349,19 +368,25 @@ function setColorScaleMode(nextMode, silent = false) {
     } else {
       updateViewportAdaptiveScale(true);
     }
-    if (!silent) showToast("已开启「智能色阶」· 宏观用全国标尺，放大自动拉开局部高对比色差");
+    if (!silent) showToast("智能色阶 · 相邻视野按稳定度调整分档");
   } else if (nextMode === "viewport") {
     activeBin = -1;
     updateViewportAdaptiveScale(true);
-    if (!silent) showToast("已开启「局部色阶」· 按当前画面分位最大化拉开8档色差");
+    if (!silent) showToast("局部色阶 · 按当前视野重新分档");
   }
+  refreshLegendUI();
+  scheduleTransform({ forceLabels: true });
 }
 
 function updateViewportAdaptiveScale(force = false) {
-  if (activeBin >= 0 && !force) return;
+  if (colorScaleMode === "locked" || (activeBin >= 0 && !force)) {
+    updateLegendDistBar();
+    return;
+  }
   const base = baseColorConfig();
 
   if (isDivergingMetric()) {
+    scaleAnchor = null;
     if (dynamicColorCfg) {
       dynamicColorCfg = lastAutoScaleRange = null;
       lastViewportRangeKey = "";
@@ -394,6 +419,7 @@ function updateViewportAdaptiveScale(force = false) {
   }
 
   if (colorScaleMode === "auto" && state.scale < 5.2) {
+    scaleAnchor = null;
     if (dynamicColorCfg !== null) {
       dynamicColorCfg = null;
       lastViewportRangeKey = "";
@@ -411,12 +437,25 @@ function updateViewportAdaptiveScale(force = false) {
 
   const samples = collectVisibleMetricSamples();
   if (samples.length < 3) {
+    // A partial adjacent view can be empty between an SVG transform and a tile response.
+    if (scaleAnchor && dynamicColorCfg && layerPrefs.stability && colorScaleMode === "auto") {
+      const v = scaleView();
+      const check = AtlasMath.stableStops(scaleAnchor, v, scaleAnchor.signature, scaleAnchor.stops, layerPrefs.stability);
+      if (check.blend === 0) {
+        updateLegendDistBar(null, samples);
+        legendFilterTipEl.textContent = "样本较少 · 沿用相邻视野的分档";
+        return;
+      }
+    }
+    scaleAnchor = null;
     if (dynamicColorCfg) {
       lastAutoScaleRange = dynamicColorCfg = null;
       lastViewportRangeKey = "";
       refreshLegendUI();
       fastRecolorVisibleMap();
     }
+    syncDualSliderDom();
+    updateLegendDistBar(null, samples);
     legendFilterTipEl.textContent = "样本较少 · 使用全国色阶";
     return;
   }
@@ -435,33 +474,40 @@ function updateViewportAdaptiveScale(force = false) {
   }
 
   const tier = state.scale >= osmThreshold() && parcelSamples(visibleContentBounds()).length ? "micro" : state.scale >= MAP_ZOOM.streets ? "street" : "dist";
-  const metricSig = `${metricMode}:${timelineActive ? tlIndex + tlMode : ""}`;
-  if (!force && tier !== "micro" && colorScaleMode === "auto" && lastAutoScaleRange && lastAutoScaleRange.tier === tier && lastAutoScaleRange.metricSig === metricSig && dynamicColorCfg?._baseRef === base) {
+  const metricSig = [metricMode, rentLayout, timelineActive ? tlIndex + tlMode : "", layerPrefs.estimates, layerPrefs.regional, tier].join(":");
+  if (!force && !layerPrefs.stability && tier !== "micro" && colorScaleMode === "auto" && lastAutoScaleRange && lastAutoScaleRange.tier === tier && lastAutoScaleRange.metricSig === metricSig && dynamicColorCfg?._baseRef === base) {
     const prevSpan = Math.max(minS, lastAutoScaleRange.hi - lastAutoScaleRange.lo);
     if (Math.abs(lo - lastAutoScaleRange.lo) < prevSpan * 0.065 && Math.abs(hi - lastAutoScaleRange.hi) < prevSpan * 0.065) {
+      updateLegendDistBar(null, samples);
       return;
     }
   }
 
   const qWeight = isViewportTight ? 0.58 : 0.52;
-  const built = buildCustomColorConfig(base, lo, hi, samples, qWeight);
-  const stops = tier === "micro" ? AtlasMath.localBreaks(samples) : null;
-  if (stops) {
-    built.breaks = [Math.min(base.breaks[0], stops[0] - 1), ...stops, Math.max(base.breaks[8], stops[6] + 1)];
-    built.rangeLow = stops[0];
-    built.rangeHigh = stops[6];
-    built.labels = rangeLabels(stops);
-  }
+  let built = buildCustomColorConfig(base, lo, hi, samples, qWeight);
+  let stops = tier === "micro" ? AtlasMath.localBreaks(samples) : null;
+  if (!isViewportTight && layerPrefs.stability) {
+    const precision = ["元/㎡", "元/月"].includes(base.unit) ? 1 : 100;
+    const result = AtlasMath.stableStops(force ? null : scaleAnchor, scaleView(), metricSig,
+      stops || built.breaks.slice(1, 8), layerPrefs.stability, precision);
+    scaleAnchor = result.anchor;
+    stops = result.stops;
+  } else scaleAnchor = null;
+  if (stops) built = withStops(built, base, stops);
   built._baseRef = base;
   const rKey = `${colorScaleMode}:${built.breaks.slice(1, 8).join(",")}:${metricSig}`;
-  if (!force && rKey === lastViewportRangeKey) { updateLegendDistBar(); return; }
+  if (!force && rKey === lastViewportRangeKey) {
+    updateLegendDistBar(null, samples);
+    if (legendFilterTipEl.textContent.startsWith("样本较少")) legendFilterTipEl.textContent = "沿用相邻视野的分档";
+    return;
+  }
   lastViewportRangeKey = rKey;
   lastAutoScaleRange = { lo: built.rangeLow, hi: built.rangeHigh, tier, metricSig };
   dynamicColorCfg = built;
   syncDualSliderDom();
   if (legendFilterTipEl) {
     const prefix = isViewportTight ? "局部色阶" : "智能色阶";
-    legendFilterTipEl.textContent = `${prefix} · ${fmtScaleTick(built.rangeLow, true)} ~ ${fmtScaleTick(built.rangeHigh, true)}（分位增强）`;
+    legendFilterTipEl.textContent = `${prefix} · ${fmtScaleTick(built.rangeLow, true)} ~ ${fmtScaleTick(built.rangeHigh, true)}`;
   }
   fastRecolorVisibleMap();
 }
@@ -484,7 +530,7 @@ function fillForPlace(r) {
 function regionLabelParts(r) {
   const val = effectiveMetricValue(r);
   const amount = Number.isFinite(val) ? (timelineActive && !trendIsLocal(r) ? "≈" : "") +
-    activeColorConfig().fmtMap(val) + (!timelineActive && isInherited(r) && metricMode === "resale" ? " 市均" : "") : "";
+    activeColorConfig().fmtMap(val) + (!timelineActive && isInherited(r) && metricMode === "resale" ? (r.stat ? " 上级" : " 市均") : "") : "";
   return labelParts(r.label, amount);
 }
 
@@ -501,12 +547,18 @@ function placeMatchesStreetQuery(r, queryLower) {
   return false;
 }
 
+function regionNameMatches(r, query) {
+  const city = r.city.replace(/市$/, "");
+  return [r.name, r.alias].some(name => name &&
+    `${r.province || ""}${r.city}${name}|${city}${name}`.toLowerCase().includes(query));
+}
+
 function placeMatchesActiveFilters(r, queryLower, provVal) {
   if (provVal && (r.province || r.city) !== provVal && r.city !== provVal) return false;
   if (scopeMode === "city" && r.dataLevel !== "city") return false;
   if (scopeMode === "district" && (r.dataLevel === "city" || isInherited(r))) return false;
   if (scopeMode === "fav" && !isFav(r)) return false;
-  if (queryLower && !`${r.province || ""}${r.city}${r.name}|${r.city.replace(/市$/, "")}${r.name}`.toLowerCase().includes(queryLower) && !placeMatchesStreetQuery(r, queryLower)) return false;
+  if (queryLower && !regionNameMatches(r, queryLower) && !placeMatchesStreetQuery(r, queryLower)) return false;
   if (!passesMarketFilters(r)) return false;
   if (activeBin >= 0) {
     const cfg = activeColorConfig();
@@ -610,7 +662,7 @@ const medianNum = AtlasMath.median;
 
 function updateKPIs(filteredList, opts = {}) {
   const q = search.value.trim().toLowerCase(), prov = provFilter.value;
-  const filtered = q || prov || marketFilterCount || activeBin >= 0 || scopeMode !== "all" ||
+  const filtered = (distanceRules.size && fineModeEnabled && state.scale >= osmThreshold()) || q || prov || marketFilterCount || activeBin >= 0 || scopeMode !== "all" ||
     (rangeFilterDim && dynamicColorCfg && colorScaleMode !== "global");
   const vb = visibleContentBounds();
   const close = kpiViewportLinked && fineModeEnabled && state.scale >= osmThreshold();
@@ -635,14 +687,22 @@ function updateKPIs(filteredList, opts = {}) {
     });
   }
 
-  if (local.length && scopeMode !== "city") {
-    const matched = filtered ? local.filter(s => matchesParcel(s, q, prov)) : local;
-    const estimates = matched.filter(s => s.estimated).length;
-    const nums = matched.map(s => parcelMetric(s.price, s.dist, s.yieldHint)).filter(Number.isFinite);
+  if ((local.length || (close && distanceRules.size && (timelineActive ? tlMode !== "cumChg" :
+      ["resale", "newPrice", "estRent"].includes(metricMode)))) && scopeMode !== "city") {
+    let regional = 0, estimates = 0;
+    const nums = [];
+    for (const s of local) {
+      if (filtered && !matchesParcel(s, q, prov)) continue;
+      const value = parcelMetric(s.price, s.dist, s.yieldHint);
+      if (!Number.isFinite(value)) continue;
+      nums.push(value);
+      if (s.estimated) estimates++;
+      if (s.regional) regional++;
+    }
     const context = timelineActive ? "折算 · " + (tlMonths[tlIndex] || "") : metricMode === "resale" ? "" : "推算";
-    display((filtered ? "筛选后" : osmPartial || osmUnavailable ? "已加载" : "视野内") + " · 小区" + context,
-      [medianName, "有挂牌样本", "周边估算", "合计"],
-      [fmtMedian(medianNum(nums)), fmt(matched.length - estimates), fmt(estimates), fmt(matched.length)]);
+    display((filtered ? "筛选后" : osmPartial || osmUnavailable ? "已加载" : "视野内") + " · 小区" + context + (regional ? "（含 " + fmt(regional) + " 个区域参考）" : ""),
+      [medianName, "平台样本", regional ? "估算与沿用" : "周边估算", "合计"],
+      [fmtMedian(medianNum(nums)), fmt(nums.length - estimates), fmt(estimates), fmt(nums.length)]);
     if (!opts.skipDistBar) updateLegendDistBar(null, nums);
     return;
   }
@@ -666,6 +726,9 @@ function updateKPIs(filteredList, opts = {}) {
     sample = regions;
     title = "全国 · 城市";
   }
+  const hasParents = sample.some(isInherited);
+  sample = regionalObservations(sample);
+  if (hasParents && sample.length) title += isInherited(sample[0]) ? " · 上级参考已合并" : " · 不含沿用价";
   const values = sample.map(effectiveMetricValue).filter(Number.isFinite).sort((a, b) => a - b);
   if (timelineActive) title += " · " + (tlMonths[tlIndex] || "");
   if (!timelineActive && ["resale", "newPrice"].includes(metricMode)) {

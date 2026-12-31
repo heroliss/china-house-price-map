@@ -9,46 +9,29 @@ const osmThreshold = () => regionBgMode === "micro" ? MAP_ZOOM.earlyParcels : MA
 
 async function getOsmIndex() {
   if (osmIndex) return osmIndex;
-  const data = await loadAsset(osmIndexPath, j => j?.schema === 1 && Array.isArray(j.tiles) &&
-    Number.isInteger(j.nameGroups) && j.nameGroups > 0 && j.nameGroups <= 256 &&
-    j.tiles.every(t => Array.isArray(t) && t.length === 6 && t.every(Number.isSafeInteger)));
+  const data = await loadAsset(osmIndexPath, AtlasOsm.validIndex);
   if (data) osmIndex = data;
   return data;
 }
 
-function decodeOsmTile(data) {
+function decodeOsmTile(data, modern) {
   const res = [], pois = [];
   for (const row of data.res) {
-    if (!Array.isArray(row) || row.length < 8 || row.length % 2 || typeof row[1] !== "string") continue;
-    const pts = [];
-    let x = 0, y = 0;
-    for (let i = 2; i < row.length; i += 2) {
-      x += row[i]; y += row[i + 1];
-      if (!AtlasGeo.validPoint(x / 1e5, y / 1e5)) { pts.length = 0; break; }
-      pts.push(wgs84ToGcj02Coord(x / 1e5, y / 1e5));
-    }
-    const center = pts.length >= 3 && AtlasGeo.ringCenter(pts);
-    if (center) res.push({ osmId: row[0], name: row[1], center, pts });
+    const compound = AtlasOsm.decodeArea(row, modern, wgs84ToGcj02Coord, AtlasGeo.ringCenter);
+    if (compound?.name) res.push(compound);
   }
   for (const row of data.pois) {
     if (!Array.isArray(row)) continue;
-    const [x, y, kind, name] = row;
-    if (!AtlasGeo.validPoint(x / 1e5, y / 1e5) || typeof name !== "string" ||
-        (kind !== "place" && !Object.hasOwn(MICRO_POI_STYLE, kind))) continue;
+    const [x, y, kind, name, ref] = row;
+    if (!AtlasOsm.e5(x, y) || typeof name !== "string" || !Object.hasOwn(osmCatalog, kind)) continue;
     const [lon, lat] = wgs84ToGcj02Coord(x / 1e5, y / 1e5);
-    pois.push({ lon, lat, name, kind });
+    pois.push({ lon, lat, kind, name: name || osmCatalog[kind].label, anonymous: !name, ref });
   }
-  return { res, pois, bundled: true };
+  return { res, pois, bundled: true, incomplete: res.length !== data.res.length || pois.length !== data.pois.length };
 }
 
-function tileNumbers(index, lon, lat, halfWidth, halfHeight) {
-  const x = lon * 1e5, y = lat * 1e5;
-  const hits = [];
-  index.tiles.forEach(([w, s, e, n], id) => {
-    const dx = Math.max(w - x, 0, x - e), dy = Math.max(s - y, 0, y - n);
-    if (dx <= halfWidth * 1e5 && dy <= halfHeight * 1e5) hits.push({ id, distance: dx * dx + dy * dy });
-  });
-  return hits.sort((a, b) => a.distance - b.distance).map(t => t.id);
+function tileNumbers(index, lon, lat, halfWidth, halfHeight, hw, hh) {
+  return AtlasOsm.tiles(index.tiles, lon, lat, halfWidth, halfHeight, hw, hh);
 }
 
 async function getOsmTile(index, id) {
@@ -63,15 +46,20 @@ async function getOsmTile(index, id) {
       j.res.length === index.tiles[id][4] && j.pois.length === index.tiles[id][5]);
   if (!data) return null;
   if (!osmTiles.has(id)) {
-    if (osmTiles.size >= 18) osmTiles.delete(osmTiles.keys().next().value);
-    osmTiles.set(id, decodeOsmTile(data));
+    if (osmTiles.size >= 28) osmTiles.delete(osmTiles.keys().next().value);
+    osmTiles.set(id, decodeOsmTile(data, index.schema === 2));
   }
   return osmTiles.get(id);
 }
 
-let lastTileSet = "";
+let lastTileSet = "", resolvedOsmFrame = "", settledOsmFrame = "";
+function currentOsmFrame() {
+  const { width, height } = viewMetrics().rect;
+  return [state.x, state.y, state.scale, width, height].join("/");
+}
 async function showOsmView(lon, lat, force = false) {
   const token = ++osmViewRequest;
+  const frame = currentOsmFrame();
   osmLoading = true;
   updateScaleBadge();
   try {
@@ -82,11 +70,19 @@ async function showOsmView(lon, lat, force = false) {
     const vb = visibleContentBounds();
     const [west, north] = svgToLonLat(vb.minX, vb.minY);
     const [east, south] = svgToLonLat(vb.maxX, vb.maxY);
-    const candidates = tileNumbers(index, lon, lat, Math.abs(east - west) * .55 + .028,
-      Math.abs(north - south) * .55 + .028);
-    const ids = candidates.slice(0, 10);
+    const hw = Math.abs(east - west) / 2, hh = Math.abs(north - south) / 2;
+    const margin = Math.max(.023, .019 / Math.cos(lat * Math.PI / 180));
+    const candidates = tileNumbers(index, lon, lat, hw * 1.08 + margin, hh * 1.08 + .020, hw + .0005, hh + .0005);
+    const ids = candidates.slice(0, index.schema === 2 ? 16 : 10);
+    // A slow or missing context tile must not delay prices or a deep link.
+    requestContextView(index, lon, lat, hw, hh);
+    requestLineView(index, lon, lat, hw, hh);
     osmPartial = candidates.length > ids.length;
-    if (ids.join(":") === lastTileSet) return;
+    const tileKey = ids.length ? ids.join(":") : "empty";
+    if (tileKey === lastTileSet) {
+      osmPartial ||= [...microCellCache.values()].some(c => c.bundled && c.incomplete);
+      return;
+    }
     if (lastTileSet === "failed:" + ids.join(":") && ids.some(i => assetPaused("data/osm/tile-" + i + ".json"))) {
       osmUnavailable = true;
       return;
@@ -94,10 +90,10 @@ async function showOsmView(lon, lat, force = false) {
     const cells = await Promise.all(ids.map(id => getOsmTile(index, id)));
     if (token !== osmViewRequest) return;
     osmUnavailable = cells.some(c => !c);
-    osmPartial ||= osmUnavailable;
+    osmPartial ||= osmUnavailable || cells.some(c => c?.incomplete);
     for (const [k, cell] of microCellCache) if (cell.bundled) microCellCache.delete(k);
     cells.forEach((cell, i) => { if (cell) microCellCache.set("osm:" + ids[i], cell); });
-    lastTileSet = osmUnavailable ? "failed:" + ids.join(":") : ids.join(":");
+    lastTileSet = osmUnavailable ? "failed:" + tileKey : tileKey;
     microDataVersion++;
     invalidateStreetSeedsForVisible();
     scheduleMicroLayerRefresh(45);
@@ -108,6 +104,13 @@ async function showOsmView(lon, lat, force = false) {
   } finally {
     if (token === osmViewRequest) {
       osmLoading = false;
+      // Panning within the same tile set still completes a new distance
+      // query. Resolve the frame even when no tile had to be decoded.
+      if (frame !== resolvedOsmFrame) {
+        resolvedOsmFrame = frame;
+        if (hasExclusion()) scheduleMicroLayerRefresh(30);
+      }
+      syncNearbyRetry();
       updateScaleBadge();
     }
   }
@@ -117,9 +120,15 @@ function ensureViewportMicroArea(forceGcjLon = null, forceGcjLat = null) {
   const force = Number.isFinite(forceGcjLon) && Number.isFinite(forceGcjLat);
   if (!force && (!fineModeEnabled || state.scale < osmThreshold())) return;
   const c = svgToContent(svgCenterPoint());
-  const [lon, lat] = gcj02ToWgs84Client(...(force ? [forceGcjLon, forceGcjLat] : svgToLonLat(c.x, c.y)));
+  // A selected home near an edge cannot replace the viewport as the centre
+  // of a distance search, or the opposite edge may miss its neighbours.
+  const centred = force && !(distanceRules.size && state.scale >= osmThreshold());
+  const [lon, lat] = gcj02ToWgs84Client(...(centred ? [forceGcjLon, forceGcjLat] : svgToLonLat(c.x, c.y)));
   if (!AtlasGeo.validPoint(lon, lat) || lon < 72 || lon > 136 || lat < 3 || lat > 55) return;
   showOsmView(lon, lat, force);
+  if (!metroNetworkCache && !metroNetworkLoading && !metroVisible) {
+    ensureMetroLoaded().then(data => { if (data) scheduleMicroLayerRefresh(45); });
+  }
   if (liveExtras && (force || state.scale >= 165)) requestNearbyCell(lon, lat);
 }
 
@@ -143,7 +152,10 @@ function scheduleViewportMicroArea() {
   clearTimeout(microAreaFetchTimer);
   if (pendingHomeNavigation === navigationRequest) return;
   if (!fineModeEnabled || state.scale < osmThreshold()) {
+    clearContextView();
+    clearLineView();
     osmViewRequest++;
+    resolvedOsmFrame = "";
     osmLoading = false;
     return;
   }
@@ -214,7 +226,7 @@ async function goToOsmHome(hit) {
   try {
     await Promise.all([
       source && loadDetailSource(source),
-      ensureStreetPlatesLoaded(),
+      ensureStreetPlatesLoaded(), ensureHomeCenters(),
       code && ensureCityShard(code),
       showOsmView(...gcj02ToWgs84Client(hit.lon, hit.lat), true)
     ]);
@@ -226,9 +238,9 @@ async function goToOsmHome(hit) {
   if (point.x < vb.minX || point.x > vb.maxX || point.y < vb.minY || point.y > vb.maxY) return;
   applyTransform({ forceLabels: true });
   const comp = [...renderedCompoundsByKey.values()].find(c => c.osmId === hit.id);
-  if (comp && (comp.isMatched || layerPrefs.estimates)) onTapResidentialCompound(comp.key);
+  if (comp && parcelShown(comp)) onTapResidentialCompound(comp.key);
   else {
     selectRegion((containingRegion(point.x, point.y) || hit.city).id);
-    showToast(!layerPrefs.estimates ? "这里没有同名挂牌样本，可在图层中开启周边估算" : "已定位到附近区域");
+    showToast(comp ? "当前图层隐藏了这个小区，可在图层中调整" : "已定位到附近区域");
   }
 }

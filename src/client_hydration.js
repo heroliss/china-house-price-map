@@ -1,12 +1,12 @@
 // Load only the community samples needed for the current viewport.
-function enqueueCommunityDetailHydration(item, sf, distId, plateIdx, plateName) {
+function enqueueCommunityDetailHydration(item, distId, plateIdx, plateName) {
   if (!liveExtras || !item?.c || !item?.id || microDetailBlockCount >= 3) return;
   const cacheKey = communityKey(item);
   const cached = knownDetail(item);
   if (cached && cached.lng && cached.lat && (cached.schemaV || 0) >= 2) return;
   if (microDetailQueuedSet.has(cacheKey)) return;
   microDetailQueuedSet.add(cacheKey);
-  microDetailQueue.push({ item, sf: sf || 1, distId, plateIdx, plateName, cacheKey });
+  microDetailQueue.push({ item, distId, plateIdx, plateName, cacheKey });
   drainMicroDetailQueue();
 }
 
@@ -18,7 +18,7 @@ function drainMicroDetailQueue() {
       const task = microDetailQueue.shift();
       if (!task) break;
       try {
-        const det = await loadCommunityDetailHybrid(task.item.c, task.item.id, task.sf, task.item);
+        const det = await loadCommunityDetailHybrid(task.item.c, task.item.id, task.item);
         if (det?.lng && det?.lat) {
           microDetailBlockCount = 0;
           if (typeof invalidateStreetSeedsForDistrict === "function" && task.distId) {
@@ -80,6 +80,7 @@ function scheduleViewportCommunityHydration(priorityDist = null, priorityPlateId
     if (signature === lastHydration) return;
     lastHydration = signature;
     const shards = [...new Set(targetDists.map(d => streetPlatesCache.platesByDistrict?.[d.sk]?.code || resolveFangCityInfo(d).code))];
+    if (!homeCenters && shards.some(c => PREWARMED_SHARD_CODES.has(c))) ensureHomeCenters();
     const fresh = shards.filter(c => PREWARMED_SHARD_CODES.has(c) && !cityShardCache.has(c));
     if (fresh.length) {
       const loaded = await Promise.all(fresh.map(ensureCityShard));
@@ -146,13 +147,13 @@ function scheduleViewportCommunityHydration(priorityDist = null, priorityPlateId
     for (let tIdx = 0; tIdx < targetPlates.length; tIdx += 1) {
       if (!liveExtras || signature !== lastHydration) return;
       const { dist, dp, pl, pIdx } = targetPlates[tIdx];
-      const res = await loadPlateCommunitiesHybrid(pl.u, dp.code, dp.scaleFactor || 1, { distId: dist.id, plateIdx: pIdx, plateName: pl.n });
+      const res = await loadPlateCommunitiesHybrid(pl.u, dp.code, { distId: dist.id, plateIdx: pIdx, plateName: pl.n });
       if (res?.items?.length) {
         if (typeof refreshOpenTooltipIfAny === "function") refreshOpenTooltipIfAny();
         if (state.scale >= 15 && tIdx === 0) {
-          res.items.slice(0, 6).forEach(it => enqueueCommunityDetailHydration(it, dp.scaleFactor || 1, dist.id, pIdx, pl.n));
+          res.items.slice(0, 6).forEach(it => enqueueCommunityDetailHydration(it, dist.id, pIdx, pl.n));
         } else if (state.scale >= 22 && tIdx <= 2) {
-          res.items.slice(0, 4).forEach(it => enqueueCommunityDetailHydration(it, dp.scaleFactor || 1, dist.id, pIdx, pl.n));
+          res.items.slice(0, 4).forEach(it => enqueueCommunityDetailHydration(it, dist.id, pIdx, pl.n));
         }
       }
     }
@@ -166,16 +167,16 @@ function findMatchingFangCommunityForName(rawName, nearDist, center) {
     restoredPlateNames = true;
     for (const [slug, entry] of Object.entries(xqBrowserCache.plates)) {
       if (isFresh(entry) && Array.isArray(entry.items) && !plateCommunitiesMemory.has(slug)) {
-        const sf = streetMetaBySlug.get(slug)?.sf || 1;
-        rememberPlateCommunities(slug, scaleCommunityItems(entry.items, sf), sf);
+        rememberPlateCommunities(slug, normalItems(entry.items));
       }
     }
   }
   const norm = normalizeCommName(rawName);
   if (norm.length < 2) return null;
   const code = streetPlatesCache.platesByDistrict?.[nearDist.sk]?.code || resolveFangCityInfo(nearDist).code;
-  const entry = code && fangNormByCity.get(code)?.get(norm);
-  if (!entry || (entry.sk && entry.sk !== nearDist.sk)) return null;
+  const entry = code && verifiedNameMatch(fangNormByCity.get(code)?.get(norm), nearDist.sk);
+  if (!entry) return null;
+  if (entry.sk && districtHome(nearDist, norm) === null) return null;
   const it = entry.item;
   const detail = knownDetail(it) || null;
   if (center && detail?.lng && detail?.lat && haversineKm(...center, detail.lng, detail.lat) > 1.5) return null;

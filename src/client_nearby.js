@@ -1,70 +1,4 @@
 // Optional neighbourhood requests and straight-line amenity distances.
-const MICRO_POI_STYLE = {
-  rail: {
-    icon: "铁",
-    label: "高铁/火车站",
-    color: "#be123c",
-    inkLight: "#9f1239",
-    inkDark: "#fda4af",
-    minScale: 15,
-    svg: '<path d="M-2.9-3.2h5.8c.7 0 1.2.5 1.2 1.2v3.3c0 .7-.5 1.2-1.2 1.2h-5.8c-.7 0-1.2-.5-1.2-1.2V-2c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h5.2V-2h-5.2zm-.2 2.9a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zm5.6 0a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4zM-2 2.7l-1 1.2h1l.7-.8h2.6l.7.8h1l-1-1.2" fill="#fff"/>',
-  },
-  subway: {
-    icon: "轨",
-    label: "地铁/车站",
-    color: "#0284c7",
-    inkLight: "#075985",
-    inkDark: "#7dd3fc",
-    minScale: 22,
-    svg: '<path d="M-2.7-3h5.4c.7 0 1.2.5 1.2 1.2v3c0 .7-.5 1.2-1.2 1.2h-5.4c-.7 0-1.2-.5-1.2-1.2v-3c0-.7.5-1.2 1.2-1.2zm.3 1.2v1.6h4.8v-1.6h-4.8zm.4 3.4l-.8 1h.9l.6-.7h2.6l.6.7h.9l-.8-1" fill="#fff"/>',
-  },
-  exit: {
-    icon: "口",
-    label: "地铁出入口",
-    color: "#0369a1",
-    inkLight: "#0369a1",
-    inkDark: "#7dd3fc",
-    minScale: 52,
-    svg: '<path d="M-2.6-2.2h3.4v1.1h-2.3v2.2h2.3v1.1h-3.4v-4.4zm3.2.6L3.4 0 .6 1.6V.5H-1v-1h1.6v-1.1z" fill="#fff"/>',
-  },
-  hospital: {
-    icon: "医",
-    label: "医院医疗",
-    color: "#dc2626",
-    inkLight: "#991b1b",
-    inkDark: "#fca5a5",
-    minScale: 26,
-    svg: '<path d="M-1.1-3.3h2.2v2.2h2.2v2.2H1.1v2.2h-2.2V1.1h-2.2v-2.2h2.2z" fill="#fff"/>',
-  },
-  school: {
-    icon: "校",
-    label: "学校教育",
-    color: "#7c3aed",
-    inkLight: "#5b21b6",
-    inkDark: "#ddd6fe",
-    minScale: 30,
-    svg: '<path d="M0-3.1L-4-1 0 1.1 4-1 0-3.1zm-2.4 2.7v1.8c0 .6 1.1 1.2 2.4 1.2s2.4-.6 2.4-1.2v-1.8L0 1.9-2.4-.4z" fill="#fff"/>',
-  },
-  shop: {
-    icon: "商",
-    label: "商超菜场",
-    color: "#d97706",
-    inkLight: "#92400e",
-    inkDark: "#fde68a",
-    minScale: 30,
-    svg: '<path d="M-2.8-1.3h5.6l.5 4.4h-6.6l.5-4.4zm1.3 0v-.8a1.5 1.5 0 0 1 3 0v.8h-.8v-.8a.7.7 0 0 0-1.4 0v.8h-.8z" fill="#fff"/>',
-  },
-  park: {
-    icon: "园",
-    label: "公园绿地",
-    color: "#059669",
-    inkLight: "#065f46",
-    inkDark: "#6ee7b7",
-    minScale: 32,
-    svg: '<path d="M0-3.6L-3 0h1.3L-3.4 2.3h2.7v1.3h1.4V2.3h2.7L1.7 0H3z" fill="#fff"/>',
-  },
-};
-
 async function fetchMicroCellData(s, w, n, e) {
   if (!liveExtras) return null;
   const key = `${s.toFixed(3)}:${w.toFixed(3)}:${n.toFixed(3)}:${e.toFixed(3)}`;
@@ -138,55 +72,99 @@ function microCellKeyForGcj(gLon, gLat) {
   return `${s.toFixed(3)}:${w.toFixed(3)}:${(s + step).toFixed(3)}:${(w + step).toFixed(3)}`;
 }
 
-function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2) {
-  const empty = { hasData: false, subway: [], school: [], hospital: [], shop: [], park: [] };
+const livingSections = {
+  subway: "轨道与枢纽", exit: "地铁口", bus: "公交", shop: "商超菜场", school: "教育", hospital: "医疗",
+  park: "自然景观", culture: "文体", environment: "环境核实",
+};
+function livingSection(kind) {
+  if (kind === "exit") return "exit";
+  if (kind === "bus") return "bus";
+  return ({ transit: "subway", care: "hospital", study: "school", daily: "shop", nature: "park",
+    culture: "culture", environment: "environment" })[osmCatalog[kind]?.group];
+}
+
+// Keep small per-cell buckets for repeated hovers. The exact geodesic test below
+// still decides which side of a radius the feature lies on.
+function* nearbyPoints(cell, lon, lat, dx, dy) {
+  const step = .012;
+  const left = Math.floor((lon - dx) / step), right = Math.floor((lon + dx) / step);
+  const top = Math.floor((lat + dy) / step), bottom = Math.floor((lat - dy) / step);
+  if (cell.pois.length < 500 || (right - left + 1) * (top - bottom + 1) > 360) {
+    yield* cell.pois;
+    return;
+  }
+  if (!cell._grid) {
+    cell._grid = new Map();
+    for (const p of cell.pois) {
+      if (!osmCatalog[p?.kind]?.group || !AtlasGeo.validPoint(p.lon, p.lat)) continue;
+      const key = Math.floor(p.lon / step) * 20000 + Math.floor(p.lat / step);
+      if (!cell._grid.has(key)) cell._grid.set(key, []);
+      cell._grid.get(key).push(p);
+    }
+  }
+  for (let x = left; x <= right; ++x) for (let y = bottom; y <= top; ++y) {
+    const points = cell._grid.get(x * 20000 + y);
+    if (points) yield* points;
+  }
+}
+
+function queryNearbyLivingCircle(gLon, gLat, radiusKm = 1.2, snapshot = null) {
+  const empty = { hasData: false, ...Object.fromEntries(Object.keys(livingSections).map(k => [k, []])) };
   if (!AtlasGeo.validPoint(gLon, gLat) || !Number.isFinite(radiusKm) || radiusKm <= 0 ||
-      (!microCellCache.size && !metroNetworkCache)) return empty;
+      (!snapshot && !microCellCache.size && !metroNetworkCache)) return empty;
   // Two addresses on opposite sides of a street can have different nearest stops.
   const memoKey = `${gLon}:${gLat}:${radiusKm}:${microDataVersion}`;
-  const memoHit = livingCircleMemo.get(memoKey);
+  const memoHit = !snapshot && livingCircleMemo.get(memoKey);
   if (memoHit) return memoHit;
 
   const dLat = radiusKm / 110, dLon = dLat / Math.max(.01, Math.cos(gLat * Math.PI / 180));
-  const nearest = { subway: new Map(), school: new Map(), hospital: new Map(), shop: new Map(), park: new Map() };
+  const nearest = Object.fromEntries(Object.keys(livingSections).map(k => [k, new Map()]));
   const distance = (lon, lat) => {
     if (Math.abs(lat - gLat) > dLat || Math.abs(lon - gLon) > dLon) return null;
     const km = haversineKm(gLon, gLat, lon, lat);
     return km <= radiusKm ? Math.round(km * 1000) : null;
   };
   const remember = (group, place) => {
-    const key = place.name.trim().replace(/地铁站$/, "");
+    const key = place.kind + ":" + (place.anonymous || place.kind === "exit" ? (place.ref || [place.lon, place.lat].join(",")) :
+      place.name.trim().replace(/地铁站$/, ""));
     if (!group.has(key) || place.distM < group.get(key).distM) group.set(key, place);
   };
-  for (const city of metroNetworkCache?.cities || []) {
-    const bb = city.bbox;
-    if (bb && (gLon < bb[0] - dLon || gLon > bb[2] + dLon || gLat < bb[1] - dLat || gLat > bb[3] + dLat)) continue;
-    for (const st of city.stations) {
-      const distM = distance(...st.p);
-      if (distM === null) continue;
-      const lineTag = st.ls.slice(0, 2).map(li => city.lines[li]?.b).filter(Boolean).join("/");
-      const shortName = lineTag ? `${st.n}(${lineTag}号线)` : st.n;
-      remember(nearest.subway, { name: st.n, shortName, distM, color: city.lines[st.ls[0]]?.cl || "#0284c7" });
-    }
-  }
-  for (const cell of microCellCache.values()) {
-    for (const p of cell?.pois || []) {
-      const bucket = p.kind === "rail" ? "subway" : p.kind;
-      if (!Object.hasOwn(nearest, bucket)) continue;
+  for (const cell of snapshot?.cells || facilityCells()) {
+    if (!Array.isArray(cell?.pois)) continue;
+    for (const p of nearbyPoints(cell, gLon, gLat, dLon, dLat)) {
+      if (!p || duplicateStation(p)) continue;
+      const bucket = livingSection(p.kind);
+      if (!Object.hasOwn(nearest, bucket) || typeof p.name !== "string" || !AtlasGeo.validPoint(p.lon, p.lat)) continue;
       const distM = distance(p.lon, p.lat);
       if (distM === null) continue;
-      const clean = p._short || (p._short = formatSmartBadgeName(p.name, 24));
-      remember(nearest[bucket], { name: p.name, shortName: p.kind === "rail" ? `${clean}[铁路]` : clean, distM });
+      const clean = p.kind === "exit" ? formatSmartBadgeName(facilityName(p), 24) :
+        p._short || (p._short = formatSmartBadgeName(p.name, 24));
+      remember(nearest[bucket], { name: p.name, shortName: p.network ? p.shortName : clean, distM, kind: p.kind,
+        network: p.network, color: p.color,
+        anonymous: !!p.anonymous, lon: p.lon, lat: p.lat, ref: p.ref });
     }
+  }
+  for (const place of nearbySites(gLon, gLat, radiusKm * 1000, "", snapshot?.areas)) {
+    const group = nearest[livingSection(place.kind)];
+    if (group) remember(group, place);
   }
   const out = { hasData: false };
   for (const [kind, group] of Object.entries(nearest)) {
     out[kind] = [...group.values()].sort((a, b) => a.distM - b.distM);
     if (group.size) out.hasData = true;
   }
-  if (livingCircleMemo.size > 400) livingCircleMemo.clear();
+  if (snapshot) return out;
+  if (livingCircleMemo.size > 80) livingCircleMemo.clear();
   livingCircleMemo.set(memoKey, out);
   return out;
+}
+
+// Avoid exporting precise coordinates, technical IDs or a long list of all POIs.
+function livingSummaryForAdvisor(lon, lat) {
+  const result = queryNearbyLivingCircle(lon, lat, 1.2);
+  return Object.fromEntries(Object.entries(livingSections).map(([k, title]) => [
+    title, result[k].slice(0, 3).map(({ name, kind, distM }) => ({ name, type: osmCatalog[kind].label, distM })),
+  ]));
 }
 
 function lookupRevGeoSync(gLon, gLat) {

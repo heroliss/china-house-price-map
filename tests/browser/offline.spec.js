@@ -31,13 +31,13 @@ test("公开站点的真实地块、颜色、样本去重与地块分享", async
   expect(stats.label).toContain("≈ 估算");
   expect(stats.nodes).toBeLessThan(stats.total * 3);
   await p.locator(".localEntry").first().click();
-  await expect(p.locator("#focusedCommunity")).toContainText("挂牌样本");
+  await expect(p.locator("#focusedCommunity")).toContainText("平台样本");
   const home = await p.evaluate(() => [selectedMicroCompound.osmId, selectedMicroCompound.name]);
   await p.locator("#dossierShareBtn").click();
   await expect(p).toHaveURL(new RegExp("osm=" + home[0]));
   await p.reload();
   await expect(p.locator("#focusedCommunity")).toContainText(home[1], { timeout: 25000 });
-  await expect(p.locator("#focusedCommunity")).toContainText("挂牌样本", { timeout: 25000 });
+  await expect(p.locator("#focusedCommunity")).toContainText("平台样本", { timeout: 25000 });
   expect(await p.evaluate(() => selectedMicroCompound.osmId)).toBe(home[0]);
   expect(files.filter(url => url.includes("/tile-")).length).toBeGreaterThan(0);
 });

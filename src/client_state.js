@@ -22,8 +22,8 @@ let navigationRequest = 0;
 // Metrics, page elements and shared application state.
 const METRIC_CONFIGS = {
   resale: {
-    title: "二手住宅挂牌均价（万/㎡）",
-    short: "二手挂牌",
+    title: "二手住宅参考均价（万/㎡）",
+    short: "二手参考",
     unit: "元/㎡",
     breaks: AtlasMath.priceBreaks,
     colors: AtlasMath.priceColors,
@@ -99,13 +99,13 @@ const METRIC_CONFIGS = {
     fmtRow: v => (v > 0 ? "+" : "") + v.toFixed(1) + "%",
   },
   spread: {
-    title: "一二手价差率（新房与二手差价占二手均价的比例）",
+    title: "同月一二手价差（以二手均价为基准）",
     short: "一二手价差",
     unit: "%",
     breaks: [-100, -16, -8, -2, 3, 12, 22, 35, 300],
     colors: ["#1d5f8a", "#3a89b8", "#7ec4cf", "#d9e6eb", "#f4dca6", "#ee9f5c", "#d65a47", "#8a1c33"],
     labels: ["<-16%倒挂", "-16~-8%", "-8~-2%", "基本持平", "+3~12%", "+12~22%", "+22~35%", ">+35%溢价"],
-    getValue: r => (r.newPrice && r.price ? Number((((r.newPrice - r.price) / r.price) * 100).toFixed(1)) : null),
+    getValue: r => r.paired?.[1] && r.paired[2] ? Number(((r.paired[2] / r.paired[1] - 1) * 100).toFixed(1)) : null,
     fmtMap: v => (v >= 0 ? "+" : "") + v.toFixed(1) + "%",
     fmtRow: v => (v >= 0 ? "+" : "") + v.toFixed(1) + "%",
   },
@@ -189,7 +189,7 @@ let renderFrame = 0, renderForceLabels = false, renderImmediateTiles = false, re
 let tileUpdateTimer = 0, viewportSettleTimer = 0, searchDebounce = 0, tooltipPlaceId = "", lastTooltipRenderCtx = null, viewMetricCache = null, moveAnimationToken = 0;
 let hoverRafId = 0, pendingHoverJob = null, currentHoverId = "", currentSubHoverKey = "", currentSubHoverKind = "", tipBoxSize = { w: 330, h: 210 };
 let rowsRenderLimit = 120, lastRowCommHits = [], lastRowPlateHits = [], lastRowMetroHits = [], lastRowFiltered = [];
-let colorScaleMode = "auto"; // "auto" | "viewport" | "global" | "custom"
+let colorScaleMode = "auto"; // "auto" | "viewport" | "global" | "custom" | "locked"
 let rangeFilterDim = false;
 let dynamicColorCfg = null, lastViewportRangeKey = "", lastAutoScaleRange = null, scaleDragRaf = 0, dragSampleCache = null, dragSampleTs = 0;
 let regionBgMode = "auto"; // "auto" | "micro" | "macro"
@@ -246,7 +246,8 @@ function showToast(msg) {
 function isInherited(r) { return !!(r && (r.inherited || r.dataLevel === "city-inherited" || String(r.quality || "").includes("用于区县底色"))); }
 function isSupplement(r) { return !!(r && (r.dataLevel === "district-supplement" || (r.supplemental && !isInherited(r)))); }
 function levelText(r) {
-  if (!r?.price) return "待补充";
+  if (!r?.price) return r?.newPrice ? "仅新房" : "待补充";
+  if (r.stat) return isInherited(r) ? "上级参考" : r.stat.key === "tw" ? "登记样本" : "统计折算";
   if (isInherited(r)) return "沿用市均";
   if (isSupplement(r)) return "补充折算";
   if (r.dataLevel === "district" || String(r.quality || "").includes("区县")) return "区县样本";
@@ -259,7 +260,7 @@ function levelClass(r) {
   return "levelBadge";
 }
 
-function favKeyOf(r) { return r ? `${r.city}|${r.name}` : ""; }
+function favKeyOf(r) { return r ? `${r.city}|${r.formerName || r.name}` : ""; }
 function isFav(r) { return !!(r && favKeys.has(favKeyOf(r))); }
 function syncFavBadge() {
   if (favScopeBtn) favScopeBtn.textContent = favKeys.size ? `已收藏 (${favKeys.size})` : "已收藏";

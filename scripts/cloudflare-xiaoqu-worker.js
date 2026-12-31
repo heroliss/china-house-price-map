@@ -53,7 +53,7 @@ export default {
       if (bytes.byteLength > 4000000) return reply("Response too large", 502);
       const head = (res.headers.get("content-type") || "") + new TextDecoder("latin1").decode(bytes.slice(0, 600));
       const text = new TextDecoder(/charset=['"]?gb/i.test(head) ? "gb18030" : "utf-8").decode(bytes);
-      if (!/<(?:body|html)\b/i.test(text) || (text.length < 10000 && /验证码|访问过于频繁|安全验证|captcha/i.test(text))) {
+      if (!/<(?:body|html)\b/i.test(text) || (text.length < 10000 && /验证码|访问过于频繁|安全验证|请完成(?:下列|以下)?验证|滑块验证|captcha/i.test(text))) {
         return reply("Unavailable", 502);
       }
       // Cache only validated text. CORS headers are always rebuilt for the caller.

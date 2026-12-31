@@ -3,7 +3,7 @@ const { test, expect } = require("./fixture");
 const fs = require("node:fs");
 const { AxeBuilder } = require("@axe-core/playwright");
 
-const expectedCities = String(JSON.parse(fs.readFileSync("index.html", "utf8").match(/const regions = (.+);/)[1]).length);
+const expectedCities = String(JSON.parse(fs.readFileSync("index.html", "utf8").match(/const regions = (.+);/)[1]).filter(r => r.price > 0).length);
 
 test("首次访问、区域视野、横向手势和图层面板", async ({ app: p }) => {
   await p.goto("/");
@@ -106,7 +106,7 @@ test("实际下载筛选后 CSV 和带图例的地图 PNG", async ({ app: p }, i
   await csv.saveAs(csvPath);
   const data = fs.readFileSync(csvPath, "utf8").trim().split(/\r?\n/);
   expect(data).toHaveLength(2);
-  expect(data[0]).toContain("二手挂牌");
+  expect(data[0]).toContain("二手参考");
   expect(data[1]).toContain("深圳市");
   await p.locator("#searchClear").click();
   await p.locator("[data-scope=all]").click();

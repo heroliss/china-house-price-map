@@ -83,6 +83,7 @@ function handleDualRangeInput(which) {
   lastAutoScaleRange = null;
   dynamicColorCfg = buildCustomColorConfig(base, lo, hi, dragSampleCache, 0.45, true);
   document.getElementById("scaleModeText").textContent = "自定色阶";
+  syncStabilityControls();
   rangeMinSlider.setAttribute("aria-valuetext", fmtScaleTick(lo, true));
   rangeMaxSlider.setAttribute("aria-valuetext", fmtScaleTick(hi, true));
   dynamicColorCfg._baseRef = base;
@@ -145,6 +146,25 @@ document.getElementById("toggleDisplay").onclick = () => {
 
 initMarketFilters();
 
+function setCommuteMode(enabled) {
+  commuteActive = enabled;
+  if (comparisonVisible()) renderHomeComparison();
+  toggleRadiusButton.classList.toggle("active", enabled);
+  radiusPopover.classList.toggle("open", enabled);
+  if (typeof window.__syncCommuteFreeCursor === "function") window.__syncCommuteFreeCursor();
+  if (!enabled) renderCommuteOverlay(null);
+}
+
+function startFeatureCommute(record, label) {
+  if (!record || !toggleRadiusButton || !radiusPopover) return;
+  closeFeature();
+  closeAllPopovers(radiusPopover);
+  setCommuteMode(true);
+  setCommuteAnchorLonLat(record.lon, record.lat, label);
+  scheduleLabelRefreshOnly();
+  document.getElementById("closeRadius").focus({ preventScroll: true });
+}
+
 // Commute Radius Ring Controls
 if (toggleRadiusButton && radiusPopover) {
   toggleRadiusButton.onclick = () => {
@@ -154,10 +174,7 @@ if (toggleRadiusButton && radiusPopover) {
       return;
     }
     closeAllPopovers(radiusPopover);
-    commuteActive = !commuteActive;
-    toggleRadiusButton.classList.toggle("active", commuteActive);
-    radiusPopover.classList.toggle("open", commuteActive);
-    if (typeof window.__syncCommuteFreeCursor === "function") window.__syncCommuteFreeCursor();
+    setCommuteMode(!commuteActive);
     if (commuteActive) {
       if (!commuteAnchor) {
         if (state.scale >= 6.5) {
@@ -172,17 +189,9 @@ if (toggleRadiusButton && radiusPopover) {
         updateCommutePanel();
       }
       showToast("通勤圈已开启 · 可点击地图任意处设起点、拖拽起点图钉，放大自动细化至1km圈");
-    } else {
-      renderCommuteOverlay(null);
     }
   };
-  document.getElementById("closeRadius").onclick = () => {
-    commuteActive = false;
-    toggleRadiusButton.classList.remove("active");
-    radiusPopover.classList.remove("open");
-    if (typeof window.__syncCommuteFreeCursor === "function") window.__syncCommuteFreeCursor();
-    renderCommuteOverlay(null);
-  };
+  document.getElementById("closeRadius").onclick = () => setCommuteMode(false);
 }
 
 // 12-Month Timeline Time-Machine Controls
@@ -287,8 +296,8 @@ document.getElementById("scsInset").onclick = () => {
 function resetMetricScale() {
   activeBin = -1;
   lastViewportRangeKey = "";
-  lastAutoScaleRange = dynamicColorCfg = dragSampleCache = null;
-  if (colorScaleMode === "custom") colorScaleMode = "auto";
+  scaleAnchor = lastAutoScaleRange = dynamicColorCfg = dragSampleCache = null;
+  if (colorScaleMode === "custom" || colorScaleMode === "locked") colorScaleMode = "auto";
   rangeFilterDim = false;
 }
 
@@ -351,8 +360,7 @@ document.getElementById("sortSelect").onchange = event => {
   sortMode = event.target.value;
   renderRows(search.value);
 };
-document.getElementById("toggleCompareSheet").onclick = () => { compareOpen = !compareOpen; updateCompareUI(); };
-document.getElementById("clearCompare").onclick = () => { compareIds = []; updateCompareUI(); if (activeId) renderDossier(placeById.get(activeId)); renderRows(search.value); };
+initCompareControls();
 
 // Boot Sequence & URL Deep-Link Hydration
 syncFavBadge();
@@ -366,6 +374,10 @@ try {
 setTheme(document.documentElement.dataset.theme || "light");
 initLabelControls();
 initLayerControls();
+initScoutControls();
+initSitePicker();
+initEstates();
+initScaleStability();
 initExtrasControl();
 initShell();
 refreshLegendUI();

@@ -29,6 +29,7 @@ function writeGeoBatch(changes) {
   for (const [file, geo] of changes) writeJson(file, geo);
 }
 
+const AtlasRail = require("../../src/metro_math");
 function checkMetro(cities, priorCities = []) {
   const seen = new Set();
   const valid = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
@@ -49,6 +50,9 @@ function checkMetro(cities, priorCities = []) {
     if (!next || next.stations.length < 0.9 * old.stations.length || next.lines.length < 0.8 * old.lines.length) {
       throw new Error("Metro coverage dropped in " + old.c + ", keeping existing data");
     }
+  }
+  for (const city of cities) {
+    if (!AtlasRail.validRouteOrder(city)) throw new Error("Invalid metro stop order for " + city.c);
   }
 }
 

@@ -12,3 +12,6 @@
 /ok_data_level4.csv
 *.osm.pbf
 __pycache__/
+*.sqlite
+*.sqlite-journal
+/.atlas-cache/

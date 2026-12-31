@@ -43,16 +43,22 @@ function gcj02ToWgs84Coord(gLon, gLat) {
   return [Number((2 * gLon - eLon).toFixed(6)), Number((2 * gLat - eLat).toFixed(6))];
 }
 
+const microTagCatalog = typeof osmCatalog !== "undefined" ? osmCatalog : module.require("./osm-catalog.json");
 function classifyMicroPoiTags(tags) {
-  if (!tags || !tags.name) return "";
+  if (!tags || typeof tags !== "object") return "";
   if (tags.railway === "subway_entrance") return "exit";
-  if (tags.station === "subway" || tags.subway === "yes") return "subway";
-  if (tags.railway === "station" || tags.railway === "halt" || (tags.public_transport === "station" && tags.train === "yes")) return "rail";
-  if (tags.amenity === "school" || tags.amenity === "kindergarten") return "school";
-  if (tags.amenity === "hospital" || tags.amenity === "clinic") return "hospital";
-  if (tags.shop === "mall" || tags.shop === "supermarket" || tags.shop === "department_store" || tags.amenity === "marketplace") return "shop";
-  if (tags.leisure === "park") return "park";
-  if (tags.place && /^(suburb|town|village|quarter|neighbourhood)$/.test(tags.place)) return "place";
+  if (tags.public_transport === "platform" && tags.bus === "yes") return "bus";
+  if (tags.public_transport === "station" || ["station", "halt"].includes(tags.railway)) {
+    if (tags.station === "subway" || tags.subway === "yes") return "subway";
+    if (tags.bus === "yes" && tags.train !== "yes") return "busHub";
+    if (tags.train === "yes") return "rail";
+  }
+  if ((tags.military || tags["aerodrome:type"] === "military") && tags.aeroway === "aerodrome") return "";
+  const pairs = new Set(Object.entries(tags).map(([k, v]) => k + "=" + v));
+  for (const [kind, st] of Object.entries(microTagCatalog)) {
+    if (kind === "park" && tags.access === "private") continue;
+    if (st.tags.some(tag => pairs.has(tag))) return kind;
+  }
   return "";
 }
 
@@ -101,11 +107,21 @@ function findDistrictLink(links, name) {
   return normalized.length === 1 ? normalized[0] : null;
 }
 
+// Mobile market pages contain independent second-hand and new-home panels.
+// Never use the new-home panel to fill a gap in the resale directory.
+function resaleSection(html) {
+  const body = String(html || "");
+  const start = body.search(/class=["']cfj-nav-conbox esf["']/);
+  const sale = start < 0 ? body : body.slice(start);
+  const end = sale.search(/class=["']cfj-nav-conbox new["']|<h3>\s*新房房价走势\s*<\/h3>/);
+  return end < 0 ? sale : sale.slice(0, end);
+}
+
 function readMarketPlates(html, districtSlug, scale = 1) {
   if (!/^[a-z0-9]+_list_\d+$/i.test(districtSlug) || !Number.isFinite(scale) || scale <= 0) return [];
   const rows = [];
   const names = new Set();
-  for (const [, body] of String(html).matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
+  for (const [, body] of resaleSection(html).matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
     const link = body.match(/^\s*<a\b[^>]*\bhref=["']https?:\/\/m\.fang\.com\/fangjia\/([a-z0-9]+_list_\d+_\d+)\/?["']/i);
     if (!link?.[1].startsWith(districtSlug + "_")) continue;
     const n = cleanText(body.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i)?.[1]);
@@ -413,7 +429,7 @@ if (typeof module !== "undefined" && module.exports) {
     wgs84ToGcj02Coord,
     gcj02ToWgs84Coord,
     classifyMicroPoiTags,
-    readDistrictLinks, findDistrictLink, readMarketPlates,
+    readDistrictLinks, findDistrictLink, readMarketPlates, resaleSection,
     parsePlateCommunitiesHtml,
     parseXfEstatesFallbackHtml,
     parseCommunityDetailHtml,

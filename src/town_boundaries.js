@@ -4,6 +4,8 @@ const path = require("node:path");
 const { wgs84ToGcj02 } = require("./china_map_shared");
 const ROOT = path.resolve(__dirname, "..");
 
+// Preserve historic links and the keys used by price directories. Administrative
+// labels keep the street names verified on the two municipal websites.
 const townAliases = {
   "东莞|南城街道": "南城区",
   "东莞|东城街道": "东城区",
@@ -14,14 +16,14 @@ const townAliases = {
   "中山|南区街道": "南区",
   "中山|石岐街道": "石岐区",
   "中山|南朗街道": "南朗镇",
-  "中山|翠亨新区": "南朗镇",
   "中山|民众街道": "民众镇",
   "中山|中山港街道": "火炬开发区",
 };
 
-function townDisplayName(city, osmName) {
-  return townAliases[`${city}|${osmName}`] || osmName;
-}
+const directoryOnly = {
+  "东莞|松山湖园区": "松山湖",
+  "中山|五桂山街道": "五桂山镇",
+};
 
 function pointKey(pt) {
   return `${pt[0].toFixed(6)},${pt[1].toFixed(6)}`;
@@ -67,7 +69,10 @@ function readOsmTownBoundaries(city, file, useBoundsCenter = false) {
         .map(member => member.geometry.map(point => wgs84ToGcj02([point.lon, point.lat])));
       const rings = stitchRings(segments);
       if (!rings.length) return null;
-      const name = townDisplayName(city, el.tags.name);
+      const name = el.tags.name;
+      const key = city + "|" + name;
+      const formerName = townAliases[key];
+      const marketName = formerName || directoryOnly[key];
       const labelNode = el.members.find(member => member.role === "label" && Number.isFinite(member.lon) && Number.isFinite(member.lat));
       return {
         type: "Feature",
@@ -75,7 +80,9 @@ function readOsmTownBoundaries(city, file, useBoundsCenter = false) {
           adcode: el.id,
           city,
           name,
-          sourceName: el.tags.name,
+          sourceName: marketName || name,
+          formerName,
+          marketName,
           level: "town",
           centroid: labelNode ? wgs84ToGcj02([labelNode.lon, labelNode.lat])
             : useBoundsCenter && el.bounds ? wgs84ToGcj02([(el.bounds.minlon + el.bounds.maxlon) / 2, (el.bounds.minlat + el.bounds.maxlat) / 2]) : undefined,

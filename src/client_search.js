@@ -1,9 +1,13 @@
 // Results, community search and navigation to a selected hit.
+function rankingChange(r) {
+  return metricMode === "newPrice" ? r.newYoy : r.yoy;
+}
+
 function sortPlaces(list) {
   return list.sort((a, b) => {
     if (sortMode === "metricAsc") return (effectiveMetricValue(a) ?? 1e12) - (effectiveMetricValue(b) ?? 1e12);
-    if (sortMode === "chgDesc") return (pctNum(b.yoy ?? b.mom) ?? -999) - (pctNum(a.yoy ?? a.mom) ?? -999);
-    if (sortMode === "chgAsc") return (pctNum(a.yoy ?? a.mom) ?? 999) - (pctNum(b.yoy ?? b.mom) ?? 999);
+    if (sortMode === "chgDesc") return (pctNum(rankingChange(b)) ?? -999) - (pctNum(rankingChange(a)) ?? -999);
+    if (sortMode === "chgAsc") return (pctNum(rankingChange(a)) ?? 999) - (pctNum(rankingChange(b)) ?? 999);
     if (sortMode === "yieldDesc") return (b.rentYield ?? -1) - (a.rentYield ?? -1);
     if (sortMode === "ptiAsc") return (a.priceToIncome ?? 999) - (b.priceToIncome ?? 999);
     return (effectiveMetricValue(b) ?? -1e12) - (effectiveMetricValue(a) ?? -1e12);
@@ -23,8 +27,12 @@ function currentFilteredList(filterText = "") {
   });
   applyMicroLayerFilterDimming();
 
+  // A borrowed price may be useful for locating a named place or a saved
+  // selection. Repeating it for every child distorts the default ranking.
+  const includeParents = q || scopeMode === "fav";
   return sortPlaces(
-    places.filter(r => !(r.isDetail && r.dataLevel === "city") && Number.isFinite(effectiveMetricValue(r)) && placeMatchesActiveFilters(r, q, prov))
+    places.filter(r => !(r.isDetail && r.dataLevel === "city") && (includeParents || !isInherited(r)) &&
+      Number.isFinite(effectiveMetricValue(r)) && placeMatchesActiveFilters(r, q, prov))
   );
 }
 
@@ -65,7 +73,7 @@ function searchLoadedCommunities(queryLower) {
   for (const [slug, rec] of plateCommunitiesMemory) addItems(slug, rec.items);
   for (const [slug, entry] of Object.entries(xqBrowserCache.plates)) {
     if (!plateCommunitiesMemory.has(slug) && isFresh(entry)) {
-      addItems(slug, scaleCommunityItems(entry.items, streetMetaBySlug.get(slug)?.sf || 1));
+      addItems(slug, normalItems(entry.items));
     }
   }
   return hits.sort((a, b) => Number(b.exact) - Number(a.exact) ||
@@ -83,6 +91,16 @@ async function flyToCommunitySearchHit(hit, keepView = false) {
   const city = cityForSearch(hit.cityName);
   let r = districtKey ? await lookupDistrict(districtKey, hit.cityName) : null;
   if (token !== navigationRequest) return;
+  if (r && city && !hit.isXf && !hit.detail?.lng && !keepView && r.sk === districtKey) {
+    await ensureHomeCenters();
+    if (token !== navigationRequest) return;
+    const norm = normalizeCommName(hit.n);
+    const site = districtHome(r, norm);
+    const sample = verifiedNameMatch(fangNormByCity.get(hit.c)?.get(norm), districtKey);
+    if (site && sample?.sk === districtKey && sample.item.id === hit.id) {
+      return goToOsmHome({ ...site, city });
+    }
+  }
   // City-wide lists (e.g. *_list_pinggu) have no reliable plate association.
   if (r && meta.plateIdx >= 0) selectStreetPlate(r.id, meta.plateIdx, !keepView && !hit.detail?.lng);
   else {
@@ -96,7 +114,41 @@ async function flyToCommunitySearchHit(hit, keepView = false) {
   await inspectCommunityItem(r, dp, hit, !keepView);
 }
 
-let searchShardsWarmed = false;
+let searchCatalog = null, searchCatalogLoading = null, lastCatalogQuery = "";
+async function warmMatchingCities(q) {
+  const sig = provFilter.value + "/" + q;
+  if (lastCatalogQuery === sig) return;
+  lastCatalogQuery = sig;
+  if (q.length < 2) return;
+  if (!searchCatalog) {
+    searchCatalogLoading ||= loadAsset("data/china_community_names.json", j =>
+      j && typeof j === "object" && Object.entries(j).every(([k, v]) => PREWARMED_SHARD_CODES.has(k) && typeof v === "string"))
+      .finally(() => { searchCatalogLoading = null; });
+    searchCatalog = await searchCatalogLoading;
+    if (sig !== lastCatalogQuery) return;
+  }
+  const local = qualifiedName(q);
+  const choices = [];
+  for (const code of PREWARMED_SHARD_CODES) {
+    const city = communityCityNames.get(code);
+    if (!withinSearchProvince(city)) continue;
+    const same = local && local.city === cityForSearch(city);
+    const names = searchCatalog?.[code];
+    const needle = same ? local.name : q;
+    if (!names?.includes(needle) && !names?.includes(q) && !same) continue;
+    const exact = names && ("\n" + names + "\n").includes("\n" + needle + "\n");
+    choices.push({ code, rank: same ? 3 : exact ? 2 : 1 });
+  }
+  choices.sort((a,b) => b.rank - a.rank);
+  const missing = choices.slice(0, 6).filter(x => !cityShardCache.has(x.code));
+  if (!missing.length) return;
+  const loaded = await Promise.all(missing.map(x => ensureCityShard(x.code)));
+  if (sig !== lastCatalogQuery || q !== search.value.trim().toLowerCase()) return;
+  if (loaded.some(Boolean)) {
+    renderRows(search.value, true);
+    scheduleMicroLayerRefresh(60);
+  }
+}
 function renderRows(filterText = "", keepLimit = false) {
   if (!keepLimit) rowsRenderLimit = 120;
   searchClear.style.display = filterText ? "block" : "none";
@@ -104,12 +156,7 @@ function renderRows(filterText = "", keepLimit = false) {
   if (q.length >= 2 && !streetPlatesCache && !streetPlatesLoading) {
     ensureStreetPlatesLoaded().then(j => { if (j && search.value.trim()) renderRows(search.value); });
   }
-  if (q.length >= 2 && !searchShardsWarmed && typeof ensureCityShard === "function") {
-    searchShardsWarmed = true;
-    Promise.all([...PREWARMED_SHARD_CODES].map(c => ensureCityShard(c)))
-      .then(() => { if (search.value.trim().length >= 2) renderRows(search.value); });
-  }
-
+  warmMatchingCities(q);
   searchOsmNames(q);
   // The compact name index is present before any province geometry has been mounted.
   if (q.length >= 2) {
@@ -166,7 +213,7 @@ function renderRows(filterText = "", keepLimit = false) {
     (nearbyHits.length ? ` · ${nearbyHits.length} 地块` : "") +
     (metroHits.length ? ` + ${metroHits.length} 地铁站` : "") +
     (plateHits.length ? ` + ${plateHits.length} 街道` : "") +
-    (commHits.length ? ` + ${commHits.length} 小区` : (!plateHits.length && !metroHits.length ? `（${cfg.short}）` : ""));
+    (commHits.length ? ` + ${commHits.length} 小区` : (!plateHits.length && !metroHits.length ? (!q && scopeMode === "all" ? " · 不含沿用价" : `（${cfg.short}）`) : ""));
 
   const metroRowsHtml = metroHits.map((hit, idx) => {
     const lnTxt = hit.lines.slice(0, 2).map(l => l.n).join("/");
@@ -193,9 +240,9 @@ function renderRows(filterText = "", keepLimit = false) {
     '<div class="row plateHitRow" data-plate-hit="' + idx + '">' +
     '<span class="rankNum">街</span>' +
     '<span class="rowName"><small>' + escapeHtml(hit.city + "·" + hit.district.replace(/[区县市]$/, "")) + '</small>' + escapeHtml(hit.n) + "</span>" +
-    '<span class="levelBadge supplement">街道</span>' +
+    '<span class="levelBadge supplement">' + (hit.period ? '板块' : '目录参考') + '</span>' +
     '<span class="price">' + fmtWan(hit.p) + "</span>" +
-    '<span class="rowDelta">' + escapeHtml(hit.m || "--%") + "</span>" +
+    '<span class="rowDelta">' + escapeHtml(hit.m || hit.period || "月份不详") + "</span>" +
     '<span class="rowBtns"><button type="button" class="iconAct" data-plate-hit="' + idx + '">定位</button></span></div>'
   ).join("");
 
@@ -204,11 +251,27 @@ function renderRows(filterText = "", keepLimit = false) {
     ? '<button type="button" class="loadMoreBtn" data-load-more="1">展开更多区域（剩余 ' + fmt(remaining) + ' 个）</button>'
     : "";
 
-  const noMatches = !matched.length && !areaRows && !metroRowsHtml && !commRowsHtml && !plateRowsHtml;
+  // A name can be located without an observation for the current metric.
+  // Keep these rows out of the price ranking, filters, KPI and export.
+  const unpriced = !marketFilterCount && activeBin < 0 && q.length >= 2 ? places.filter(r =>
+    !(r.isDetail && r.dataLevel === "city") && !Number.isFinite(effectiveMetricValue(r)) &&
+    [r.name, r.alias].some(n => n && (r.city + n + "|" + r.city.replace(/市$/, "") + n).toLowerCase().includes(q)) &&
+    placeMatchesActiveFilters(r, q, provFilter.value)
+  ).sort((a, b) => a.name.length - b.name.length).slice(0, 6) : [];
+  const nameRows = unpriced.map(r => `<div class="row" data-id="${r.id}">
+    <span class="rankNum">区</span>
+    <span class="rowName"><small>${escapeHtml(r.city)}</small>${escapeHtml(r.name)}</span>
+    <span class="rowMissing">${r.priceType === "new-only" ? "仅有新房参考" : "暂无" + escapeHtml(cfg.short)}</span>
+    <span class="rowBtns"><button type="button" class="iconAct locBtn" data-id="${r.id}">定位</button></span></div>`).join("");
+  if (nameRows) document.getElementById("listSummary").textContent += " · 另有 " + unpriced.length + " 处可定位";
+  const estateRows = estateSearchRows(q);
+  const noMatches = !estateRows && !matched.length && !nameRows && !areaRows && !metroRowsHtml && !commRowsHtml && !plateRowsHtml;
   const empty = noMatches ? '<div class="noResults"><b>没有匹配结果</b><p>试试省市或区县全名，也可以缩短小区名称，或清除筛选条件。</p><button type="button" data-clear-all>清除筛选</button></div>' : "";
-  rows.innerHTML = empty + commRowsHtml + areaRows + plateRowsHtml + metroRowsHtml + visibleRows.map((r, idx) => {
+  rows.innerHTML = empty + nameRows + estateRows + commRowsHtml + areaRows + plateRowsHtml + metroRowsHtml + visibleRows.map((r, idx) => {
     const val = effectiveMetricValue(r);
-    const chgRaw = metricMode === "yoy" ? (r.mom || "--%") : (r.yoy || r.mom || "--%");
+    const showMom = metricMode === "yoy";
+    const chgRaw = showMom ? r.mom : rankingChange(r);
+    const chgTitle = showMom ? "二手房环比" : metricMode === "newPrice" ? "新房同比" : "二手房同比";
     const chgN = pctNum(chgRaw);
     const chgCls = chgN > 0 ? "rowDelta up" : chgN < 0 ? "rowDelta down" : "rowDelta";
     const inCmp = compareIds.includes(r.id);
@@ -218,7 +281,8 @@ function renderRows(filterText = "", keepLimit = false) {
       '<span class="rowName">' + displayName + "</span>" +
       '<span class="' + levelClass(r) + '">' + levelText(r).slice(0, 2) + "</span>" +
       '<span class="price">' + (val !== null ? cfg.fmtMap(val) : "--") + "</span>" +
-      '<span class="' + chgCls + '">' + escapeHtml(chgRaw) + "</span>" +
+      '<span class="' + chgCls + '" title="' + chgTitle + '">' +
+        (chgN == null ? "—" : '<span class="visuallyHidden">' + chgTitle + '</span>' + escapeHtml(chgRaw)) + "</span>" +
       '<span class="rowBtns">' +
         '<button type="button" class="iconAct cmpBtn' + (inCmp ? " inCompare" : "") + '" data-id="' + r.id + '" title="加入或移出对比" aria-pressed="' + inCmp + '">对比</button>' +
         '<button type="button" class="iconAct locBtn" data-id="' + r.id + '" title="地图飞往该区域">定位</button>' +
@@ -229,6 +293,8 @@ function renderRows(filterText = "", keepLimit = false) {
 // Single delegated click listener on #rows (eliminates 1,800 per-row closures & querySelectors)
 rows.addEventListener("click", e => {
   if (e.target.closest("[data-clear-all]")) { clearAllFilters(); return; }
+  const refHit = e.target.closest("[data-estate-row]");
+  if (refHit) { showEstateByIndex(refHit.dataset.estateRow); return; }
   const osmHit = e.target.closest("[data-osm-way]");
   if (osmHit) {
     const hit = osmSearchHits.find(h => String(h.id) === osmHit.dataset.osmWay);
@@ -241,10 +307,10 @@ rows.addEventListener("click", e => {
   if (metroEl) {
     const hit = lastRowMetroHits[Number(metroEl.dataset.metroHit)];
     if (hit) {
-      navigationRequest++;
-      if (typeof metroVisible !== "undefined" && !metroVisible && toggleMetroButton) toggleMetroButton.click();
-      focusLonLat(hit.lon, hit.lat, Math.max(state.scale, 440), true);
-      showToast(`已定位 ${hit.city}·${typeof fmtMetroStationTitle === "function" ? fmtMetroStationTitle(hit.name) : hit.name + "站"}`);
+      clearTimeout(searchDebounce);
+      search.value = "";
+      renderRows("");
+      visitStation(hit.mKey);
     }
     return;
   }

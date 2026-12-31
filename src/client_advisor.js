@@ -82,7 +82,7 @@ function housingSummary(r, isRent) {
   const targetPrice = xq?.price || compound?.unitPrice || plate?.p || r.price;
   const targetName = xq?.name || compound?.name || plate?.n || (r.city === r.name ? r.name : r.city + r.name);
   const estimated = !!compound || (!xq?.price && !plate?.p && isInherited(r));
-  const verdict = isRent ? "租金推算" : (estimated ? "估算参考" : "挂牌参考");
+  const verdict = isRent ? "租金推算" : (estimated ? "估算参考" : "平台参考");
   const verdictCls = estimated ? "levelBadge inherited" : "levelBadge district";
   const cards = [];
   const layout = RENT_LAYOUTS[rentLayout];
@@ -92,10 +92,13 @@ function housingSummary(r, isRent) {
   const monthlyPayment = Math.round(calcMonthlyPayment(targetPrice * area * (1 - calcDown), calcRate, 30));
   const assumptions = `首付 ${Math.round(calcDown * 100)}%，年利率 ${calcRate}%，30 年等额本息。未计税费及其他持有成本。`;
   if (isRent && monthlyRent) {
+    const quote = !xq?.estRentYield && r.stat?.lease;
     const basis = xq?.estRentYield ? "小区样本" : r.rentYield ? "区域参考" : cityOf(r)?.rentYield ? "所在城市" : "全国城市中位数";
     cards.push({
       icon: "cash", tag: layout.label, title: `估算月租 ¥${fmt(monthlyRent)}`,
-      detail: `按 ${area}㎡ 等效面积、${basis}年租金回报率 ${annualYield.toFixed(2)}% 推算。若押一付三，首次需约 ¥${fmt(monthlyRent * 4)}，另核实中介等费用。`,
+      detail: (quote ? `按 ${quote.area}住宅月租单价与 ${area}㎡ 等效面积折算。` :
+        `按 ${area}㎡ 等效面积、${basis}年租金回报率 ${annualYield.toFixed(2)}% 推算。`) +
+        `若押一付三，首次需约 ¥${fmt(monthlyRent * 4)}，另核实中介等费用。`,
     }, {
       icon: "val", tag: "现金流", title: `相同面积购房月供约 ¥${fmt(monthlyPayment)}`,
       detail: assumptions + "月供含归还本金，不能直接视作租金成本。",
@@ -111,10 +114,10 @@ function housingSummary(r, isRent) {
       cards.push({ icon: "val", tag: "区域对照",
         title: `较${reference.n}均价${relative > 0 ? "高" : "低"} ${Math.abs(relative).toFixed(1)}%`,
         detail: `参考单价 ${fmt(targetPrice)} 元/㎡，对照均价 ${fmt(reference.p)} 元/㎡。户型、楼龄、装修等差异未调整。` });
-    } else if (r.newPrice) {
-      const gap = r.newPrice - r.price;
-      cards.push({ icon: "spread", tag: "一二手价差",
-        title: `新房${r.newPriceEstimated ? "估算" : "参考"}均价${gap >= 0 ? "高" : "低"} ${fmt(Math.abs(gap))} 元/㎡`,
+    } else if (r.paired) {
+      const gap = r.paired[2] - r.paired[1];
+      cards.push({ icon: "spread", tag: r.paired[0] + " 同月价差",
+        title: `新房参考均价${gap >= 0 ? "高" : "低"} ${fmt(Math.abs(gap))} 元/㎡`,
         detail: "请比较具体楼盘的位置、面积、交付时间和实际可选房源。" });
     }
   }
@@ -287,12 +290,12 @@ function renderBuyingAdviceUI(r) {
 
       const contextPacket = {
         intent: isRent ? "租房居住" : "买房置业",
-        limitations: "价格为挂牌或估算，租金为推算，距离为直线距离，样本不完整。禁止推断成交、学区资格、实际行程或收益。",
+        limitations: "价格为挂牌或估算，租金为推算，距离为直线距离，样本不完整。禁止推断成交、入学资格、实际行程、窗景、污染、噪声等级或收益。",
         source: r.source, priceDate: r.priceDate, inherited: isInherited(r), newPriceEstimated: !!r.newPriceEstimated,
         region: { province: r.province, city: cityNameFor(r), name: r.name, resalePrice: r.price, newPrice: r.newPrice, yoy: r.yoy, rentYield: r.rentYield, estMonthlyRent2BR: typeof estPlaceMonthlyRent === "function" ? estPlaceMonthlyRent(r, "two") : null, priceToIncome: r.priceToIncome, drawdownFromPeakPct: r.drawdownPct },
         selectedStreetPlate: selectedPlateInfo?.distId === r.id ? { name: selectedPlateInfo.n, price: selectedPlateInfo.p, mom: selectedPlateInfo.m } : null,
         topCommunitiesInPlate: activePlateCommunities.slice(0, 8).map(c => ({ name: c.n, price: c.p, mom: c.m })),
-        selectedCommunity: selectedCommunityDetail ? { name: selectedCommunityDetail.name, price: selectedCommunityDetail.price, year: selectedCommunityDetail.year, plotRatio: selectedCommunityDetail.plotRatio, greenRate: selectedCommunityDetail.greenRate, archType: selectedCommunityDetail.archType, water: selectedCommunityDetail.water, power: selectedCommunityDetail.power, parking: selectedCommunityDetail.parking, parkingCount: selectedCommunityDetail.parkingCount, households: selectedCommunityDetail.households, subScores: selectedCommunityDetail.subScores, propertyFee: selectedCommunityDetail.propertyFee, estRentYield: selectedCommunityDetail.estRentYield, livingCircle1200m: selectedCommunityDetail.lng && selectedCommunityDetail.lat ? queryNearbyLivingCircle(selectedCommunityDetail.lng, selectedCommunityDetail.lat, 1.2) : null } : null,
+        selectedCommunity: selectedCommunityDetail ? { name: selectedCommunityDetail.name, price: selectedCommunityDetail.price, year: selectedCommunityDetail.year, plotRatio: selectedCommunityDetail.plotRatio, greenRate: selectedCommunityDetail.greenRate, archType: selectedCommunityDetail.archType, water: selectedCommunityDetail.water, power: selectedCommunityDetail.power, parking: selectedCommunityDetail.parking, parkingCount: selectedCommunityDetail.parkingCount, households: selectedCommunityDetail.households, subScores: selectedCommunityDetail.subScores, propertyFee: selectedCommunityDetail.propertyFee, estRentYield: selectedCommunityDetail.estRentYield, livingCircle1200m: selectedCommunityDetail.lng && selectedCommunityDetail.lat ? livingSummaryForAdvisor(selectedCommunityDetail.lng, selectedCommunityDetail.lat) : null } : null,
         nearbyAreas25km: (diag.alts || []).map(a => ({ name: `${a.cand.city}${a.cand.name}`, distKm: Number(a.dKm.toFixed(1)), price: a.cand.price, savePct: a.savePct })),
       };
 

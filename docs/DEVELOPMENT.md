@@ -21,30 +21,48 @@ npm start
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run build:ui` | 只改界面时快速重建全国入口，复用已有省级分片和地名索引 |
+| `npm run build:ui` | 重建全国入口，输入或产物摘要变化时自动重建省级分片和位置索引。缓存位于 `.atlas-cache/layers` |
 | `npm run build:china` | 完整重建全国地图和省级分片 |
 | `npm run build` | 用仓库快照生成全国地图、区域跳转页、大湾区 SVG 和 HTML，不抓取行情 |
 | `npm run build:poster` | 用浏览器校验大湾区 SVG、文字边界和重叠，再导出 3600 × 2640 PNG。SVG 有变动时执行 |
 | `npm run lint` | 校验脚本和最终拼接顺序，报告源文件行号 |
 | `npm test` | 价格与日期、解析器、几何、故障回退、本机服务和 Worker 测试 |
 | `npm run check` | 校验生成 HTML、边界环、样本、来源、地块和索引的一致性 |
+| `python -X utf8 -m unittest discover -s tests -p "test_*.py"` | 离线复核统计表、地区归属和缓存保护。未安装下方 OSM 依赖时跳过提取测试 |
+| `npm run evaluate` | 隐藏目标小区和整板块分别检验估算误差。与平台样本对照，结果也会随全国地图构建写入读图指南 |
+| `npm run evaluate:colors` | 比较深圳、广州、北京平移前后同 ID、同价格地块的实际填色。`-- --slow` 会额外延迟区县、板块和小区响应。`common` 为可比地块数，`changed` 为换色数，`cuts` 为变化的边界条数之和 |
 | `npm run test:ui` | 在干净上下文中运行 Playwright。可追加 `-- search.spec.js` 等缩小范围 |
 | `npm run stage` | 按白名单复制文件到 `_site/`，拒绝混入未知文件 |
 
-提交前依次执行 `lint`、`test`、完整 `build`、必要时 `build:poster`、`check`、`test:ui`、`stage`。查看 `git diff --stat` 和 `git diff --check`，连同生成文件提交。手动检查一次实际地块。测试用的矩形不能代表各地实际覆盖。
+提交前执行 `lint`、`test`、Python 单测、完整 `build`、必要时 `build:poster`、`check`、`evaluate`、`test:ui`、`stage`。查看 `git diff --stat` 和 `git diff --check`，连同生成文件提交。手动检查一次实际地块。测试用的矩形不能代表各地实际覆盖。
 
 ## 更新行情
 
-在干净的分支或隔离副本中运行。刷新会写入 `data/`，耗时和结果取决于上游。运行结束后检查变化，再执行完整构建。
+在干净分支或隔离副本中操作。常规渲染完全使用本地快照，刷新脚本会联网并写入 `data/`。可在 Python 3.12+ 虚拟环境安装公开表格解析依赖。
 
 ```sh
-node scripts/update-weekly-data.js
+python -m pip install --no-deps --only-binary=:all: --require-hashes -r scripts/requirements-estates.txt
+node scripts/update-weekly-data.js --public-markets
 ```
 
-- 默认更新全国、粤港澳和京津冀。附加 `--skip-china` 只处理后两者，`--generate` 在最后额外构建页面。
-- `scripts/update-china-data.js` 合并城市、区县和趋势，依次调用 `update-district-fundamentals.js`、`update-street-plates.js`、`update-community-shards.js`。三项也可单独运行。已有小区分片可能被复用。新增预热城市须同步 `scripts/lib/cities.js`、分片和发布清单。
-- 查看 `metadata.pausedSources`、`metadata.reviewChanges`、错误数组、采集日期和样本数。验证码、限流和连续故障会暂停该来源。一次成功构建不代表所有源都已更新。排查解析器优先使用脱敏样例，避免反复访问受限来源。
-- 街道名录可用 `ATLAS_LEVEL4_CSV` 指定，未指定时查找根目录 `ok_data_level4.csv`。板块更新脚本的 `--force` 用于主动刷新。不要把名录当作挂牌样本。
+- 周更先处理全国数据及国家统计局指数，再处理粤港澳和京津冀快照。`--public-markets` 还刷新轨道、港澳台统计、港澳楼盘及地方住建表。省略此项可仅执行常规行情更新。`--skip-china` 仅更新两个区域快照，`--generate` 在末尾构建页面。
+- `update-china-data.js` 合并城市、区县、走势并调用 `update-district-fundamentals.js`。`update-street-plates.js` 维护板块索引，街道名录可用 `ATLAS_LEVEL4_CSV` 指定。`update-community-shards.js --rotate` 按旧页优先轮换，每轮上限 2,000 页或 60 分钟。遇到验证码或限流就停止相关来源，保留可用记录与原始日期。
+- 核对 `metadata.pausedSources`、`metadata.reviewChanges`、错误数组及每个来源的有效条数。比较价格时检查实际统计期、所属省市和来源。构建成功不能证明来源已更新。
+
+### 分项维护
+
+以下命令从仓库根目录执行。网络复核只对需要的来源进行，解析问题先用本地样本复现。
+
+| 命令 | 用途 |
+| --- | --- |
+| `node scripts/update-official-indices.js` | 更新国家统计局 70 城指数，核对新房、二手和面积分组 |
+| `python -X utf8 scripts/update-regional-statistics.py --strict` | 发布港澳台统计。澳门新一期价格、租金可分别传 `--macao-url`、`--macao-rent-url` 指定政府公告。历史页可用 `--macao-archive 目录` 补录 |
+| `python -X utf8 scripts/update-public-estates.py --strict` | 港澳楼盘。加 `--municipal` 改为东莞、珠海。两个 Python 更新脚本均支持 `--input 目录` 重放本地资料、`--output 文件` 输出候选表 |
+| `node scripts/update-community-shards.js --expand --out=../candidate --limit=100` | 隔离检查候选小区分片。按需指定 `--cities=sz,gz`。`--from=../candidate` 只用于已核对且覆盖完整城市清单的目录，导入时重建板块与名称索引 |
+| `node scripts/import-shenzhen-rents.js ../sz-text ../sz.json` | 仅用于核对深圳 2022 年历史版。输入 UTF-8 可见文本，`guide.txt` 为使用指引，`districts.txt` 为十区总图，每个原图分区名另存同名 `.txt`，如 `南山区.txt`。街道名及三类价格各占一行。校验通过后更新 `data/shenzhen_rents_2022.json`，不随周更改年份 |
+| `node scripts/import-guangzhou-rents.js ../reviewed.ndjson ../gz.json` | 导入人工复核的广州 2025 年数字表。每行 `[PDF页码,楼盘名,数值1,数值2,数值3]`，按原表列序，空单元格填 `null`。核对 11 区及重复楼名后更新 `data/guangzhou_rents_2025.json`。换年度先核对页码、列含义和来源链接 |
+
+脚本路径均在 `scripts/`。改城市清单时同步 `scripts/lib/cities.js`、`data/communities/` 和发布清单。未确认月份的目录价不能补入小区估算。对季度表和半年表也要保留原期次，避免与月表重复统计。
 
 ## 更新地图
 
@@ -52,16 +70,17 @@ node scripts/update-weekly-data.js
 
 - `node scripts/update-china-geo.js` 补齐行政区文件。`--force` 会主动刷新适用的城市边界。已有更细的台湾乡镇文件保留。
 - `node scripts/build-watertight-geo.js` 从 `ATLAS_GEOMETRY_CSV` 或根目录 `ok_geo.csv` 构建边界。台湾乡镇另可指定 `ATLAS_TOWNS_GEOJSON`。常规构建只使用已提交的边界。
-- `node scripts/update-metro-data.js` 单独更新轨道快照。覆盖明显下降时中止，先核对上游数据结构。
-- 地块更新需要 Python 和 `osmium`，本次使用 `osmium==4.4.0`。从 [Geofabrik 中国提取页](https://download.geofabrik.de/asia/china.html) 取得 PBF，先在虚拟环境中生成到仓库外的新目录。
+- `node scripts/update-metro-data.js` 更新线路、站序和停用标记，`--input 目录` 重放本地快照。检查支线、环线和跨城站点，覆盖明显下降则保留旧表。
+- `python -X utf8 scripts/import-macao-locations.py --out ../new-mo` 使用统计暨普查局统计分区和楼宇资料生成澳门定位。需要 `shapely==2.1.2`、`pyproj==3.8.0`。原坐标按本地投影转换，按区和名称核对。核对范围及离散同名点后，分别更新 `data/geo/mo-statistical-zones.json` 与 `data/macau_estate_places.json`。
+- 从 [Geofabrik 中国提取页](https://download.geofabrik.de/asia/china.html)取得 PBF，核对发布时间和校验值。在虚拟环境将数据生成到仓库外的**新目录**。`--cache` 可省略，指定时须在输出目录外，仅接受新库或本工具创建的缓存，按文件指纹及提取规则判断能否复用。
 
 ```sh
-python -m pip install osmium==4.4.0
-python scripts/build-osm.py ../china-latest.osm.pbf --out ../new-osm
+python -m pip install osmium==4.4.0 shapely==2.1.2 numpy==2.4.6
+python scripts/build-osm.py ../china-latest.osm.pbf --out ../new-osm --cache ../stage.sqlite
 node -e "console.log(require('./scripts/lib/check-osm').checkOsm('../new-osm'))"
 ```
 
-核对 `index.json` 的日期、数量、体积及多个城市的几何。通过后只替换 `data/osm/` 下本批次的 JSON 文件，保留并更新 [LICENSE.md](../data/osm/LICENSE.md)。执行完整的 `npm run build`，`scripts/lib/places.js` 会从地块分片和当前区县边界重建 `places.json`。运行 `npm run check` 核对地名、时间和坐标。清理旧版多余文件前先确认文件名和路径。名称分组、坐标和编码规则变动要同步 `src/client_osm.js`、检查器与回归用例。
+比对 `index.json` 的时间、要素数量、分片范围和体积。抽查内洞、多片用地、同名地块及周边道路。通过后替换 `data/osm/` 下对应批次的 JSON，核对旧分片是否多余，更新 [LICENSE.md](../data/osm/LICENSE.md)。完整 `npm run build` 会从住宅、地名和区域边界生成 `places.json`、`home-centers.json` 和 `estate-centers.json` 等索引。`npm run check` 再核对时间、坐标和跨表引用。编码变更同步 `src/micro_geo.js`、加载器、检查器与回归测试。
 
 ## 发布
 

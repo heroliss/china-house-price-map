@@ -166,14 +166,10 @@ async function searchCommutePoiCandidates(q, useFallback = true) {
   await Promise.all([ensureStreetPlatesLoaded(), ensureMetroLoaded(), ensureStreetPlaces()]);
   const normalized = query.replace(/[·\s]/g, "").replace(/站$/, "");
   if (!normalized) return [];
-  for (const city of metroNetworkCache?.cities || []) {
-    for (const station of city.stations) {
-      const cityName = city.c.replace(/市$/, "");
-      const stationName = station.n.replace(/站$/, "");
-      if (normalized === stationName || normalized === cityName + stationName || normalized === cityName + "市" + stationName) {
-        results.push({ name: cityName + "·" + station.n, sub: "地铁站", lon: station.p[0], lat: station.p[1] });
-      }
-    }
+  for (const station of stationFacilities()?.nodes || []) {
+    const name = station.name.replace(/站$/, "");
+    const city = station.cities.find(c => normalized === name || normalized === c + name || normalized === c + "市" + name);
+    if (city) results.push({ name: city + "·" + station.name, sub: "轨道站点", lon: station.lon, lat: station.lat });
   }
   if (results.length) return results.slice(0, 5);
   const plates = plateSearchIndex.filter(h => h.n === normalized || h.city + h.n === normalized || h.city + "市" + h.n === normalized).slice(0, 5);

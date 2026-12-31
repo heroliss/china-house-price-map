@@ -3,14 +3,19 @@ const path = require("path");
 const { buildTopologicalLayerPaths } = require("./topo_simplify");
 
 const { BUILTIN_CITY_CODES, PREWARM_CITIES } = require("../scripts/lib/cities");
-const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive"]
+const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout"]
   .map(name => "styles/" + name + ".css");
 // One classic script. Keep initialization in dependency order and boot last.
 const CLIENT_FILES = [
   "xiaoqu_parser.js",
   "micro_geo.js",
+  "osm_geometry.js",
+  "osm_lines.js",
   "map_geometry.js",
   "atlas_math.js",
+  "community_math.js",
+  "estate_math.js",
+  "metro_math.js",
   "client_data.js",
   "client_layers.js",
   "client_osm.js",
@@ -19,17 +24,33 @@ const CLIENT_FILES = [
   "client_share.js",
   "client_trends.js",
   "client_communities.js",
+  "client_home_anchors.js",
+  "client_facility_areas.js",
+  "client_context.js",
+  "client_lines.js",
+  "client_landmarks.js",
+  "client_scout.js",
+  "client_distance_filters.js",
   "client_nearby.js",
   "client_hydration.js",
   "client_parcels.js",
   "client_metro.js",
+  "client_rail_stops.js",
   "client_xiaoqu_advisor.js",
   "client_advisor.js",
   "client_matchmaker_ux.js",
   "client_commute.js",
   "client_state.js",
+  "client_stability.js",
   "client_scale.js",
   "client_filters.js",
+  "client_official.js",
+  "municipal_math.js",
+  "client_local_reports.js",
+  "client_rent_guides.js",
+  "client_estates.js",
+  "client_home_compare.js",
+  "client_site_picker.js",
   "client_dossier.js",
   "client_display.js",
   "client_projection.js",
@@ -312,12 +333,27 @@ function regionMetadata(record, defaultDataLevel = "") {
   addPresentField(metadata, "newQuality", record?.newQuality);
   addPresentField(metadata, "resaleSource", record?.resaleSource);
   addPresentField(metadata, "resaleQuality", record?.resaleQuality);
-  addPresentField(metadata, "rawSourcePrice", record?.rawSourcePrice);
-  addPresentField(metadata, "rawNewPrice", record?.rawNewPrice);
-  addPresentField(metadata, "calibrationFactor", record?.calibrationFactor);
+  addPresentField(metadata, "period", record?.period);
+  addPresentField(metadata, "oldPeriod", record?.oldPeriod);
+  addPresentField(metadata, "newPeriod", record?.newPeriod);
+  addPresentField(metadata, "newUrl", record?.newUrl);
+  addPresentField(metadata, "paired", record?.paired);
+  addPresentField(metadata, "review", record?.review);
+  addPresentField(metadata, "newReview", record?.newReview);
+  if (record?.alternate) {
+    const { at, ...other } = record.alternate;
+    metadata.alternate = { ...other, date: formatBeijingTime(at).slice(0, 10) };
+  }
+  if (record?.period && /^https:\/\/(?:fangjia\.gotohui\.com\/fjdata-\d+|m\.fang\.com\/fangjia\/[a-z0-9]+_list_\d+\/)$/.test(record.url)) {
+    addPresentField(metadata, "marketUrl", record.url);
+  }
+  addPresentField(metadata, "fallbackPrice", record?.fallbackPrice);
+  if (record?.fallbackDate) addPresentField(metadata, "fallbackDate", formatBeijingTime(record.fallbackDate).slice(0, 10));
+  if (record?.newAt) addPresentField(metadata, "newDate", formatBeijingTime(record.newAt).slice(0, 10));
+  addPresentField(metadata, "stat", record?.stat);
   addPresentField(metadata, "realDistFund", Boolean(record?.realDistrictFundamentals));
-  addPresentField(metadata, "priceDate", record?.fetchedAt?.slice(0, 10));
-  if (record?.fundamentalsAt) addPresentField(metadata, "fundDate", record.fundamentalsAt.slice(0, 10));
+  if (record?.fetchedAt) addPresentField(metadata, "priceDate", formatBeijingTime(record.fetchedAt).slice(0, 10));
+  if (record?.fundamentalsAt) addPresentField(metadata, "fundDate", formatBeijingTime(record.fundamentalsAt).slice(0, 10));
   addPresentField(metadata, "inherited", Boolean(record?.inheritedCityAverage));
   addPresentField(metadata, "supplemental", Boolean(record?.supplemental));
   return metadata;
@@ -537,10 +573,14 @@ ${readSources(STYLES)}
           <button type="button" data-fill-mode="steps" class="scaleModeBtn">分档</button>
           <button type="button" data-fill-mode="smooth" class="scaleModeBtn">渐变</button>
         </div></div>
-        <label class="estimateSwitch"><input type="checkbox" id="showEstimates" checked><span>显示周边估算的小区 <small>≈</small></span></label>
+        <label class="estimateSwitch"><input type="checkbox" id="showEstimates" checked><span>显示无平台样本的小区估算 <small>≈</small></span></label>
+        <label class="estimateSwitch childSwitch" title="附近没有可定位的价格样本或板块时，沿用所属区域的参考价格"><input type="checkbox" id="showRegional" checked><span>包含仅有区域参考价的小区</span></label>
+        <label class="estimateSwitch"><input type="checkbox" id="showOutlines" checked><span>无价住宅轮廓 <small>灰色</small></span></label>
+        <label class="estimateSwitch"><input type="checkbox" id="showBackdrop" checked><span>公园、水域及工业等用地</span></label>
+        <label class="estimateSwitch"><input type="checkbox" id="showLines" checked><span>干道、铁路与水岸</span></label>
         <label class="estimateSwitch"><input type="checkbox" id="liveExtras"><span>联网补充小区和配套</span></label>
         <p class="layerHelp" id="extrasHint"></p>
-        <p class="layerNote">0% 只留边界。自动淡出会在小区密集时减弱区域底色。开关道路底图时分别记住区域设置。</p>
+        <p class="layerNote">0% 只留边界。自动淡出会在住宅轮廓密集时减弱区域底色。开关道路底图时分别记住区域设置。</p>
         <div class="bgSegRow"><span>区域底色</span><div class="bgSegBtns" role="group" aria-label="区域背景底色模式"><button type="button" id="bgModeAuto" class="scaleModeBtn active" title="放大至局部小区层级时自动淡出大区背景色">自动淡出</button><button type="button" id="bgModeMicro" class="scaleModeBtn" title="隐藏大区域底色，仅突出小区与配套颜色">仅小区色</button><button type="button" id="bgModeMacro" class="scaleModeBtn" title="放大时也始终保留区县与街道背景色">保留底色</button></div></div>
         <div class="bgSegRow"><span>底图风格</span><div class="bgSegBtns" style="grid-template-columns:repeat(2,1fr)" role="group" aria-label="底图配色风格"><button type="button" id="tileStyleClean" class="scaleModeBtn active" title="腾讯地图，随明暗主题切换">清爽素雅</button><button type="button" id="tileStyleAmap" class="scaleModeBtn" title="经典高德道路底图配色">高德标准</button></div></div>
         <div class="popDivider"></div>
@@ -617,7 +657,7 @@ ${readSources(STYLES)}
     </div>
     <div class="hudSubStack">
       <div class="metricTabs" role="tablist" aria-label="地图指标切换">
-        <button class="metricTab active" role="tab" aria-selected="true" data-metric="resale" title="各地二手商品住宅挂牌参考均价">二手挂牌</button>
+        <button class="metricTab active" role="tab" aria-selected="true" data-metric="resale" title="各地二手住宅参考均价，月度样本优先">二手参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="newPrice" title="各地在售新建住宅参考均价">新房均价</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="按所选租住户型估算整月房租（元/月）">月租参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="yoy" title="与去年同期相比的房价涨跌幅">同比涨跌</button>
@@ -650,6 +690,63 @@ ${readSources(STYLES)}
       <button type="button" id="tlModeBtn" class="miniBtn" title="切换显示当月绝对均价或较首月累计涨跌幅">当月均价</button>
       <button type="button" id="tlCloseBtn" class="linkBtn" title="退出时光轴回放">退出</button>
     </div>
+    <div id="scoutAnchor" hidden>
+      <div id="scoutDock" class="hudCard" role="group" aria-label="选房工具">
+        <button type="button" id="scoutToggle" aria-controls="scoutPanel" aria-expanded="false" title="按类别筛选选房周边">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.6"/></svg>
+          <span id="scoutLabel">选房周边</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <button type="button" id="distanceReset" hidden>清除条件</button>
+        <button type="button" id="coverageToggle" aria-pressed="false" aria-controls="coverageLegend" title="区分平台样本、估算与没有价格的住宅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></svg>数据覆盖
+        </button>
+        <button type="button" id="pickSite" title="没找到小区时，选一个位置查看周边并加入对比" aria-label="自选看房点" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="1.5"/></svg><span>选点</span>
+        </button>
+        <button type="button" id="retryNearby" hidden title="重新加载未能读取的地图数据" aria-label="重试加载周边数据">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0 0 4"/></svg><span>重试</span>
+        </button>
+      </div>
+      <button type="button" id="estateLauncher" class="hudCard" hidden aria-haspopup="dialog"></button>
+      <div id="pickToolbar" class="hudCard" hidden>
+        <span>点地图，或移动到准星处</span>
+        <button type="button" class="miniBtn" id="pickCenter">选中心</button>
+        <button type="button" class="linkBtn" id="pickCancel">取消</button>
+      </div>
+      <div id="pickTarget" aria-hidden="true" hidden>
+        <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="11"/><path d="M20 1v12m0 14v12M1 20h12m14 0h12"/><circle cx="20" cy="20" r="1.5"/></svg>
+      </div>
+      <section id="scoutPanel" class="scoutSheet hudCard" aria-label="选房周边" hidden>
+        <div class="scoutHead"><b>选房周边</b><button type="button" class="linkBtn" id="shareViewport" aria-haspopup="dialog">分享视野</button><button type="button" id="scoutClose" class="linkBtn">收起</button></div>
+        <div id="scoutGroups" role="group" aria-label="周边类别"></div>
+        <div id="distanceChips" hidden></div>
+        <select id="scoutKind" aria-label="选择具体设施"></select>
+        <div id="distanceControls" hidden>
+          <select id="distanceMode" aria-label="靠近或排除已标近邻">
+            <option value="include">靠近</option><option value="exclude">避开已标</option>
+          </select>
+          <select id="distanceRadius" aria-label="小区到设施的筛选半径"></select>
+          <button type="button" id="distanceAdd">筛附近小区</button>
+        </div>
+        <p id="distanceNote" hidden></p>
+        <div class="scoutHead"><span id="scoutSummary"></span><button type="button" id="scoutEnable" class="linkBtn" hidden>开启标注</button></div>
+        <div id="scoutList"></div>
+        <div id="scoutLines" hidden></div>
+        <p id="scoutNote"></p>
+      </section>
+      <section id="featureInfo" class="scoutSheet hudCard" tabindex="-1" aria-label="地图要素详情" hidden>
+        <div class="scoutHead" id="featureHead"><span id="featureType"></span>
+          <select id="stationRadius" aria-label="按本站直线距离筛小区" title="按本站直线距离筛小区，沿线切换车站时同步更新" hidden></select>
+          <button type="button" id="featureClose" class="linkBtn">关闭</button></div>
+        <h3 id="featureTitle"></h3>
+        <div id="stationTrip" hidden></div>
+        <p id="featureSummary"></p>
+        <div id="featureNearby"></div>
+        <div class="scoutHead"><a id="featureSource" target="_blank" rel="noopener noreferrer">OSM 原记录 ↗</a>
+          <button type="button" id="featureCommute" class="linkBtn">设为通勤起点</button>
+          <button type="button" id="featureCenter" class="linkBtn">移到中心</button></div>
+      </section>
+    </div>
     <svg id="map" tabindex="0" role="group" aria-label="房价地图，方向键平移，加减键缩放，R 键回到全国" viewBox="${mapViewBox.x.toFixed(1)} ${mapViewBox.y.toFixed(1)} ${mapViewBox.w.toFixed(1)} ${mapViewBox.h.toFixed(1)}" preserveAspectRatio="xMidYMid meet">
       <g id="viewport">
         <g id="tileLayerA" class="tileBuffer active"></g>
@@ -660,6 +757,8 @@ ${readSources(STYLES)}
           <defs id="streetZoneDefs"></defs>
           <g id="streetZoneLayer"></g>
         </g>
+        <g id="contextLayer"></g>
+        <g id="lineLayer" pointer-events="none"></g>
         <g id="microFootprintLayer"></g>
         <g id="cityBoundaries">${cityBoundaries.map(r => `<path id="${r.id}" class="cityBoundary" d="${r.d}"></path>`).join("")}</g>
         <g id="detailBoundaries"></g>
@@ -680,22 +779,43 @@ ${readSources(STYLES)}
         <g id="metroStationLayer"></g>
         <g id="streetPlateLayer"></g>
         <g id="communityPinLayer"></g>
+        <g id="estateMarkers"></g>
+        <g id="poiFocusLayer" pointer-events="none"></g>
+        <g id="siteMarkerLayer" pointer-events="none"></g>
         <g id="commuteOriginLayer"></g>
       </g>
     </svg>
 
+    <section id="coverageLegend" class="hudCard" aria-label="数据覆盖图例" hidden>
+      <div class="scoutHead"><b>住宅数据覆盖</b><button type="button" id="coverageClose" class="linkBtn">返回价格</button></div>
+      <div class="coverageGrid">
+        <span class="hasSample">平台样本 <b id="coverageSample"></b></span><span class="hasEstimate">周边估算 <b id="coverageEst"></b></span>
+        <span class="hasRegional">区域参考 <b id="coverageRegional"></b></span>
+        <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
+        <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
+      </div>
+      <div id="coverageStatus"></div>
+    </section>
     <div class="legend hudCard">
       <div class="legendHead">
         <button type="button" id="legendToggle" aria-expanded="false" title="展开色阶设置"><span id="scaleModeText">智能色阶</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
-        <span id="legendTitle" class="legendTitle">二手住宅挂牌均价（万/㎡）</span>
+        <span id="legendTitle" class="legendTitle">二手住宅参考均价（万/㎡）</span>
         <div class="scaleModeBar" role="group" aria-label="色阶模式">
-          <button type="button" id="scaleModeAuto" class="scaleModeBtn active" title="宏观视角保持全国统一标尺，放大至城/区/街道/小区自动按画面分位拉开8档高对比色差">智能</button>
+          <button type="button" id="scaleModeAuto" class="scaleModeBtn active" title="放大后按附近的价格分布调整，相邻视野可共用分档">智能</button>
           <button type="button" id="scaleModeViewport" class="scaleModeBtn" title="在任意缩放层级按当前视野首尾分位最大化拉开色差（点击可重新贴合当前画面）">局部</button>
           <button type="button" id="scaleModeGlobal" class="scaleModeBtn" title="锁定全国统一固定色阶，便于跨城同标尺对比">全国</button>
           <button type="button" id="toggleRangeDim" class="scaleModeBtn" title="开启后将在地图置灰超出下方双滑块区间外的区域与小区">超界淡化</button>
         </div>
       </div>
       <div id="legendExplain" class="legendExplain">颜色越暖代表二手房价越高；滚动滚轮放大地图会自动展开区县、街道、地铁网与代表小区。</div>
+      <div id="scaleStabilityControls">
+        <div class="stabilityHead">
+          <label for="scaleStability">色阶稳定度 <output id="scaleStabilityValue" for="scaleStability">60%</output></label>
+          <button id="lockScale" class="scaleModeBtn" type="button" aria-pressed="false">锁定当前色阶</button>
+        </div>
+        <div id="scaleStabilityRow" class="opacityControl"><span>跟随视野</span><input id="scaleStability" type="range" min="0" max="100" step="1" value="60" aria-describedby="stabilityHint"><span>扩大范围</span></div>
+        <div id="stabilityHint"></div>
+      </div>
       <div id="legendDistBar" class="legendDistBar" title="当前各色阶样本占比分布"></div>
       <div id="swatches" class="swatches">${colors.map((c, i) => `<button type="button" class="swatchBtn" data-bin="${i}" style="background:${c}" aria-label="筛选区间 ${legendLabel(i, breaks, colors)}"></button>`).join("")}</div>
       <div id="legendLabels" class="legendLabels">${colors.map((_, i) => `<span>${legendLabel(i, breaks, colors)}</span>`).join("")}</div>
@@ -723,8 +843,11 @@ ${readSources(STYLES)}
         <span class="scsLabel">南海诸岛</span>
       </button>
       <nav id="navBreadcrumb" class="navBreadcrumb hudCard" aria-label="地图层级返回导航"><span class="crumbCur">全国总览</span></nav>
-      <div id="scaleBadge" class="scaleBadge hudCard">城市级视图 · 放大自动加载区县</div>
-      <a href="https://www.openstreetmap.org/copyright" id="osmCredit" target="_blank" rel="noopener" hidden>© OpenStreetMap 贡献者</a>
+      <div id="scaleBadge" class="scaleBadge hudCard">
+        <span id="mapScale" title="按地图中心纬度估算直线距离"><span id="scaleLength"></span><i></i></span>
+        <span id="scaleStatus">城市级视图 · 放大自动加载区县</span>
+      </div>
+      <a href="https://www.openstreetmap.org/copyright" id="osmCredit" target="_blank" rel="noopener" aria-label="© OpenStreetMap 贡献者" hidden>© OpenStreetMap<span> 贡献者</span></a>
       <div id="tileAttribution" class="tileAttribution hudCard">底图 © 腾讯地图</div>
     </div>
 
@@ -768,12 +891,14 @@ ${readSources(STYLES)}
         <div class="quickTitle">
           <strong id="directoryCount"></strong>
           <select aria-label="小区排序" id="directorySort">
-            <option value="samples">挂牌样本优先</option>
+            <option value="samples">平台样本优先</option>
             <option value="asc">数值从低到高</option>
             <option value="desc">数值从高到低</option>
             <option value="near">离地图中心最近</option>
+            <option value="proximity" id="distanceSort" hidden>离配套最近</option>
           </select>
         </div>
+        <div id="distanceTitle" hidden></div>
         <div id="directoryEntries"></div>
         <div class="directoryFooter">
           <span id="directoryRange"></span>
@@ -786,7 +911,7 @@ ${readSources(STYLES)}
       <div class="filterBlock">
         <div class="subFilterRow">
           <div class="scopePills" role="group" aria-label="层级筛选">
-            <button type="button" class="scopePill active" data-scope="all">全部</button>
+            <button type="button" class="scopePill active" data-scope="all" title="城市与区县独立报价。沿用上级均价的地区可按名称搜索">综合</button>
             <button type="button" class="scopePill" data-scope="city">城市</button>
             <button type="button" class="scopePill" data-scope="district">区县样本</button>
             <button type="button" class="scopePill" data-scope="fav" id="favScopeBtn">已收藏</button>
@@ -821,6 +946,56 @@ ${readSources(STYLES)}
   </aside>
 </main>
 
+<dialog id="estateCatalog" aria-labelledby="estateTitle">
+  <div class="estateHeader">
+    <h2 id="estateTitle">楼盘公开记录</h2>
+    <button type="button" class="miniBtn" id="estateClose" autofocus>关闭</button>
+  </div>
+  <p id="estateBasis"></p>
+  <div id="estateTools">
+    <input id="estateQuery" type="search" aria-label="在公开记录中搜索屋苑或大厦" placeholder="搜楼名或分区">
+    <select id="estateRange" aria-label="楼盘公开记录范围">
+      <option value="all">全部记录</option>
+      <option value="view">当前视野</option>
+      <option value="map">可定位</option>
+    </select>
+  </div>
+  <div class="estateFooter">
+    <span id="estateTotal" role="status" aria-live="polite"></span>
+    <label><input type="checkbox" id="estateLabels" checked>在地图上标识</label>
+  </div>
+  <div id="estateResults" role="region" tabindex="0" aria-label="楼盘公开记录列表"></div>
+  <div id="estateFoot"></div>
+</dialog>
+<dialog id="viewShareDialog" aria-labelledby="viewShareTitle" aria-describedby="viewShareDescription">
+  <h2 id="viewShareTitle">分享当前视野</h2>
+  <p id="viewShareCenter"></p>
+  <p id="viewShareRules"></p>
+  <p id="viewShareDescription">链接含地图中心坐标、缩放、指标和周边条件。预算、自填信息及通勤设置不会写入。若地图中心是私人地址，请先移到附近街区。</p>
+  <label id="viewShareLock"><input type="checkbox" checked> 在链接中锁定当前分档</label>
+  <input id="viewShareUrl" type="text" readonly aria-label="视野链接">
+  <div class="siteCommands">
+    <button type="button" id="closeViewShare" class="miniBtn">关闭</button>
+    <button type="button" id="copyViewShare" autofocus>复制链接</button>
+  </div>
+</dialog>
+<dialog id="siteEditor" aria-labelledby="siteTitle" aria-describedby="siteHelp">
+  <form id="siteForm" autocomplete="off" method="dialog">
+    <h2 id="siteTitle">自选看房点</h2>
+    <div id="siteRegion"></div>
+    <p id="siteHelp">可留空，直接比较 2 公里内的周边。自填信息只保留在本页，导出对比时包含名称和报价。</p>
+    <label>位置名称<input id="siteName" maxlength="24" autocomplete="off"></label>
+    <div class="siteQuotes">
+      <label>单价（元/㎡）<input id="sitePrice" type="number" inputmode="numeric" min="1" max="9999999" step="1" placeholder="选填"></label>
+      <label>整套月租（元）<input id="siteRent" type="number" inputmode="numeric" min="1" max="9999999" step="1" placeholder="选填"></label>
+    </div>
+    <div class="siteCommands">
+      <button type="button" class="linkBtn" id="siteRepick">重选位置</button>
+      <button type="button" class="miniBtn" id="siteCancel">取消</button>
+      <button type="submit" id="siteSave" autofocus>加入对比</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="mapGuide" aria-labelledby="guideTitle">
   <div class="guideHeader">
     <h2 id="guideTitle">读图指南</h2>
@@ -828,20 +1003,28 @@ ${readSources(STYLES)}
   </div>
   <div class="guideBody">
     <div class="guideDate">
-      <strong>内地挂牌统计期 · ${esc(config.pricePeriod || "各来源独立统计")}</strong>
-      <p>全国快照采集于 ${esc(config.updateLine)}。${config.retainedSources ? "部分来源本次未能更新，已保留原记录。" : "各地采集日期请看区域详情。"}</p>
+      <strong>月均价更新至 ${esc(config.monthlyPeriod || "各地最新一期")}</strong>
+      <p>内地挂牌快照统计期 · ${esc(config.pricePeriod || "各来源独立统计")}</p>
+      <p>最近合并的行情采集于 ${esc(config.updateLine)}。${config.retainedSources ? "部分来源本次未能更新，已保留原记录。" : "各地采集日期请看区域详情。"}</p>
     </div>
     <h3>从城市看到小区</h3>
     <ol>
       <li>搜索城市、区县或小区，点「定位」。滚轮、双指或 ＋ / − 可缩放，地图获得焦点后用方向键移动。</li>
       <li>打开「图层」，分别调整小区和区域的不透明度。小区调到 0% 可只看边界。「标注」可切换名称和数值或只显示小区。</li>
-      <li>点图例色块筛选同一档，重复点击取消。智能色阶会随视野调整，跨城比价可切换到全国色阶。</li>
-      <li>侧栏可对比最多四个区域。小区列表和区域列表分别导出 CSV，包含筛选后的所有页。组合筛选按当前快照计算，通勤圈为直线距离，不代表路线或通勤时间。</li>
+      <li>点图例色块筛选同一档，重复点击取消。在图例中调节「色阶稳定度」。0% 随视野即时变化，更高的数值让相邻街区共用分档。跨城比较可锁定当前色阶，或切到全国。</li>
+      <li>在小区详情点「加入小区对比」，最多并排看四个小区的单价、月供、估算租金和周边，可跨城市。区县对比单独保留。列表导出 CSV 包含筛选后所有页。</li>
     </ol>
+    <h3>放大到街区后</h3>
+    <p>「选房周边」可筛公交地铁、购物、学校、医疗、公园和环境设施。例如设为靠近地铁出入口 800 米，再排除 200 米内有高速路的小区。最多叠加四项，须同时满足。点标记可查来源和附近小区。「分享视野」可预览包含中心坐标和周边条件的链接。灰线表示道路，金色为高速与干线，虚线为铁路与轨道，蓝线为水系。</p>
+    <p>筛选按小区代表点到已标记位置的直线距离，有用地轮廓时也看最近边界，路轨、海岸和河流按线段测距。通勤圈未考虑绕路。排除条件只能排除已标注的设施。请另核实入学资格、实际出入口、窗外视野、排放和噪声。</p>
+    <p>「数据覆盖」按住宅轮廓的代表点计数。一个小区可能分为多个地块，价格列表按平台编号去重。灰色轮廓缺少价格依据，不参与估算、分档和中位数。</p>
+    <p>「一二手价差」只比较同一期的二手房与新房均价。详情中的两家平台报价按同月比较，缺少同月值时保留各自月份。当前月价格仍可能修订。</p>
     <h3>哪些数字是估算</h3>
-    <p>「市均」表示沿用上级均价。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，有样本表示有位置或同城同名匹配，需核对地址和分期。无独立样本时参考所属区域、有位置的板块及附近挂牌，不能据此判断具体房源成交价。</p>
-    <p>板块虚线标出参考点周围最多 2 公里的范围。位置参考区内同名地名、地铁站或小区坐标。无法定位的板块只在搜索和详情中显示。宽视野可能只加载部分住宅轮廓，放大后可继续查看。</p>
-    <p>区县缺少独立指标时参考所属城市。月租由单价、面积和年租金回报率推算，未扣空置、税费与维护成本。时间轴保留缺失月份，详情里的月度样本与当前快照可能采用不同口径。</p>
+    <p>「市均」或「上级」表示沿用所属城市、县市或大片区的数据。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，有样本表示有位置或同城同名匹配，需核对地址和分期。没有独立样本时，结合本区均价、两公里内的板块参考点和同区小区样本估算。挂牌、平台均价、估算和实际成交价可能有较大差异。</p>
+    <p>综合排名不含沿用上级的价格，按名称搜索仍可找到这些区域。板块的「目录参考」表示区县目录未标统计月，不用于小区估算或涨跌对比。板块虚线标出参考点周围最多 2 公里的范围。位置参考区内同名地名、地铁站或小区坐标。无法定位的板块只在搜索和详情中显示。宽视野可能只加载部分住宅轮廓，放大后可继续查看。</p>
+    <p>区县缺少独立指标时参考所属城市。月租通常由单价、面积和年租金回报率推算，未扣空置、税费与维护成本。港澳台部分地区有公开租金数据。广州等地的年度参考表单独列出。时间轴保留缺失月份，详情里的月度样本与当前快照可能采用不同口径。</p>
+    <p>找不到小区时，放大地图后用「选点」比较自选位置的周边。自填名称、单价和月租只在当前页面保留，导出对比时包含名称与报价。香港资助房和澳门大厦申报均价用紫色标记，可按简繁体名称查找。它们保留原币，不进入主图色阶。</p>
+    ${config.estimateReportHtml || ""}
     <details>
       <summary>数据来源与覆盖</summary>
       ${(config.notesHtml || "").trim()}
@@ -849,7 +1032,7 @@ ${readSources(STYLES)}
     </details>
     <details>
       <summary>本地存储与联网范围</summary>
-      <p>网站按需加载本站公开数据文件，搜索文字留在浏览器。收藏、配色、标注和部分数据缓存保存在当前浏览器。分享链接包含选中区域、位置和地图参数。</p>
+      <p>网站按需加载本站公开数据文件，搜索文字留在浏览器。收藏、配色、标注和部分数据缓存保存在当前浏览器。分享链接可包含选中区域、位置、色阶和周边条件。小区对比清单只保留在当前页面。</p>
       <p>道路底图会向腾讯或高德请求对应位置的地图。启用联网补充后，房产及地图服务可能收到区域、坐标或小区编号。外部 AI 仅在手动发送时使用你指定的服务，密钥只保留在当前页面。</p>
     </details>
     <div class="guideFoot">
@@ -863,7 +1046,8 @@ ${readSources(STYLES)}
   <div id="compareSheet" class="compareSheet hudCard"></div>
   <div class="compareBar hudCard">
     <strong id="compareCount">对比篮 (0/4)</strong>
-    <button type="button" id="toggleCompareSheet" class="miniBtn active">展开对比</button>
+    <button type="button" id="compareSwitch" class="linkBtn" hidden></button>
+    <button type="button" aria-controls="compareSheet" id="toggleCompareSheet" class="miniBtn active">展开对比</button>
     <button type="button" id="clearCompare" class="linkBtn">清空</button>
   </div>
 </div>
@@ -878,6 +1062,7 @@ const viewPresets = ${jsonForScript(config.viewPresets || [])};
 const detailSources = ${jsonForScript(config.detailSources || [])};
 const trendsUrl = ${jsonForScript(trendsUrl)};
 const streetPlatesUrl = ${jsonForScript(streetPlatesUrl)};
+const osmCatalog = ${jsonForScript(require("./osm-catalog.json"))};
 const metroUrl = ${jsonForScript(config.metroUrl || "data/china_metro.json")};
 const projection = ${jsonForScript({ minX: projection.minX, minY: projection.minY, maxX: projection.maxX, maxY: projection.maxY, scale: projection.scale, ox: projection.ox, oy: projection.oy })};
 const mapBounds = ${jsonForScript(projection.projectedMapBounds)};

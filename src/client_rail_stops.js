@@ -1,0 +1,180 @@
+// Explore the published stop order. No timetable or journey time is inferred.
+const stationTrip = scoutNode("stationTrip"), stationRadius = scoutNode("stationRadius");
+let selectedRail = null;
+
+function clearStationTrip() {
+  if (!selectedRail) return;
+  selectedRail = null;
+  featureInfo.classList.remove("railOpen");
+  stationTrip.hidden = stationRadius.hidden = true;
+  stationTrip.replaceChildren();
+  highlightStationRoute();
+}
+
+function highlightStationRoute() {
+  const route = selectedRail?.entry?.route;
+  metroLineLayer.classList.toggle("railSelected", !!route);
+  metroLineLayer.querySelectorAll(".onRoute").forEach(p => p.classList.remove("onRoute"));
+  for (const [ci, li] of route?.traces || []) {
+    metroLineLayer.querySelector(`[data-mcity="${ci}"][data-mline="${li}"]`)?.classList.add("onRoute");
+  }
+}
+
+function visitStation(key, via = null, move = true) {
+  const node = stationFacilities()?.byKey.get(key);
+  if (!node || pickingSite) return;
+  if (coverageOn()) setCoverage(false);
+  if (!metroVisible) toggleMetroButton.click();
+  if (move || !fineModeEnabled || state.scale < Math.max(250, osmThreshold())) {
+    fineModeEnabled = true;
+    toggleFineModeButton?.classList.add("active");
+    cancelMoveAnimation();
+    focusLonLat(node.lon, node.lat, Math.max(state.scale, 680), false);
+  }
+  navigationRequest++;
+  if (distanceRules.has("stop")) followStation(node);
+  else selectStationRegion(node, navigationRequest);
+  inspectMapFeature(node.place, true, via);
+  if (window.innerWidth <= 900) mapShell.scrollIntoView({ block: "start" });
+}
+
+async function selectStationRegion(node, token) {
+  const pt = projectLonLat(node.lon, node.lat);
+  const base = containingRegion(pt.x, pt.y, true);
+  await loadDetailSource(detailSources.find(source => source.prov === base?.province));
+  if (navigationRequest !== token || selectedRail?.node !== node || distanceRules.has("stop")) return;
+  // A newly mounted layer is hidden until the next paint. Resolve against
+  // the same detail geometry the user is about to see.
+  updateDetailVisibility();
+  const region = containingRegion(pt.x, pt.y);
+  if (region) {
+    const zone = resolveStreetZoneAtContentPt(region, pt.x, pt.y);
+    if (zone?.plate && !zone.isOfficialOnly) selectStreetPlate(region.id, zone.plateIdx, false);
+    else selectRegion(region.id, false);
+  } else if (activeId) returnToList(false);
+}
+
+function followStation(node) {
+  stopTarget = node;
+  directorySort.value = "proximity";
+  if (!kpiViewportLinked) toggleKpiViewportBtn?.click();
+  if (scopeMode === "city") document.querySelector('.scopePill[data-scope="all"]')?.click();
+  if (activeId || search.value) {
+    clearTimeout(searchDebounce);
+    search.value = "";
+    returnToList(false);
+  }
+  distancesCache = null;
+  syncDistanceControls();
+  scheduleTransform({ forceLabels: true });
+}
+
+function stationDistanceChanged() {
+  const node = selectedRail?.node;
+  const m = Number(stationRadius.value);
+  if (!node) return;
+  if (!m) {
+    distanceRules.delete("stop");
+    changeDistanceRules();
+  } else if (!distanceRules.has("stop") && distanceRules.size >= 4) {
+    stationRadius.value = "";
+    showToast("最多组合 4 个条件，请先移除一个条件");
+  } else if (knownRadii.includes(m)) {
+    const rest = [...distanceRules].filter(([key]) => key !== "stop");
+    distanceRules.clear();
+    distanceRules.set("stop", m);
+    for (const [key, value] of rest) distanceRules.set(key, value);
+    followStation(node);
+    showToast("按本站直线距离筛选，切换车站时同步更新");
+  }
+  refreshFeatureHomes();
+}
+stationRadius.onchange = stationDistanceChanged;
+
+function showStationTrip(key, via) {
+  const node = stationFacilities()?.byKey.get(key);
+  if (!node) return;
+  const entry = node.routes.find(row => row.route === via) || node.routes[0];
+  selectedRail = { node, entry };
+  const link = scoutNode("featureSource");
+  link.textContent = "高德地铁 ↗";
+  link.hidden = false;
+  link.href = "https://map.amap.com/subway/index.html";
+  if (!entry) return;
+  scoutNode("featureSummary").textContent = "按本站直线距离筛选，切站同步更新。轨道网络 " +
+    (metroNetworkCache.updatedAt || "") + "，请核实出入口及运营状态。";
+  featureInfo.classList.add("railOpen");
+  stationTrip.hidden = stationRadius.hidden = false;
+  if (!stationRadius.options.length) {
+    stationRadius.innerHTML = '<option value="">站旁筛选</option>' +
+      knownRadii.map(m => `<option value="${m}">${m} 米内</option>`).join("");
+  }
+  if (distanceRules.has("stop") && node !== stopTarget) followStation(node);
+  stationRadius.value = String(distanceRules.get("stop") || "");
+  const { route } = entry;
+  const graph = stationFacilities();
+  const name = id => escapeHtml(graph.byKey.get(id)?.name || "");
+  const title = r => escapeHtml(r.line.n) + (r.line.lo ? " · 环线" :
+    " · " + name(r.keys[0]) + " ↔ " + name(r.keys.at(-1)));
+  const routes = node.routes.map(({ route: r }, i) =>
+    `<option value="${i}"${r === route ? " selected" : ""}>${title(r)}</option>`).join("");
+  const edgeButton = (step, word) => {
+    const id = AtlasRail.adjacent(entry, step);
+    const text = id ? name(id) : "线路端点";
+    return `<button type="button" data-route-step="${step}" ${id ? "" : "disabled"} aria-label="${word} ${text}" title="${text}">
+      <span>${word}</span><b>${text}</b></button>`;
+  };
+  const options = route.keys.map((id, i) => `<option value="${id}"${id === node.key ? " selected" : ""}>${i + 1} · ${name(id)}</option>`).join("");
+  stationTrip.innerHTML = `<div class="stationRoute">
+    ${metroLineChip(route.line, route.line.b)}
+    <select aria-label="切换轨道线路或支线" id="stationLine">${routes}</select>
+    </div><div class="stationSteps">${edgeButton(-1, "上一站")}
+    <label>全线 ${route.keys.length} 站<select aria-label="沿线选择车站" id="stationJump">${options}</select></label>
+    ${edgeButton(1, "下一站")}</div>`;
+  highlightStationRoute();
+}
+
+stationTrip.addEventListener("change", event => {
+  if (!selectedRail) return;
+  const { node, entry } = selectedRail;
+  if (event.target.id === "stationLine") {
+    const next = node.routes[Number(event.target.value)];
+    if (!next) return;
+    showStationTrip(node.key, next.route);
+    scoutNode("stationLine").focus({ preventScroll: true });
+  } else if (event.target.id === "stationJump") {
+    visitStation(event.target.value, entry.route);
+    scoutNode("stationJump")?.focus({ preventScroll: true });
+  }
+});
+
+stationTrip.addEventListener("click", event => {
+  const step = Number(event.target.closest("[data-route-step]")?.dataset.routeStep);
+  if (!selectedRail || Math.abs(step) !== 1) return;
+  const key = AtlasRail.adjacent(selectedRail.entry, step);
+  if (!key) return;
+  visitStation(key, selectedRail.entry.route);
+  const next = stationTrip.querySelector(`[data-route-step="${step}"]`);
+  (next?.disabled ? scoutNode("stationJump") : next)?.focus({ preventScroll: true });
+});
+
+function refreshFeatureHomes() {
+  if (!inspectedFeature || featureInfo.hidden) return;
+  const { lon, lat } = inspectedFeature;
+  const host = scoutNode("featureNearby");
+  const content = nearbyHomesHtml(lon, lat, visibleParcels(), true) || (osmLoading || microCellLoading.size ?
+    '<p>正在读取周边小区…</p>' : '<p>视野内 1.2 公里范围暂无可比小区。</p>');
+  if (host._content !== content) host.innerHTML = host._content = content;
+}
+
+scoutNode("featureNearby").addEventListener("click", e => {
+  const button = e.target.closest("[data-near-home]");
+  if (!button) return;
+  const key = button.dataset.nearHome;
+  const pin = button.dataset.nearPin === "true";
+  const home = pin ? visibleCommunityPins.get(key) : renderedCompoundsByKey.get(key);
+  if (!home) return;
+  closeFeature();
+  if (pin) onTapCommunityPin(home.id, home.c);
+  else onTapResidentialCompound(key);
+});

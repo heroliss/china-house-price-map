@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+const { GOTOHUI_PROVINCES, verifiedCityEntries, checkMarketPage, makeMonthly, pairedPrices } = require("./lib/monthly");
+const { synchronizeMarkets } = require("./lib/public-markets");
 const fs = require("fs");
 const path = require("path");
 
@@ -10,8 +12,6 @@ const {
   normalizeArea,
   comparableRecord,
   clampEstimateRatio,
-  SUPPLEMENTAL_CITY_RECORDS,
-  SUPPLEMENTAL_DISTRICT_RECORDS,
 } = require(path.join(ROOT, "src", "china_map_shared"));
 
 const DATA_FILE = path.join(ROOT, "data", "china_house_prices.json");
@@ -25,17 +25,6 @@ const GOTOHUI_CONCURRENCY = 3;
 
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const MOBILE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
-
-const GOTOHUI_PROVINCES = [
-  ["北京", 1, true], ["上海", 3, true], ["天津", 4, true], ["重庆", 6, true],
-  ["广东", 7, false], ["江苏", 9, false], ["山东", 25, false], ["浙江", 2, false],
-  ["河南", 14, false], ["四川", 29, false], ["福建", 8, false], ["湖北", 17, false],
-  ["湖南", 18, false], ["安徽", 10, false], ["河北", 15, false], ["陕西", 27, false],
-  ["江西", 20, false], ["辽宁", 21, false], ["云南", 28, false], ["广西", 11, false],
-  ["贵州", 13, false], ["山西", 26, false], ["内蒙古", 22, false], ["新疆", 31, false],
-  ["黑龙江", 16, false], ["吉林", 19, false], ["甘肃", 30, false], ["海南", 12, false],
-  ["宁夏", 23, false], ["青海", 24, false], ["西藏", 32, false],
-];
 
 const { fetchText, cleanHtml, writeJson, mapPool, runCli, paused, normalizeChange, parsePrice } = require("./lib/sources");
 
@@ -87,7 +76,7 @@ async function fetchCrepriceDistrictData(cityRows) {
   return { districtData, cityDistrictCounts, errors };
 }
 
-async function fetchGotohuiAll() {
+async function fetchGotohuiAll(previous = {}) {
   const cityEntries = [];
   const errors = [];
 
@@ -112,71 +101,50 @@ async function fetchGotohuiAll() {
     }
   });
 
-  console.log(`Gotohui discovered ${cityEntries.length} cities/prefectures/counties across 31 provinces`);
+  const verified = verifiedCityEntries(cityEntries, previous);
+  console.log(`聚汇省级目录 ${cityEntries.length} 条，合并已核验链接后待查 ${verified.length} 城`);
 
   const cityDetails = {};
   const districtData = {};
   const trends = {};
   let districtCount = 0;
   const districtLinks = new Map();
+  const allowed = verified.length && !paused.has("fangjia.gotohui.com") ? mappedDistrictKeys() : new Set();
 
-  await mapPool(cityEntries, GOTOHUI_CONCURRENCY, async entry => {
+  await mapPool(verified, GOTOHUI_CONCURRENCY, async entry => {
     if (!entry.prefetchedHtml && paused.has("fangjia.gotohui.com")) return;
     try {
       const html = entry.prefetchedHtml || await fetchText(entry.url, { userAgent: DESKTOP_UA });
+      if (!checkMarketPage(html, entry)) throw Error("行情页城市不符");
       const detail = parseGotohuiCityDetail(html);
-      const resalePrice = detail.resalePrice || entry.resalePrice || null;
-      if (!resalePrice) throw new Error("未识别到二手房均价");
-      const newPrice = detail.newPrice || entry.newPrice || null;
-      const yoy = (detail.yoy && detail.yoy !== "--%") ? detail.yoy : (entry.yoy || "");
-      const mom = (detail.mom && detail.mom !== "--%") ? detail.mom : (entry.mom || "--%");
-      const drawdownPct = detail.peakPrice && resalePrice && detail.peakPrice >= resalePrice
-        ? Number((((resalePrice - detail.peakPrice) / detail.peakPrice) * 100).toFixed(1))
-        : null;
-
       const trendKey = `${normalizeProvince(entry.province)}|${normalizeCity(entry.city)}`;
-      if (detail.history.length >= 2) {
-        trends[trendKey] = {
-          city: entry.city,
-          province: entry.province,
-          series: detail.history,
-          peak: detail.peakPrice ? [detail.peakPrice, detail.peakDate] : undefined,
-          trough: detail.troughPrice ? [detail.troughPrice, detail.troughDate] : undefined,
-        };
-      }
+      const month = makeMonthly(entry, detail, new Date().toISOString(), previous[trendKey]);
+      if (!month) throw new Error("行情页月份、价格或历史不完整");
+      trends[trendKey] = month;
+      const { price: resalePrice, period: resalePeriod, newPrice, newPeriod, mom, yoy } = month.quote;
 
       cityDetails[`${entry.province}|${entry.city}`] = {
         province: entry.province,
         city: entry.city,
         url: entry.url,
         resalePrice,
-        resalePeriod: detail.resalePeriod,
-        yoy,
-        mom,
-        newPrice,
-        newPeriod: detail.newPeriod,
-        newYoy: detail.newYoy,
-        newMom: detail.newMom,
-        peakPrice: detail.peakPrice,
-        peakDate: detail.peakDate,
-        troughPrice: detail.troughPrice,
-        troughDate: detail.troughDate,
-        drawdownPct,
-        rentYield: detail.rentYield,
-        priceToIncome: detail.priceToIncome,
-        priceToWage: detail.priceToWage,
-        trendKey: detail.history.length >= 2 ? trendKey : "",
+        resalePeriod, yoy, mom, newPrice, newPeriod, paired: pairedPrices(month),
+        newAt: month.quote.newAt, newYoy: month.quote.newYoy, newMom: month.quote.newMom,
+        peakPrice: month.peak?.[0], peakDate: month.peak?.[1],
+        troughPrice: month.trough?.[0], troughDate: month.trough?.[1],
+        rentYield: month.quote.rentYield, priceToIncome: month.quote.priceToIncome, priceToWage: month.quote.priceToWage,
+        trendKey,
       };
 
       districtLinks.set(entry.url, detail.districts);
       for (const dist of detail.districts) {
-        if (!dist.price) continue;
+        if (!dist.price || !allowed.has(districtKey(entry.city, dist.name))) continue;
         const key = `${entry.city}|${dist.name}`;
         districtData[key] = {
           province: entry.province,
           price: dist.price,
           mom: dist.mom,
-          url: entry.url,
+          url: dist.url,
         };
         districtCount += 1;
       }
@@ -200,11 +168,11 @@ function parseFangCityCodes(html) {
   return codes;
 }
 
-const { parseFangDistrictRows } = require("./lib/fang");
+const { parseFangDistrictRows, validCityPage, cityPageQuote, newOnlyPage, reviewCities } = require("./lib/fang");
 const { mappedDistrictKeys, districtKey } = require("../src/detail_boundaries");
 
 async function fetchFangDistrictData(cityRows) {
-  const fangData = {};
+  const fangData = {}, newOnly = {}, cityReferences = {};
   const cityDistrictCounts = {};
   const errors = [];
   let cityCodes;
@@ -216,13 +184,18 @@ async function fetchFangDistrictData(cityRows) {
     cityCodes = parseFangCityCodes(cityListHtml);
   } catch (error) {
     errors.push({ source: "fang-city-list", url: FANG_CITY_LIST_URL, error: error.message });
-    return { data: fangData, cityDistrictCounts, errors, cityCodeCount: 0 };
+    if (error.blocked || paused.has("m.fang.com")) return { data: fangData, cityDistrictCounts, errors, cityCodeCount: 0 };
+    cityCodes = new Map();
   }
 
+  const { BUILTIN_CITY_CODES } = require("./lib/cities");
+  // Prefer previously confirmed identifiers. The city title is checked even
+  // when the live directory returns a valid-looking but misdirected link.
+  for (const [name, code] of BUILTIN_CITY_CODES) cityCodes.set(name, code);
   const allowed = mappedDistrictKeys();
   await mapPool(cityRows, FANG_PAGE_CONCURRENCY, async row => {
     const code = cityCodes.get(row.city);
-    if (!code) {
+    if (!code || !/^[a-z0-9]{2,20}$/.test(code)) {
       cityDistrictCounts[row.city] = 0;
       return;
     }
@@ -230,11 +203,13 @@ async function fetchFangDistrictData(cityRows) {
     const url = `https://m.fang.com/fangjia/${code}/`;
     try {
       const html = await fetchText(url, { userAgent: MOBILE_USER_AGENT, retries: 2 });
-      const title = (html.match(/<title>(.*?)<\/title>/i) || [])[1] || "";
-      if (!title.includes(row.city)) {
+      if (!validCityPage(html, row.city)) {
         cityDistrictCounts[row.city] = 0;
         return;
       }
+      const comparison = cityPageQuote(html, row.city, code, new Date().toISOString());
+      const key = normalizeProvince(row.province) + "|" + normalizeCity(row.city);
+      if (comparison && require("./lib/price-view").validCityReference(key, comparison)) cityReferences[key] = comparison;
       const districts = parseFangDistrictRows(html, code).filter(d => allowed.has(districtKey(row.city, d.name)));
       cityDistrictCounts[row.city] = districts.length;
       for (const district of districts) {
@@ -250,7 +225,18 @@ async function fetchFangDistrictData(cityRows) {
     }
   });
 
-  return { data: fangData, cityDistrictCounts, errors, cityCodeCount: cityCodes.size };
+  for (const [city, province] of Object.entries(reviewCities)) {
+    const code = cityCodes.get(city);
+    if (!code || !/^[a-z0-9]{2,20}$/.test(code) || paused.has("m.fang.com")) continue;
+    try {
+      const html = await fetchText(`https://m.fang.com/fangjia/${code}/`, { jitterMs: 700, retries: 1 });
+      const detail = newOnlyPage(html, city, code, new Date().toISOString());
+      if (detail) newOnly[province + "|" + city] = detail;
+    } catch (error) {
+      errors.push({ city, error: error.message });
+    }
+  }
+  return { data: fangData, newOnly, cityReferences, cityDistrictCounts, errors, cityCodeCount: cityCodes.size };
 }
 
 function median(values) {
@@ -305,33 +291,13 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
     });
   }
 
-  // 3. Supplemental HK / Macau / Taiwan / Frontier benchmarks
-  for (const sup of SUPPLEMENTAL_CITY_RECORDS) {
-    const normKey = `${normalizeProvince(sup.province)}|${normalizeCity(sup.city)}`;
-    if (seenNormKeys.has(normKey)) continue;
-    seenNormKeys.add(normKey);
-    mergedRows.push({
-      slug: "",
-      city: sup.city,
-      provinceSlug: "",
-      province: sup.province,
-      price: sup.price,
-      mom: sup.mom || "--%",
-      yoy: sup.yoy || "",
-      source: sup.source,
-      quality: sup.quality,
-      supplemental: true,
-      sup,
-    });
-  }
-
   // Compute province & national new-to-resale ratios from real paired samples
   const ratiosByProvince = new Map();
   const nationalRatios = [];
   for (const item of mergedRows) {
     const gh = item.gh;
-    const baseResale = gh?.resalePrice || item.price;
-    const realNew = gh?.newPrice || item.sup?.newPrice || null;
+    const baseResale = gh?.paired?.[1];
+    const realNew = gh?.paired?.[2];
     if (realNew && baseResale) {
       const r = clampEstimateRatio(realNew / baseResale);
       nationalRatios.push(r);
@@ -353,37 +319,29 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
 
   for (const item of mergedRows) {
     const gh = item.gh;
-    const sup = item.sup;
     const prev = prevData?.cityRecords?.[item.province + "|" + item.city];
-    const realNew = gh?.newPrice || sup?.newPrice || (!prev?.newPriceEstimated && prev?.newPrice) || null;
+    const realNew = gh?.newPrice || (!prev?.newPriceEstimated && prev?.newPrice) || null;
     if (realNew) realNewCount += 1;
     const pKey = normalizeProvince(item.province);
     const cKey = normalizeCity(item.city);
     const provSummary = provinceRatios.get(pKey);
 
     let ratioInfo;
-    if (realNew && item.price) {
-      ratioInfo = { ratio: clampEstimateRatio(realNew / item.price), basis: "按同城真实新房/二手均价配对计算", hasEvidence: true, count: 1 };
+    if (gh?.paired) {
+      ratioInfo = { ratio: clampEstimateRatio(gh.paired[2] / gh.paired[1]), basis: "按同城同月新房与二手均价配对估算", hasEvidence: true, count: 1 };
     } else if (provSummary?.ratio) {
       ratioInfo = { ratio: provSummary.ratio, basis: `按同省 ${provSummary.count} 个新房/二手配对样本中位数估算`, hasEvidence: true, count: provSummary.count };
     } else {
       ratioInfo = { ratio: nationalMedian, basis: `按全国 ${nationalCount} 个新房/二手配对样本中位数估算`, hasEvidence: nationalCount >= 10, count: nationalCount };
     }
 
-    // Scale peak/trough proportionally if primary resale is Creprice so peak/trough match the displayed resale series seamlessly
-    let peakPrice = gh?.peakPrice || sup?.peakPrice || null;
-    let troughPrice = gh?.troughPrice || sup?.troughPrice || null;
-    const drawdownPct = gh?.drawdownPct ?? (peakPrice && item.price && peakPrice >= item.price ? Number((((item.price - peakPrice) / peakPrice) * 100).toFixed(1)) : null);
-    if (gh?.peakPrice && gh?.resalePrice && item.source.includes("禧泰") && Math.abs(item.price - gh.resalePrice) / gh.resalePrice > 0.04) {
-      const scale = item.price / gh.resalePrice;
-      peakPrice = Math.round(gh.peakPrice * scale);
-      if (gh.troughPrice) troughPrice = Math.round(gh.troughPrice * scale);
-    }
-
+    const sameSource = item.source === "聚汇数据";
+    const peakPrice = sameSource ? gh?.peakPrice : undefined;
+    const troughPrice = sameSource ? gh?.troughPrice : undefined;
     const record = comparableRecord({
       price: item.price,
       mom: item.mom,
-      yoy: gh?.yoy || item.yoy || sup?.yoy || "",
+      yoy: item.yoy || "",
       source: item.source,
       quality: item.quality,
       dataLevel: "city",
@@ -391,22 +349,22 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
       supplemental: Boolean(item.supplemental),
       resalePrice: item.price,
       resaleMom: item.mom,
-      resaleYoy: gh?.yoy || item.yoy || sup?.yoy || "",
+      resaleYoy: item.yoy || "",
       resaleSource: item.source,
       resaleQuality: item.quality,
       newPrice: realNew,
       newMom: gh?.newMom || "",
       newYoy: gh?.newYoy || "",
-      newSource: realNew ? (gh?.newPrice ? "聚汇数据" : sup?.source || "") : "",
-      newQuality: realNew ? (gh?.newPrice ? `城市新房均价（${gh.newPeriod || "公开最新"}）` : sup?.quality || "") : "",
-      rentYield: gh?.rentYield || sup?.rentYield || null,
-      priceToIncome: gh?.priceToIncome || sup?.priceToIncome || null,
+      newSource: gh?.newPrice ? "聚汇数据" : "",
+      newQuality: gh?.newPrice ? `城市新房均价（${gh.newPeriod}）` : "",
+      newPeriod: gh?.newPeriod, newAt: gh?.newAt,
+      rentYield: gh?.rentYield || null,
+      priceToIncome: gh?.priceToIncome || null,
       priceToWage: gh?.priceToWage || null,
       peakPrice,
-      peakDate: gh?.peakDate || sup?.peakDate || "",
+      peakDate: peakPrice && gh.peakDate,
       troughPrice,
-      troughDate: gh?.troughDate || sup?.troughDate || "",
-      drawdownPct,
+      troughDate: troughPrice && gh.troughDate,
       trendKey: gh?.trendKey || "",
       hasEstimateRatio: ratioInfo.hasEvidence,
       estimateSampleCount: ratioInfo.count,
@@ -414,11 +372,10 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
       fetchedAt,
     }, ratioInfo.ratio, ratioInfo.basis);
 
-    if (prev && sup && prev.price === record.price) record.fetchedAt = prev.fetchedAt;
-    if (prev && !sup) {
+    if (prev) {
       // A missing secondary source must not replace observed metrics with estimated ones.
       if (!gh?.newPrice && !prev.newPriceEstimated && prev.newPrice) {
-        for (const field of ["rawNewPrice", "newSource", "newQuality", "newMom", "newYoy", "cityNewAligned"]) {
+        for (const field of ["newSource", "newQuality", "newMom", "newYoy", "newPeriod", "newAt"]) {
           if (prev[field] != null) record[field] = prev[field];
         }
       }
@@ -428,6 +385,7 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
       if (!gh?.resalePrice) record.fundamentalsAt = prev.fundamentalsAt || prev.fetchedAt;
       if (item.cached) record.fetchedAt = prev.fetchedAt;
     }
+    item.newPrice = record.newPrice;
     const storeKey = cityRecords[item.city] ? `${item.province}|${item.city}` : item.city;
     cityRecords[storeKey] = record;
     cityRecords[`${item.province}|${item.city}`] = record;
@@ -448,7 +406,7 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
   };
 
   mergedRows.sort((a, b) => b.price - a.price);
-  const cleanCityData = mergedRows.map(({ gh, sup, cached, ...rest }) => rest);
+  const cleanCityData = mergedRows.map(({ gh, cached, ...rest }) => rest);
 
   return {
     cityData: cleanCityData,
@@ -460,45 +418,7 @@ function fuseCityData(crepriceRows, gotohuiCityDetails, fetchedAt, prevData = {}
   };
 }
 
-function computeSourceCalibration(crepriceDist, gotohuiDist, fangDist) {
-  const ghPairsByCity = new Map();
-  const fangPairsByCity = new Map();
-  const crepriceByNorm = new Map();
-
-  for (const [key, val] of Object.entries(crepriceDist || {})) {
-    const [c, a] = key.split("|");
-    if (c && a && val[0]) crepriceByNorm.set(`${normalizeCity(c)}|${normalizeArea(a)}`, { cityKey: normalizeCity(c), price: val[0] });
-  }
-  for (const [key, val] of Object.entries(gotohuiDist || {})) {
-    const [c, a] = key.split("|");
-    const cp = crepriceByNorm.get(`${normalizeCity(c)}|${normalizeArea(a)}`);
-    if (cp && val?.price) {
-      if (!ghPairsByCity.has(cp.cityKey)) ghPairsByCity.set(cp.cityKey, []);
-      ghPairsByCity.get(cp.cityKey).push(cp.price / val.price);
-    }
-  }
-  for (const [key, val] of Object.entries(fangDist || {})) {
-    const [c, a] = key.split("|");
-    const cp = crepriceByNorm.get(`${normalizeCity(c)}|${normalizeArea(a)}`);
-    if (cp && val?.price) {
-      if (!fangPairsByCity.has(cp.cityKey)) fangPairsByCity.set(cp.cityKey, []);
-      fangPairsByCity.get(cp.cityKey).push(cp.price / val.price);
-    }
-  }
-
-  return (city, bucket) => {
-    if (bucket !== "gotohui" && bucket !== "fang") return 1;
-    const cKey = normalizeCity(city);
-    const pairs = bucket === "gotohui" ? ghPairsByCity.get(cKey) : fangPairsByCity.get(cKey);
-    if (pairs && pairs.length >= 2) {
-      const m = median(pairs);
-      if (m && Math.abs(m - 1) > 0.05) return Number(Math.max(0.80, Math.min(1.28, m)).toFixed(3));
-    }
-    return 1;
-  };
-}
-
-function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt, metaForCity, prevDistrictRecords = {}) {
+function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt, metaForCity, prevDistrictRecords = {}, allowed = mappedDistrictKeys()) {
   const districtData = {};
   const districtRecords = {};
   const seenNormalized = new Set();
@@ -510,18 +430,14 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     const norm = normalizeCity(city) + "|" + normalizeArea(area);
     if (!previous.has(norm) || rec.realDistrictFundamentals) previous.set(norm, rec);
   }
-  const anchors = Object.fromEntries(Object.entries(prevDistrictRecords)
-    .filter(([, r]) => r.source?.includes("禧泰")).map(([key, r]) => [key, [r.price]]));
-  const scaleFor = computeSourceCalibration({ ...anchors, ...crepriceDist }, gotohuiDist, fangDist);
-
   const addDistrict = (key, raw, bucket) => {
     const [city, area] = key.split("|");
     if (!city || !area || !raw.price || raw.price < 600 || raw.price > 450000) return;
     const normKey = `${normalizeCity(city)}|${normalizeArea(area)}`;
+    if (!allowed.has(normKey) || ["香港", "澳门", "台湾"].includes(city)) return;
     if (districtRecords[key] || (bucket !== "creprice" && seenNormalized.has(normKey))) return;
     seenNormalized.add(normKey);
 
-    if (bucket === "supplemental" && prevDistrictRecords[key]?.price === raw.price) raw.fetchedAt = prevDistrictRecords[key].fetchedAt;
     if (bucket === "cachedFallback") {
       districtRecords[key] = raw;
       districtData[key] = [raw.price, raw.mom || "--%"];
@@ -532,50 +448,27 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     const parent = cityMeta.record;
     const ratio = cityMeta.ratioInfo;
 
-    const calFactor = raw.calibrationFactor || scaleFor(city, bucket);
-    const rawSourcePrice = raw.rawSourcePrice || raw.price;
-    const calibratedPrice = calFactor !== 1 && !raw.calibrationApplied ? Math.round(rawSourcePrice * calFactor) : raw.price;
-
-    // Derive estimated district rentYield or priceToIncome proportionally when parent city has real fundamentals
-    let rentYield = raw.rentYield || null;
-    let priceToIncome = raw.priceToIncome || null;
-    if (!rentYield && parent?.rentYield && parent?.price) {
-      const rel = Math.max(0.45, Math.min(2.4, calibratedPrice / parent.price));
-      rentYield = Number((parent.rentYield * Math.pow(rel, -0.35)).toFixed(2));
-    }
-    if (!priceToIncome && parent?.priceToIncome && parent?.price) {
-      const rel = Math.max(0.35, Math.min(3.0, calibratedPrice / parent.price));
-      priceToIncome = Number((parent.priceToIncome * Math.pow(rel, 0.85)).toFixed(1));
-    }
-
-    const qualityLabel = calFactor !== 1
-      ? `${raw.quality}（同城配对标尺校准 ×${calFactor}，原值 ${rawSourcePrice}）`
-      : raw.quality;
-
     const record = comparableRecord({
-      price: calibratedPrice,
-      rawSourcePrice: calFactor !== 1 ? rawSourcePrice : undefined,
-      calibrationFactor: calFactor !== 1 ? calFactor : undefined,
-      calibrationApplied: calFactor !== 1 || undefined,
+      price: raw.price,
       mom: raw.mom || "--%",
-      yoy: raw.yoy || parent?.yoy || "",
+      yoy: raw.yoy || "",
       province: raw.province || parent?.province || "",
       source: raw.source,
-      quality: qualityLabel,
+      quality: raw.quality,
       dataLevel: raw.dataLevel,
       supplemental: Boolean(raw.supplemental),
       url: raw.url || "",
       fetchedAt: raw.fetchedAt || fetchedAt,
-      resalePrice: calibratedPrice,
+      resalePrice: raw.price,
       resaleMom: raw.mom || "--%",
-      resaleYoy: raw.yoy || parent?.yoy || "",
+      resaleYoy: raw.yoy || "",
       resaleSource: raw.source,
-      resaleQuality: qualityLabel,
+      resaleQuality: raw.quality,
       newPrice: raw.newPrice || null,
       newSource: raw.newPrice ? raw.source : "",
       newQuality: raw.newPrice ? raw.quality : "",
-      rentYield,
-      priceToIncome,
+      rentYield: raw.rentYield,
+      priceToIncome: raw.priceToIncome,
       trendKey: parent?.trendKey || "",
       hasEstimateRatio: ratio.hasEvidence,
       estimateSampleCount: ratio.count,
@@ -584,7 +477,7 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     const prev = prevDistrictRecords[key] || previous.get(normKey);
     if (prev?.realDistrictFundamentals) {
       // Retain the complete district enrichment until its own page has succeeded.
-      for (const field of ["realDistrictFundamentals", "newPrice", "rawNewPrice", "newPriceEstimated",
+      for (const field of ["realDistrictFundamentals", "newPrice", "newPriceEstimated",
         "newSource", "newQuality", "newYoy", "newMom", "rentYield", "priceToIncome", "peakPrice", "peakDate",
         "troughPrice", "troughDate", "drawdownPct", "trendKey", "yoy", "resaleYoy"]) {
         if (prev[field] != null) record[field] = prev[field];
@@ -641,14 +534,6 @@ function mergeAllDistrictRecords(crepriceDist, gotohuiDist, fangDist, fetchedAt,
     }, "fang");
   }
 
-  for (const [key, value] of Object.entries(SUPPLEMENTAL_DISTRICT_RECORDS)) {
-    addDistrict(key, {
-      ...value,
-      dataLevel: "district-supplement",
-      supplemental: true,
-    }, "supplemental");
-  }
-
   // Last-Known-Good Snapshot Fallback: preserve any district from previous snapshot if upstream source temporarily failed
   for (const [key, prevRec] of Object.entries(prevDistrictRecords || {})) {
     if (prevRec?.price) {
@@ -689,7 +574,7 @@ async function main() {
   console.log("2/4 Fetching Gotohui 31 provinces, 350+ cities, new-house prices, yields, affordability & 2500+ counties...");
   let gotohui = { cityDetails: {}, districtData: {}, trends: {}, errors: [] };
   try {
-    gotohui = await fetchGotohuiAll();
+    gotohui = await fetchGotohuiAll(prevTrends?.trends);
   } catch (error) {
     console.warn(`Gotohui fetch degraded (${error.message}); preserving cached trends & metrics.`);
   }
@@ -697,12 +582,18 @@ async function main() {
   console.log("3/4 Fetching Fang.com supplemental district prices...");
   let fangDistricts = { data: {}, cityDistrictCounts: {}, errors: [], cityCodeCount: 0 };
   try {
-    fangDistricts = await fetchFangDistrictData(crepriceRows);
+    const rows = new Map();
+    for (const row of [...crepriceRows, ...Object.values(gotohui.cityDetails)]) {
+      const city = normalizeCity(row.city);
+      const id = normalizeProvince(row.province) + "|" + city;
+      if (!rows.has(id)) rows.set(id, { city, province: normalizeProvince(row.province) });
+    }
+    fangDistricts = await fetchFangDistrictData([...rows.values()]);
   } catch (error) {
     console.warn(`Fang fetch degraded (${error.message}); preserving cached fallback districts.`);
   }
 
-  console.log("4/4 Fusing & scale-calibrating multi-source datasets...");
+  console.log("4/4 Merging independent price observations...");
   const fetchedAt = new Date().toISOString();
   const validSecondary = Object.values(gotohui.cityDetails).filter(d => d.resalePrice).length;
   if (!hasFreshRanking && validSecondary < 180) {
@@ -751,7 +642,7 @@ async function main() {
     fetchedAt,
     updatedAt: fetchedAt,
     metadata: {
-      source: "禧泰数据/中国房价行情 + 聚汇数据 + 房天下 + 港澳台官方统计",
+      source: "禧泰数据/中国房价行情 + 聚汇数据 + 房天下 + 港澳台公开统计与样本换算",
       sourceUrl: SOURCE_URL,
       mainlandPeriod: crepricePeriod || prevData?.metadata?.mainlandPeriod || "",
       rankingAt: hasFreshRanking ? fetchedAt : (prevData?.metadata?.rankingAt || prevData?.fetchedAt),
@@ -772,7 +663,7 @@ async function main() {
         cityTrendSeries: Object.keys(trendsPayload.trends).length,
       },
       defaultPriceType: "resale",
-      estimateRule: "默认展示二手/挂牌均价；融合聚汇数据真实新房均价、同比、租售比、房价收入比及近12个月走势，港澳台按差估署/统计局/实价登录折算人民币/㎡",
+      estimateRule: "近期月度参考价优先，挂牌快照及人工补充作为回退。新房缺值按地区配对样本估算。",
       newToResaleRatio: fusedCities.nationalRatio,
       newToResaleRatioSampleCount: fusedCities.nationalRatioSampleCount,
     },
@@ -787,12 +678,17 @@ async function main() {
     districtData: mergedDistricts.districtData,
     districtRecords: mergedDistricts.districtRecords,
     cityDistrictCounts: { ...prevData?.cityDistrictCounts, ...crepriceDistricts.cityDistrictCounts },
+    cityReferences: require("./lib/price-view").mergeCityReferences(prevData?.cityReferences, fangDistricts.cityReferences),
+    newOnly: { ...prevData?.newOnly, ...fangDistricts.newOnly },
     fangCityCodeCount: fangDistricts.cityCodeCount || prevData?.fangCityCodeCount || 0,
     districtFetchErrors: crepriceDistricts.errors,
     gotohuiFetchErrors: gotohui.errors,
     fangDistrictFetchErrors: fangDistricts.errors,
   };
 
+  synchronizeMarkets(payload);
+  payload.metadata.coverage = payload.cityData.length + "个有二手或住宅参考值的城市级单元";
+  for (const row of payload.cityData) delete payload.newOnly[normalizeProvince(row.province) + "|" + normalizeCity(row.city)];
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   if (prevData && (payload.cityData.length < prevData.cityData.length * 0.97 ||
       Object.keys(payload.districtRecords).length < Object.keys(prevData.districtRecords).length * 0.95)) {
@@ -809,8 +705,7 @@ async function main() {
   console.log(`Done! Cities: ${fusedCities.cityData.length} (real new-house: ${fusedCities.realNewCount}), Districts: ${Object.keys(mergedDistricts.districtRecords).length}, Trends: ${Object.keys(trendsPayload.trends).length}`);
 
   await require("./update-district-fundamentals").main(gotohui.districtLinks);
-  await require("./update-street-plates").main();
-  await require("./update-community-shards").main();
+
 }
 
 if (require.main === module) runCli(main);

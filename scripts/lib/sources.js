@@ -85,7 +85,7 @@ function createSourceClient(request = fetch) {
           const unwrapped = JSON.parse(text);
           if (typeof unwrapped === "string") text = unwrapped;
         }
-        if (text.length < 10000 && /验证码|访问过于频繁|安全验证|captcha/i.test(text)) stop(hostname, "验证页");
+        if (text.length < 10000 && /验证码|访问过于频繁|安全验证|请完成(?:下列|以下)?验证|滑块验证|captcha/i.test(text)) stop(hostname, "验证页");
         failures.delete(hostname);
         return text;
       } catch (error) {

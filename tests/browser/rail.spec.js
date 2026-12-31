@@ -1,0 +1,107 @@
+/* globals directoryItems, directoryRecord, selectedRail, rulesForLink, stopTarget, osmLoading,
+  lastTileSet, loadingDetailSources, stationFacilities, renderedMetroStationsByKey, activeId, placeById */
+const { test, expect } = require("./fixture");
+const fs = require("node:fs");
+
+async function choose(p, name) {
+  await p.goto("/");
+  await p.fill("#search", name);
+  await p.locator(".metroHitRow button").first().click();
+  await expect(p.locator("#search")).toHaveValue("");
+  await expect(p.locator("#stationTrip")).toBeVisible();
+  await settled(p);
+}
+
+async function settled(p) {
+  await p.waitForFunction(() => !!lastTileSet && !osmLoading && !loadingDetailSources.size);
+  await p.waitForLoadState("networkidle");
+}
+
+test("横跨城界的支线能定位到花桥，线路图和车站圆点都可用", async ({ app: p }) => {
+  await choose(p, "上海徐家汇站");
+  await expect(p.locator("#featureTitle")).toHaveText("徐家汇站");
+  await expect.poll(() => p.evaluate(() => placeById.get(activeId)?.name)).toBe("徐汇区");
+  const line = p.locator("#stationLine");
+  await expect(line.locator("option").filter({ hasText: "11号线" })).toHaveCount(2);
+  const branch = await line.locator("option").filter({ hasText: "花桥" }).getAttribute("value");
+  await line.selectOption(branch);
+  const jump = p.locator("#stationJump");
+  const end = await jump.locator("option").filter({ hasText: / · 花桥$/ }).getAttribute("value");
+  await jump.selectOption(end);
+  await settled(p);
+  await expect(p.locator("#featureTitle")).toHaveText("花桥站");
+  await expect(p.locator('#stationLine option:checked')).toContainText("迪士尼");
+  await expect(p.locator('[data-route-step="1"]')).toBeDisabled();
+  await expect(p.locator(".metroLinePath.onRoute").first()).toBeAttached();
+  await p.locator("#featureClose").click();
+  await expect(p.locator(".onRoute")).toHaveCount(0);
+  const dot = p.locator('.metroStDot[data-mkey="' + end + '"]');
+  await dot.locator("circle").first().click();
+  await expect(p.locator("#featureTitle")).toHaveText("花桥站");
+  await expect(p.locator("#featureInfo")).toBeVisible();
+  const missing = await p.evaluate(() => [...renderedMetroStationsByKey.keys()].filter(k => !stationFacilities().byKey.has(k)));
+  expect(missing).toEqual([]);
+});
+
+test("窄屏可点环线首尾，不需要先滚过底部按钮", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 640 });
+  await choose(p, "北京积水潭");
+  await expect(p.locator("#stationLine option:checked")).toContainText("环线");
+  expect(await p.locator('[data-route-step="-1"]').evaluate(btn => {
+    const rect = btn.getBoundingClientRect(), panel = btn.closest("#featureInfo").getBoundingClientRect();
+    return rect.bottom <= panel.bottom + 1 && btn.contains(btn.ownerDocument.elementFromPoint(rect.x + 12, rect.y + 12));
+  })).toBe(true);
+  await p.locator('[data-route-step="-1"]').click();
+  await expect(p.locator("#featureTitle")).toHaveText("西直门站");
+  await p.locator('[data-route-step="1"]').click();
+  await expect(p.locator("#featureTitle")).toHaveText("积水潭站");
+  expect(await p.evaluate(() => selectedRail.entry.index)).toBe(0);
+  await p.keyboard.press("Escape");
+  await expect(p.locator("#featureInfo")).toBeHidden();
+});
+
+
+test("只能按所选车站筛小区，沿线切换刷新距离、导出与分享", async ({ app: p }) => {
+  await choose(p, "深圳世界之窗站");
+  await p.selectOption("#stationRadius", "800");
+  await expect(p.locator("#distanceTitle")).toContainText("世界之窗站 ≤800m");
+  await p.locator('[data-route-step="-1"]').click();
+  await settled(p);
+  await expect(p.locator("#distanceTitle")).toContainText("华侨城站 ≤800m");
+  await expect(p.locator("#stationRadius")).toHaveValue("800");
+  await expect(p.locator("#directoryEntries button").first()).toBeVisible();
+  const check = await p.evaluate(() => {
+    const { lon, lat } = stopTarget;
+    const rad = Math.PI / 180;
+    const meters = directoryItems.map(s => {
+      const r = directoryRecord(s), [a, b] = r.center || [r.lng, r.lat];
+      const m = Math.acos(Math.min(1, Math.sin(lat * rad) * Math.sin(b * rad) +
+        Math.cos(lat * rad) * Math.cos(b * rad) * Math.cos((a - lon) * rad))) * 6371000;
+      return [m, s.nearby[0]];
+    });
+    return { values: meters.map(([, n]) => n), max: Math.max(...meters.map(([m]) => m)),
+      error: Math.max(...meters.map(([m, n]) => Math.abs(m - n))), link: rulesForLink() };
+  });
+  expect(check.values.length).toBeGreaterThan(2);
+  expect(check.max).toBeLessThanOrEqual(800.001);
+  expect(check.error).toBeLessThanOrEqual(.501);
+  expect(check.values).toEqual([...check.values].sort((a, b) => a - b));
+  const card = p.locator("#featureNearby [data-near-home]").first();
+  await expect(card).toContainText(check.values[0] + " m");
+  const download = p.waitForEvent("download");
+  await p.locator("#exportParcels").click();
+  const csv = fs.readFileSync(await (await download).path(), "utf8").trim().split(/\r?\n/);
+  expect(csv[0]).toContain("华侨城站最近直线距离");
+  expect(csv.slice(1).map(row => Number(row.split(",").pop().replaceAll('"', "")))).toEqual(check.values);
+  await p.locator("#directoryEntries button").first().click();
+  await expect(p.locator("#focusedCommunity")).toBeVisible();
+  await p.locator("#dossierShareBtn").click();
+  expect(new URL(p.url()).searchParams.get("near")).toBe(check.link);
+  await p.reload();
+  await settled(p);
+  await expect(p.locator("#focusedCommunity")).toBeVisible({ timeout: 15000 });
+  expect(await p.evaluate(() => [stopTarget?.name, rulesForLink()])).toEqual(["华侨城", check.link]);
+  await p.goto("/?lng=113.98&lat=22.53&z=860&near=stop.800.11300000.2200000");
+  await settled(p);
+  expect(await p.evaluate(() => rulesForLink())).toBe("");
+});

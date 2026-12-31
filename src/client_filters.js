@@ -4,14 +4,16 @@ let marketFilterCount = 0;
 const marketButton = document.getElementById("toggleBudget");
 const byFilterId = id => document.getElementById(id);
 
-function passesMarketFilters(region, unitPrice = region?.price, yieldHint = null) {
+function passesMarketFilters(region, unitPrice, yieldHint = null) {
   if (!marketFilterCount) return true;
   if (!region) return false;
+  const atRegion = unitPrice === undefined;
+  if (atRegion) unitPrice = region.price;
   const { basis, budget } = marketLimits;
   if (budget != null) {
     let amount = unitPrice;
     if (basis === "estRent") amount = estMonthlyRentFromUnit(unitPrice, yieldHint || effectiveRentYield(region));
-    if (basis === "newPrice") amount = region.newPrice && region.price ? unitPrice * (region.newPrice / region.price) : null;
+    if (basis === "newPrice") amount = atRegion ? region.newPrice : estimatedParcelNew(unitPrice, region);
     if (!(amount > 0 && amount <= budget + 1e-7)) return false;
   }
   return AtlasMath.withinLimits(region, marketLimits);

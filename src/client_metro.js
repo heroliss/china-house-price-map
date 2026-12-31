@@ -4,8 +4,10 @@ async function ensureMetroLoaded() {
   if (metroNetworkLoading) return metroNetworkLoading;
   const url = typeof metroUrl !== "undefined" ? metroUrl : "data/china_metro.json";
   metroNetworkLoading = loadAsset(url, j => Array.isArray(j?.cities) && j.cities.length &&
-    j.cities.every(c => Array.isArray(c?.stations) && Array.isArray(c.lines) &&
-      c.lines.every(l => l && typeof l === "object")))
+    j.cities.every(c => (j.version !== 2 || AtlasRail.validRouteOrder(c)) && Array.isArray(c?.stations) && Array.isArray(c.lines) &&
+      c.lines.every(l => l && typeof l === "object") &&
+      c.stations.every(st => typeof st?.n === "string" && Array.isArray(st.p) && AtlasGeo.validPoint(st.p[0], st.p[1]) &&
+        Array.isArray(st.ls) && st.ls.every(i => Number.isInteger(i) && c.lines[i]))))
     .then(json => {
       if (json) {
         for (const city of json.cities) {
@@ -20,6 +22,87 @@ async function ensureMetroLoaded() {
     })
     .finally(() => { metroNetworkLoading = null; });
   return metroNetworkLoading;
+}
+
+// Use the network station once across the map, directory, distance filters
+// and home panels. Keep OSM-only stations and distinguish individual exits.
+let networkFacilities = null;
+const stationKey = name => String(name).replace(/(?:地铁)?站$/, "").replace(/\s+/g, "");
+function stationFacilities() {
+  if (!metroNetworkCache) return null;
+  if (networkFacilities?.source === metroNetworkCache) return networkFacilities;
+  const graph = AtlasRail.build(metroNetworkCache.cities);
+  const byName = new Map(), pois = [];
+  for (const st of graph.nodes) {
+    const lines = st.lines;
+    const route = lines.slice(0, 2).map(line => line.b).filter(Boolean).join("/");
+    const suffix = /^[0-9/]+$/.test(route) ? "号线" : "";
+    const item = { kind: "subway", network: true, name: st.name, lon: st.lon, lat: st.lat, mKey: st.key,
+      color: lines[0]?.cl || "#0284c7", shortName: route ? st.name + "(" + route + suffix + ")" : st.name };
+    pois.push(item);
+    st.place = item;
+    const name = stationKey(st.name);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(item);
+  }
+  return networkFacilities = { source: metroNetworkCache, ...graph, byName, pois, suppressed: new WeakMap() };
+}
+function duplicateStation(p) {
+  if ((p.kind !== "subway" && p.kind !== "exit") || p.network || !metroNetworkCache) return false;
+  const index = stationFacilities();
+  if (index.suppressed.has(p)) return index.suppressed.get(p);
+  // Don't put a closed/reserved stop back into the distance filter via an
+  // independent OSM point. Only suppress entrances right at that station.
+  const skipped = index.skipped.some(([, x, y]) => Math.abs(p.lon - x) < .004 &&
+    Math.abs(p.lat - y) < .003 && haversineKm(x, y, p.lon, p.lat) <= (p.kind === "exit" ? .25 : .3));
+  const duplicates = p.kind === "subway" && index.byName.get(stationKey(p.name))
+    ?.some(st => haversineKm(p.lon, p.lat, st.lon, st.lat) <= .35);
+  index.suppressed.set(p, skipped || !!duplicates);
+  return skipped || !!duplicates;
+}
+function* facilityCells() {
+  const stations = stationFacilities();
+  if (stations) yield stations;
+  yield* microCellCache.values();
+}
+
+// An OSM entrance code alone does not establish a station link. Give the
+// nearest station as a location hint only when the runner-up is well separated.
+let entranceStationIndex = null;
+function entranceHint(p) {
+  if (p?.kind !== "exit" || !metroNetworkCache || !AtlasGeo.validPoint(p.lon, p.lat)) return "";
+  if (entranceStationIndex?.data !== metroNetworkCache) {
+    const grid = new Map();
+    for (const city of metroNetworkCache.cities) for (const st of city.stations) {
+      const key = Math.floor(st.p[0] * 100) * 20000 + Math.floor(st.p[1] * 100);
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(st);
+    }
+    entranceStationIndex = { data: metroNetworkCache, grid };
+  }
+  const col = Math.floor(p.lon * 100), row = Math.floor(p.lat * 100);
+  let best = Infinity, second = Infinity, name = "";
+  for (let x = col - 1; x <= col + 1; x++) {
+    for (let y = row - 1; y <= row + 1; y++) {
+      const candidates = entranceStationIndex.grid.get(x * 20000 + y);
+      if (!candidates) continue;
+      for (const st of candidates) {
+        const m = 1000 * haversineKm(p.lon, p.lat, ...st.p);
+        if (m < best) {
+          if (name !== st.n) second = best;
+          best = m;
+          name = st.n;
+        } else if (m < second && name !== st.n) second = m;
+      }
+    }
+  }
+  if (!name || best > 250 || second - best < 90 || p.name?.includes(name)) return "";
+  return "近" + name + (name.endsWith("站") ? "" : "站");
+}
+function facilityName(p) {
+  if (p.network) return fmtMetroStationTitle(p.name);
+  const hint = entranceHint(p);
+  return hint ? (p.anonymous ? "地铁口" : p.name) + " · " + hint : p.name;
 }
 
 function metroLineChip(line, label) {
@@ -125,6 +208,7 @@ function renderMetroNetwork(sharedBoxes = null) {
   const lineKey = visibleCities.map(v => v.city.ad).join(",");
   if (lineKey !== lastMetroLineKey) {
     lastMetroLineKey = lineKey;
+    highlightStationRoute();
     const casings = [];
     const strokes = [];
     for (let vi = 0; vi < visibleCities.length; vi += 1) {
@@ -146,7 +230,7 @@ function renderMetroNetwork(sharedBoxes = null) {
   const dotScale = dotSMul / state.scale * (.52 + .48 * smoothStep01(105, 320, state.scale));
   const dotParts = [];
   const labelParts = [];
-  const stCands = [];
+  const stCands = [], rail = stationFacilities();
 
   for (let vi = 0; vi < visibleCities.length; vi += 1) {
     const { city, cityIdx } = visibleCities[vi];
@@ -154,17 +238,22 @@ function renderMetroNetwork(sharedBoxes = null) {
       const st = city.stations[si];
       const pt = st._pt;
       if (!pt || pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
-      const primaryLn = city.lines[st.ls[0]];
+      const node = rail.byKey.get(cityIdx + ":" + si);
+      if (!node || node.key !== cityIdx + ":" + si) continue;
+      const primaryLn = node.lines[0];
       if (!primaryLn) continue;
-      const isTransfer = st.t === 1 || st.ls.length >= 2;
-
-      const hub = st.hub || st.ls.length >= 3;
+      const isTransfer = node.transfer;
+      const hub = node.hub || node.lines.length >= 3;
+      renderedMetroStationsByKey.set(node.key, {
+        key: node.key, city: node.cities.join("/"), name: st.n, lon: st.p[0], lat: st.p[1],
+        pt, hub: node.hub, transfer: isTransfer, lines: node.lines,
+      });
       if (hub || state.scale >= 170 || (state.scale >= 85 && isTransfer)) {
         const rOut = st.hub ? 5.2 : isTransfer ? 4.4 : 3.1;
         dotParts.push(
-          '<g class="metroStDot" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + dotScale.toFixed(6) + ')">' +
+          '<g class="metroStDot" data-mkey="' + node.key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + dotScale.toFixed(6) + ')">' +
           '<circle cx="0" cy="0" r="' + rOut + '" fill="#ffffff" stroke="' + primaryLn.cl + '" stroke-width="' + (isTransfer ? "2.1" : "1.7") + '"></circle>' +
-          (isTransfer ? '<circle cx="0" cy="0" r="1.7" fill="' + (city.lines[st.ls[1]]?.cl || primaryLn.cl) + '"></circle>' : "") +
+          (isTransfer ? '<circle cx="0" cy="0" r="1.7" fill="' + (node.lines[1]?.cl || primaryLn.cl) + '"></circle>' : "") +
           "</g>"
         );
       }
@@ -173,8 +262,8 @@ function renderMetroNetwork(sharedBoxes = null) {
 
       if (state.scale < (hub ? 65 : isTransfer ? 130 : 220)) continue;
 
-      const prio = (st.hub ? 40 : 0) + st.ls.length * 10 + (isTransfer ? 6 : 0);
-      stCands.push({ city, cityIdx, st, si, pt, primaryLn, isTransfer, prio });
+      const prio = (node.hub ? 40 : 0) + node.lines.length * 10 + (isTransfer ? 6 : 0);
+      stCands.push({ city, cityIdx, st, si, pt, primaryLn, isTransfer, prio, node });
     }
   }
 
@@ -187,7 +276,7 @@ function renderMetroNetwork(sharedBoxes = null) {
     const item = stCands[i];
     const { city, cityIdx, st, si, pt } = item;
     const key = `${cityIdx}:${si}`;
-    const lineObjs = st.ls.slice(0, 3).map(li => city.lines[li]).filter(Boolean);
+    const lineObjs = item.node.lines.slice(0, 3);
     const shortName = formatSmartBadgeName(st.n, 22, city.c);
 
     // Account for all visible line badges when checking collisions.
@@ -216,18 +305,6 @@ function renderMetroNetwork(sharedBoxes = null) {
     if (hit) continue;
     placedBoxes.push(box);
 
-    renderedMetroStationsByKey.set(key, {
-      key,
-      city: city.c,
-      name: st.n,
-      lon: st.p[0],
-      lat: st.p[1],
-      pt,
-      hub: !!st.hub,
-      transfer: item.isTransfer,
-      lines: st.ls.map(li => city.lines[li]).filter(Boolean),
-    });
-
     const leftX = -pillW / 2;
     const badgesMarkup = badgeSpecs.map(bs => {
       const bx = leftX + 3.5 + bs.xOff;
@@ -254,51 +331,30 @@ function searchMetroStations(queryLower) {
     return [];
   }
   const hits = [];
-  for (let ci = 0; ci < metroNetworkCache.cities.length; ci += 1) {
-    const city = metroNetworkCache.cities[ci];
-    if (!withinSearchProvince(city.c)) continue;
-    const cityL = city.c.toLowerCase();
-    for (let si = 0; si < city.stations.length; si += 1) {
-      const st = city.stations[si];
-      const hay = `${cityL}${st.n.toLowerCase()}`;
-      if (!hay.includes(queryLower)) continue;
-      hits.push({
-        city: city.c,
-        name: st.n,
-        lon: st.p[0],
-        lat: st.p[1],
-        lines: st.ls.map(li => city.lines[li]).filter(Boolean),
-        transfer: st.t === 1 || st.ls.length >= 2,
-        hub: st.hub === 1,
-      });
-      if (hits.length >= 16) break;
-    }
-    if (hits.length >= 16) break;
+  const cities = new Set(metroNetworkCache.cities.map(c => c.c).filter(withinSearchProvince));
+  const query = queryLower.replace(/\s+/g, "");
+  for (const node of stationFacilities().nodes) {
+    const name = node.name.toLowerCase();
+    const possible = node.cities.find(c => cities.has(c) &&
+      [name, fmtMetroStationTitle(name)].some(v => (c + v).includes(query) || (c + "市" + v).includes(query)));
+    if (!possible) continue;
+    const exact = [name, fmtMetroStationTitle(name)].some(n => [n, possible + n, possible + "市" + n].includes(query));
+    hits.push({ ...node.place, exact, city: possible, lines: node.lines, transfer: node.transfer, hub: node.hub });
   }
-  hits.sort((a, b) => (b.hub ? 1 : 0) - (a.hub ? 1 : 0) || b.lines.length - a.lines.length);
+  hits.sort((a, b) => Number(b.exact) - Number(a.exact) || Number(b.hub) - Number(a.hub) || b.lines.length - a.lines.length);
   return hits.slice(0, 5);
 }
 
 function onTapMetroStation(mKey) {
-  const st = renderedMetroStationsByKey.get(mKey);
+  const st = stationFacilities()?.byKey.get(mKey);
   if (!st) return;
-  const nr = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(st.pt.x, st.pt.y) : null;
-  if (nr && typeof selectRegion === "function") {
-    const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nr, st.pt.x, st.pt.y) : null;
-    if (zoneHit && !zoneHit.plate?.isOfficialOnly && typeof selectStreetPlate === "function") {
-      selectStreetPlate(nr.id, zoneHit.plateIdx, false);
-    } else {
-      selectRegion(nr.id, false);
-    }
-  }
-  const lnTxt = st.lines.map(l => l.n).join(" / ");
-  showToast(`🚇 ${fmtMetroStationTitle(st.name)}（${lnTxt}）· 已定位周边片区与小区`);
+  visitStation(st.key, null, false);
 }
 
 if (metroStationLayer) {
   metroStationLayer.addEventListener("mousemove", event => {
     if (dragging || mapShell.classList.contains("isMoving")) return;
-    const node = event.target.closest ? event.target.closest(".metroStNode") : null;
+    const node = event.target.closest ? event.target.closest(".metroStNode, .metroStDot") : null;
     if (!node) return;
     const st = renderedMetroStationsByKey.get(node.dataset.mkey);
     if (st && typeof scheduleHoverRender === "function" && typeof showRichMetroTooltip === "function") {

@@ -37,6 +37,7 @@ function endPointer(event) {
   if (candidate) {
     tapCandidate = null;
     if (isTap) {
+      if (pickingSite) return chooseSiteAt(svgToContent(clientToSvg(event.clientX, event.clientY)));
       if (commuteActive && typeof commuteFreeClick !== "undefined" && commuteFreeClick && typeof setCommuteAnchorFreeContentPt === "function") {
         const cpt = svgToContent(clientToSvg(event.clientX, event.clientY));
         const hitR = candidate.id ? placeById.get(candidate.id) : (candidate.plateDistId ? placeById.get(candidate.plateDistId) : null);
@@ -57,18 +58,17 @@ function endPointer(event) {
         }
         setCommuteAnchorFreeContentPt(cpt.x, cpt.y, customLbl, hitR, true);
       }
-      if (candidate.mKey && typeof onTapMetroStation === "function") onTapMetroStation(candidate.mKey);
+      if (inspectedFeature && !candidate.poiKey && !candidate.shapeKey) {
+        closeFeature();
+        scheduleLabelRefreshOnly();
+      }
+      if (candidate.estate != null) showEstateByIndex(candidate.estate);
+      else if (candidate.mKey && typeof onTapMetroStation === "function") onTapMetroStation(candidate.mKey);
       else if (candidate.xqId && typeof onTapCommunityPin === "function") onTapCommunityPin(candidate.xqId, candidate.xqC || "");
       else if (candidate.compKey && typeof onTapResidentialCompound === "function") onTapResidentialCompound(candidate.compKey);
-      else if (candidate.poiKey && typeof renderedPoisByKey !== "undefined") {
-        const poi = renderedPoisByKey.get(candidate.poiKey);
-        if (poi) {
-          const pt = projectLonLat(poi.lon, poi.lat);
-          const nr = typeof nearestRegionAtContentPt === "function" ? nearestRegionAtContentPt(pt.x, pt.y) : null;
-          if (nr) selectRegion(nr.id, false);
-          showToast(`${poi.name} · 已在右侧展开所属片区与小区`);
-        }
-      } else if (candidate.plateDistId) {
+      else if (candidate.poiKey) inspectMapFeature(renderedPoisByKey.get(candidate.poiKey));
+      else if (candidate.shapeKey) inspectMapFeature(visibleContext.get(candidate.shapeKey));
+      else if (candidate.plateDistId) {
         if (candidate.isOfficial) selectRegion(candidate.plateDistId, false);
         else selectStreetPlate(candidate.plateDistId, candidate.plateIdx, false);
       } else if (candidate.id) selectRegion(candidate.id, false);
@@ -150,7 +150,7 @@ svg.addEventListener("pointerdown", event => {
   event.preventDefault(); cancelMoveAnimation(); invalidateViewMetrics(); hideTip();
   try { svg.setPointerCapture(event.pointerId); } catch (_) { /* Synthetic pointers have no capture. */ }
   const originPin = event.target.closest ? event.target.closest(".commuteOriginPin") : null;
-  if (originPin && commuteActive && commuteAnchor) {
+  if (!pickingSite && originPin && commuteActive && commuteAnchor) {
     draggingCommutePin = true;
     dragging = false;
     tapCandidate = null;
@@ -159,14 +159,19 @@ svg.addEventListener("pointerdown", event => {
     return;
   }
   setMoving(true);
-  const metroNode = event.target.closest ? event.target.closest(".metroStNode") : null;
+  const metroNode = event.target.closest ? event.target.closest(".metroStNode, .metroStDot") : null;
   const xqPin = !metroNode && event.target.closest ? event.target.closest(".xqPinNode") : null;
   const poiNode = !metroNode && !xqPin && event.target.closest ? event.target.closest(".microPoiNode") : null;
   const plateNode = !metroNode && !xqPin && !poiNode && event.target.closest ? event.target.closest(".plateNode") : null;
   const resComp = !metroNode && !xqPin && !poiNode && !plateNode && event.target.closest ? event.target.closest(".resCompound, .compLabelNode") : null;
   const stZone = !metroNode && !xqPin && !poiNode && !plateNode && !resComp && event.target.closest ? event.target.closest(".streetZone") : null;
   const target = !metroNode && !xqPin && !poiNode && !plateNode && !resComp && !stZone && event.target.closest ? event.target.closest(".region") : null;
-  tapCandidate = metroNode
+  const shape = event.target.closest?.(".referenceShape");
+  const estate = event.target.closest?.(".estateMarker");
+  tapCandidate = estate ? { estate: estate.dataset.estate, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
+    : shape
+    ? { shapeKey: shape.dataset.shape, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
+    : metroNode
     ? { mKey: metroNode.dataset.mkey, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
     : xqPin
     ? { xqId: xqPin.dataset.xqid, xqC: xqPin.dataset.xqc || "", pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
@@ -180,7 +185,7 @@ svg.addEventListener("pointerdown", event => {
             ? { plateDistId: stZone.dataset.distId, plateIdx: Number(stZone.dataset.plateIdx), isOfficial: stZone.dataset.official === "1", pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
             : target
               ? { id: target.id, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
-              : (commuteActive && typeof commuteFreeClick !== "undefined" && commuteFreeClick
+              : (pickingSite || commuteActive && typeof commuteFreeClick !== "undefined" && commuteFreeClick
                   ? { freeClickOnly: true, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, moved: false }
                   : null);
   activePointers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });

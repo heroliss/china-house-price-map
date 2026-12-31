@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, "..");
 const OUT_FILE = path.join(ROOT, "data", "china_metro.json");
 const BASE_URL = "https://map.amap.com/service/subway";
 const HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "User-Agent": "ChinaHousePriceMap/1.0 (metro map)",
   "Referer": "https://map.amap.com/subway/index.html",
 };
 
@@ -55,7 +55,7 @@ function normalizeColor(cl) {
 }
 
 async function fetchJson(srhdata) {
-  const url = `${BASE_URL}?_${Date.now()}&srhdata=${encodeURIComponent(srhdata)}`;
+  const url = `${BASE_URL}?srhdata=${encodeURIComponent(srhdata)}`;
   const ctrl = new AbortController();
   const tm = setTimeout(() => ctrl.abort(), 12000);
   try {
@@ -73,6 +73,8 @@ function parseCityGraph(cityMeta, raw) {
 
   const lines = [];
   const seenTrace = new Set();
+  const excluded = [];
+  const routes = [];
   const stationBuckets = new Map(); // name -> [{ sumLon, sumLat, cnt, t, hub, ls: Set }]
 
   let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
@@ -82,13 +84,19 @@ function parseCityGraph(cityMeta, raw) {
     const pts = [];
     const validSts = [];
     for (const s of rawSts) {
-      // Skip unbuilt/planned stations when explicitly marked su==="3" or missing coords
-      if (String(s.su || "") === "3") continue;
+      const status = String(s.su);
+      if (!["0", "1", "3"].includes(status) || !String(s.n || "").trim()) {
+        throw new Error("Unknown metro stop state in " + cityMeta.cityname);
+      }
       const parts = String(s.sl || "").split(",");
-      if (parts.length !== 2) continue;
+      if (parts.length !== 2) throw new Error("Missing metro stop coordinate");
       const lon = Number(parts[0]), lat = Number(parts[1]);
-      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < 70 || lon > 140 || lat < 15 || lat > 56) continue;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < 70 || lon > 140 || lat < 15 || lat > 56) throw new Error("Invalid metro stop coordinate");
       const rLon = Number(lon.toFixed(5)), rLat = Number(lat.toFixed(5));
+      if (status !== "1") {
+        excluded.push([s.n, rLon, rLat, status]);
+        continue;
+      }
       pts.push([rLon, rLat]);
       validSts.push({ n: String(s.n || "").trim(), lon: rLon, lat: rLat, t: String(s.t || "") === "1" });
       if (rLon < minLon) minLon = rLon;
@@ -98,8 +106,8 @@ function parseCityGraph(cityMeta, raw) {
     }
     if (pts.length < 2) continue;
 
-    // Deduplicate identical express/local duplicate polylines
-    const traceKey = `${rl.ln}|${pts[0][0]},${pts[0][1]}|${pts[pts.length - 1][0]},${pts[pts.length - 1][1]}|${pts.length}`;
+    // Equal termini and length can still hide distinct branches.
+    const traceKey = JSON.stringify([rl.ln, rl.lo, rl.cl, pts, validSts.map(st => st.n)]);
     if (seenTrace.has(traceKey)) continue;
     seenTrace.add(traceKey);
 
@@ -115,6 +123,8 @@ function parseCityGraph(cityMeta, raw) {
       pts,
     });
 
+    const stops = [];
+    routes.push(stops);
     for (const st of validSts) {
       if (!st.n) continue;
       let list = stationBuckets.get(st.n);
@@ -137,6 +147,7 @@ function parseCityGraph(cityMeta, raw) {
       cluster.cnt += 1;
       if (st.t) cluster.t = true;
       cluster.ls.add(lineIdx);
+      stops.push(cluster);
     }
   }
 
@@ -155,6 +166,7 @@ function parseCityGraph(cityMeta, raw) {
         seenBadges.add(bk);
         uniqLs.push(idx);
       }
+      c.index = stations.length;
       stations.push({
         n: c.n,
         p: [Number((c.sumLon / c.cnt).toFixed(5)), Number((c.sumLat / c.cnt).toFixed(5))],
@@ -165,7 +177,11 @@ function parseCityGraph(cityMeta, raw) {
     }
   }
 
+  // The display badges above are deduplicated. Each route retains its full
+  // station order, including all branches with the same badge and colour.
+  routes.forEach((route, i) => { lines[i].stops = route.map(s => s.index); });
   return {
+    excluded,
     c: cleanCityName(cityMeta.cityname),
     ad: String(cityMeta.adcode),
     bbox: [
@@ -180,13 +196,17 @@ function parseCityGraph(cityMeta, raw) {
 }
 
 async function main() {
-  const listJson = await fetchJson("citylist.json");
+  const offline = process.argv.indexOf("--input");
+  const source = offline >= 0 ? process.argv[offline + 1] : null;
+  if (offline >= 0 && !source) throw new Error("--input requires a directory");
+  const get = source ? file => JSON.parse(fs.readFileSync(path.join(source, file), "utf8")) : fetchJson;
+  const listJson = await get("citylist.json");
   const citylist = Array.isArray(listJson?.citylist) ? listJson.citylist : [];
   if (!citylist.length) throw new Error("Empty citylist from AMap subway API");
 
   const cities = [];
   let failed = 0;
-  const concurrency = 4;
+  const concurrency = 2;
   let cursor = 0;
 
   async function worker() {
@@ -194,7 +214,8 @@ async function main() {
       const item = citylist[cursor++];
       const file = `${item.adcode}_drw_${item.spell}.json`;
       try {
-        const raw = await fetchJson(file);
+        if (!/^[0-9]{4,6}_drw_[a-z0-9_]+\.json$/i.test(file)) throw new Error("Invalid city id");
+        const raw = await get(file);
         const parsed = parseCityGraph(item, raw);
         if (!parsed) throw new Error("Empty station graph");
         cities.push(parsed);
@@ -202,26 +223,29 @@ async function main() {
         failed += 1;
         console.warn(`Skipped ${item.cityname} (${file}): ${err.message}`);
       }
-      await new Promise(r => setTimeout(r, 70));
+      if (!source) await new Promise(r => setTimeout(r, 1300));
     }
   }
 
   await Promise.all(Array.from({ length: concurrency }, worker));
   if (failed) throw new Error(`${failed} city downloads failed, keeping existing metro snapshot`);
   cities.sort((a, b) => b.stations.length - a.stations.length || a.ad.localeCompare(b.ad));
-  const prior = fs.existsSync(OUT_FILE) ? JSON.parse(fs.readFileSync(OUT_FILE, "utf8")).cities : [];
-  checkMetro(cities, prior);
+  const prior = fs.existsSync(OUT_FILE) ? JSON.parse(fs.readFileSync(OUT_FILE, "utf8")) : {};
+  checkMetro(cities, prior.cities);
 
   const lineCount = cities.reduce((s, c) => s + c.lines.length, 0);
   const stationCount = cities.reduce((s, c) => s + c.stations.length, 0);
   const payload = {
-    updatedAt: new Date().toISOString().slice(0, 10),
+    version: 2,
+    updatedAt: source ? new Date(fs.statSync(path.join(source, "citylist.json")).mtime).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10),
     cityCount: cities.length,
     lineCount,
     stationCount,
     cities,
   };
 
+  if (prior.updatedAt && prior.updatedAt > payload.updatedAt) throw new Error("Older metro snapshot");
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
   writeJson(OUT_FILE, payload);
   console.log(`Wrote ${path.relative(ROOT, OUT_FILE)}: ${cities.length} cities (${failed} skipped), ${lineCount} lines, ${stationCount} stations, ${(fs.statSync(OUT_FILE).size / 1024).toFixed(1)} KB`);

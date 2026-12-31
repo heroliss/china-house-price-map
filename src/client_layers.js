@@ -1,6 +1,6 @@
 // Layer controls and the values shared by parcel fills, labels, filters and the legend.
 const LAYER_STORAGE_KEY = "atlas-layers-v1";
-const LAYER_DEFAULTS = { plain: 88, tiles: 30, compound: 82, stepped: true, palette: "classic", estimates: true, background: "auto" };
+const LAYER_DEFAULTS = { plain: 88, tiles: 30, compound: 82, stepped: true, palette: "classic", estimates: true, regional: true, outlines: true, backdrop: true, lines: true, stability: 60, background: "auto" };
 const layerPrefs = { ...LAYER_DEFAULTS };
 const compoundOpacityInput = document.getElementById("compoundOpacity");
 const compoundOpacityValue = document.getElementById("compoundOpacityValue");
@@ -48,12 +48,20 @@ function syncLayerControls() {
   compoundOpacityInput.setAttribute("aria-valuetext", layerPrefs.compound + "%");
   document.getElementById("layerMacroHint").textContent = tilesVisible ? "叠加底图" : "无底图";
   document.getElementById("showEstimates").checked = layerPrefs.estimates;
+  const regional = document.getElementById("showRegional");
+  regional.disabled = !layerPrefs.estimates;
+  regional.checked = layerPrefs.estimates && layerPrefs.regional;
+  mapShell.classList.toggle("hideRegional", !layerPrefs.regional);
+  document.getElementById("showOutlines").checked = layerPrefs.outlines;
+  document.getElementById("showBackdrop").checked = layerPrefs.backdrop;
+  document.getElementById("showLines").checked = layerPrefs.lines;
   for (const button of document.querySelectorAll("[data-fill-mode]")) {
     const on = button.dataset.fillMode === (layerPrefs.stepped ? "steps" : "smooth");
     button.classList.toggle("active", on);
     button.setAttribute("aria-pressed", String(on));
   }
   mapShell.classList.toggle("samplesOnly", !layerPrefs.estimates);
+  mapShell.classList.toggle("hideOutlines", !layerPrefs.outlines);
   for (const slider of [overlayOpacityInput, compoundOpacityInput]) {
     updateSliderTrack(slider);
   }
@@ -64,8 +72,8 @@ function initLayerControls() {
   try {
     const stored = JSON.parse(localStorage.getItem(LAYER_STORAGE_KEY));
     if (stored && typeof stored === "object") {
-      for (const k of ["tiles", "plain", "compound"]) layerPrefs[k] = AtlasMath.percent(stored[k], LAYER_DEFAULTS[k]);
-      for (const k of ["stepped", "estimates"]) if (typeof stored[k] === "boolean") layerPrefs[k] = stored[k];
+      for (const k of ["tiles", "plain", "compound", "stability"]) layerPrefs[k] = AtlasMath.percent(stored[k], LAYER_DEFAULTS[k]);
+      for (const k of ["stepped", "estimates", "regional", "outlines", "backdrop", "lines"]) if (typeof stored[k] === "boolean") layerPrefs[k] = stored[k];
       if (stored.palette === "blueGold") layerPrefs.palette = stored.palette;
       if (["auto", "micro", "macro"].includes(stored.background)) regionBgMode = stored.background;
     }
@@ -81,6 +89,7 @@ function initLayerControls() {
     saveLayerPrefs();
     refreshLegendUI();
     recolorAndFilterAll();
+    scheduleTransform({ forceLabels: true });
   }
   for (const input of [overlayOpacityInput, compoundOpacityInput]) {
     input.addEventListener("input", () => {
@@ -92,10 +101,23 @@ function initLayerControls() {
   }
   document.getElementById("resetLayers").onclick = () => {
     Object.assign(layerPrefs, LAYER_DEFAULTS);
+    scaleAnchor = null;
     regionBgMode = LAYER_DEFAULTS.background;
     applyPalette();
     commitStyle();
     showToast("已恢复图层默认设置");
+  };
+  for (const [id, key] of [["showOutlines", "outlines"], ["showBackdrop", "backdrop"], ["showLines", "lines"]]) {
+    document.getElementById(id).onchange = event => {
+      layerPrefs[key] = event.target.checked;
+      if (key === "outlines") syncLayerControls();
+      saveLayerPrefs();
+      scheduleTransform({ forceLabels: true });
+    };
+  }
+  document.getElementById("showRegional").onchange = event => {
+    layerPrefs.regional = event.target.checked;
+    commitStyle();
   };
   document.getElementById("showEstimates").onchange = event => {
     layerPrefs.estimates = event.target.checked;
@@ -118,6 +140,12 @@ function initLayerControls() {
   }
 }
 
+function estimatedParcelNew(unitPrice, dist) {
+  if (!dist?.newPrice || !dist.price || !(unitPrice > 0) || (dist.period && !dist.paired)) return null;
+  const ratio = dist.paired ? dist.paired[2] / dist.paired[1] : dist.newPrice / dist.price;
+  return Math.round(unitPrice * ratio);
+}
+
 function parcelMetric(unitPrice, dist, yieldHint = null) {
   if (!(unitPrice > 0 && Number.isFinite(unitPrice))) return null;
   if (timelineActive) {
@@ -126,7 +154,7 @@ function parcelMetric(unitPrice, dist, yieldHint = null) {
     return value && dist?.price ? Math.round(unitPrice * value / dist.price) : null;
   }
   if (metricMode === "resale") return unitPrice;
-  if (metricMode === "newPrice") return dist?.newPrice && dist.price ? Math.round(unitPrice * dist.newPrice / dist.price) : null;
+  if (metricMode === "newPrice") return estimatedParcelNew(unitPrice, dist);
   if (metricMode === "estRent") return estMonthlyRentFromUnit(unitPrice, yieldHint || effectiveRentYield(dist));
   return effectiveMetricValue(dist);
 }
@@ -142,16 +170,26 @@ function parcelText(price, dist, estimate, yieldHint) {
 
 // A paint, statistics, directory and legend refresh all read the same frame.
 // Drop the cache whenever either underlying collection is rebuilt.
+function parcelShown(c) {
+  if (c.isMatched) return true;
+  if (!c.unitPrice) return contextHomesEnabled();
+  return layerPrefs.estimates && (layerPrefs.regional || !c.regional);
+}
+
 let lastParcelView = null;
 function visibleParcels(vb = visibleContentBounds()) {
   const enabled = fineModeEnabled && state.scale >= osmThreshold();
-  const signature = [enabled, layerPrefs.estimates, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
+  const signature = [enabled, layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
   if (lastParcelView?.signature === signature) return lastParcelView;
   const compounds = [], pins = [], seen = new Set();
+  let outlines = 0, unpriced = 0;
   const inside = p => p && p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
   if (enabled) {
     for (const c of renderedCompoundsByKey.values()) {
-      if (!inside(c.cPt) || (!layerPrefs.estimates && !c.isMatched)) continue;
+      if (!inside(c.cPt)) continue;
+      outlines++;
+      if (!(c.unitPrice > 0)) unpriced++;
+      if (!(c.unitPrice > 0) || !c.dist || !parcelShown(c)) continue;
       // One listing may cover multiple separate OSM ways. Paint all, count once.
       if (c.matchedItem) {
         const id = communityKey(c.matchedItem);
@@ -164,7 +202,7 @@ function visibleParcels(vb = visibleContentBounds()) {
       if (inside(pin.pt) && !seen.has(pin.key)) pins.push(pin);
     }
   }
-  lastParcelView = { signature, compounds, pins };
+  lastParcelView = { signature, compounds, pins, outlines, unpriced };
   return lastParcelView;
 }
 
@@ -173,7 +211,7 @@ function parcelSamples(vb) {
   const view = visibleParcels(vb);
   const { compounds, pins } = view;
   return view.samples ??= [
-    ...compounds.map(c => ({ key: c.key, price: c.unitPrice, dist: c.dist, estimated: !c.isMatched, yieldHint: c.yieldHint, name: c.name, plateName: c.plateName })),
+    ...compounds.map(c => ({ key: c.key, price: c.unitPrice, dist: c.dist, estimated: !c.isMatched, regional: c.regional, yieldHint: c.yieldHint, name: c.name, plateName: c.plateName })),
     ...pins.map(p => ({ key: p.key, pin: true, price: p.price, dist: p.dist, name: p.name, yieldHint: p.estRentYield })),
   ].filter(s => s.price > 0);
 }

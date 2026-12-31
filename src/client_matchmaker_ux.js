@@ -46,7 +46,7 @@ const METRIC_BEGINNER_TIPS = {
   rentYield: "年租金除以房价。未扣除空置、物业、税费和维护成本。",
   priceToIncome: "90㎡ 住宅总价与家庭年收入之比，用于比较不同区域的价格负担。",
   drawdown: "当前参考价与已有历史峰值的差距。各地历史样本的起止月份不同。",
-  spread: "新房相对二手房的均价差。负数表示新房均价较低，地段、户型等差异未调整。",
+  spread: "仅比较最近有同月样本的一二手均价。负数表示新房均价较低，地段、户型等差异未调整。",
 };
 
 const CROSS_PROVINCE_METRO_NEIGHBORS = {
@@ -82,18 +82,29 @@ try {
 const medianCityYield = AtlasMath.median(regions.map(r => r.rentYield).filter(v => v > 0));
 function effectiveRentYield(r) {
   if (!r) return null;
+  // Express a direct regional rent in the units expected by the shared
+  // budget calculator. This coefficient is never saved as a reported yield.
+  const lease = r.stat?.lease;
+  if (lease?.raw && lease.rate && r.price > 0) return lease.raw * lease.rate * 1200 / r.price;
   if (Number.isFinite(r.rentYield) && r.rentYield > 0) return r.rentYield;
   const cy = cityOf(r)?.rentYield;
   return Number.isFinite(cy) && cy > 0 ? cy : medianCityYield;
 }
 
+function estimatedAreaRent(unitPrice, yld, area) {
+  if (!(Number.isFinite(unitPrice) && unitPrice > 0 && Number.isFinite(yld) && yld > 0 &&
+      Number.isFinite(area) && area > 0)) return null;
+  const rentPerSqm = (unitPrice * (yld / 100)) / 12;
+  return Math.round(rentPerSqm * area / 10) * 10;
+}
+
 function estMonthlyRentFromUnit(unitPrice, yld, layoutKey = rentLayout) {
-  if (!unitPrice || unitPrice <= 0) return null;
-  if (!(Number.isFinite(yld) && yld > 0)) return null;
-  const useYld = yld;
   const cfg = RENT_LAYOUTS[layoutKey] || RENT_LAYOUTS.two;
-  const rentPerSqm = (unitPrice * (useYld / 100)) / 12;
-  return Math.round((rentPerSqm * cfg.eqSqm) / 10) * 10;
+  return estimatedAreaRent(unitPrice, yld, cfg.eqSqm);
+}
+
+function homeBudgetArea() {
+  return userIntent === "rent" ? RENT_LAYOUTS[rentLayout].eqSqm : calcArea;
 }
 
 function estPlaceMonthlyRent(r, layoutKey = rentLayout) {
@@ -119,6 +130,7 @@ function syncEstRentMetricConfig() {
 function setIntentMode(nextMode, silent = false) {
   if (nextMode !== "buy" && nextMode !== "rent") return;
   userIntent = nextMode;
+  if (comparisonVisible()) renderHomeComparison();
   try { localStorage.setItem("atlas-user-intent", userIntent); } catch (_) {}
 
   document.querySelectorAll(".intentBtn[data-intent]").forEach(btn => {
@@ -154,13 +166,14 @@ function setIntentMode(nextMode, silent = false) {
   }
   if (matchmakerOpen) renderMatchmakerPanel();
   if (!silent) {
-    showToast(userIntent === "rent" ? "已切换至「租房安居」视角 · 地图与列表同步显示预估月租" : "已切换至「买房置业」视角 · 显示挂牌价、首付与月供测算");
+    showToast(userIntent === "rent" ? "已切换至「租房安居」视角 · 地图与列表同步显示预估月租" : "已切换至「买房置业」视角 · 显示参考价、首付与月供测算");
   }
 }
 
 function setRentLayout(nextLayout) {
   if (!RENT_LAYOUTS[nextLayout]) return;
   rentLayout = nextLayout;
+  if (comparisonVisible()) renderHomeComparison();
   if (metricMode === "estRent") resetMetricScale();
   try { localStorage.setItem("atlas-rent-layout", rentLayout); } catch (_) {}
   syncEstRentMetricConfig();
@@ -180,13 +193,17 @@ function setRentLayout(nextLayout) {
 function updateNavBreadcrumb() {
   const el = document.getElementById("navBreadcrumb");
   if (!el) return;
-  const r = activeId ? placeById.get(activeId) : null;
-  const sp = selectedPlateInfo && r && selectedPlateInfo.distId === r.id ? selectedPlateInfo : null;
+  const selected = activeId ? placeById.get(activeId) : null;
+  // Only infer from a containing polygon. A nearby city may be across a
+  // boundary or across water. Panning does not change the user's selection.
+  const p = svgToContent(svgCenterPoint());
+  const r = selected || (fineModeEnabled && state.scale >= MAP_ZOOM.streets ? containingRegion(p.x, p.y) : null);
+  const sp = selected && selectedPlateInfo?.distId === r.id ? selectedPlateInfo : null;
 
   const crumbs = [{ label: "全国总览", action: "country" }];
   if (r) {
     const city = cityNameFor(r);
-    if (r.province && r.province !== city.replace(/市$/, "")) {
+    if (selected && r.province && r.province !== city.replace(/市$/, "")) {
       crumbs.push({ label: r.province, action: "prov", prov: r.province });
     }
     if (city) crumbs.push({ label: city, action: cityOf(r) ? "city" : "prov", prov: r.province });
@@ -196,7 +213,9 @@ function updateNavBreadcrumb() {
     if (sp) {
       crumbs.push({ label: sp.n, action: "plate" });
     }
-    if (selectedCommunityDetail?.name) {
+    if (!selected) {
+      crumbs.push({ label: state.scale >= osmThreshold() ? "小区与周边" : "板块示意", action: "none" });
+    } else if (selectedCommunityDetail?.name) {
       const cn = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(selectedCommunityDetail.name, 24) : selectedCommunityDetail.name;
       crumbs.push({ label: cn, action: "xq" });
     } else if (typeof selectedMicroCompound !== "undefined" && selectedMicroCompound?.name) {
@@ -211,6 +230,10 @@ function updateNavBreadcrumb() {
     crumbs.push({ label: "区县视野", action: "none" });
   }
 
+  const signature = JSON.stringify([r?.id, sp?.pIdx, crumbs]);
+  if (el._location === signature) return;
+  el._location = signature;
+  el.title = selected ? "当前选择" : r ? "地图中心所在区域，点击可查看详情" : "";
   el.innerHTML = crumbs.map((c, idx) => {
     const isLast = idx === crumbs.length - 1;
     if (isLast || c.action === "none") {

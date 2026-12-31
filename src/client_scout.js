@@ -1,0 +1,350 @@
+// Local, screen-bounded amenities and a separate map of the evidence behind the fills.
+const scoutNode = id => document.getElementById(id);
+const scoutAnchor = scoutNode("scoutAnchor"), scoutPanel = scoutNode("scoutPanel");
+const scoutToggle = scoutNode("scoutToggle"), scoutSelect = scoutNode("scoutKind");
+const featureInfo = scoutNode("featureInfo"), poiFocusLayer = scoutNode("poiFocusLayer");
+let scoutGroup = "all", scoutKind = "", scoutResults = [], inspectedFeature = null;
+function scoutIncludes(kind) {
+  const group = osmCatalog[kind]?.group;
+  return group && (scoutGroup === "all" || group === scoutGroup) && (!scoutKind || kind === scoutKind);
+}
+
+function closeFeature() {
+  inspectedFeature = null;
+  featureInfo.hidden = true;
+  clearStationTrip();
+  poiFocusLayer.replaceChildren();
+  contextLayer.querySelector(".inspected")?.classList.remove("inspected");
+}
+function setScoutOpen(open) {
+  if (open) {
+    closeFeature();
+    closeAllPopovers();
+  }
+  scoutToggle.setAttribute("aria-expanded", String(open));
+  scoutPanel.hidden = !open;
+  if (open) { scoutPanel.scrollTop = 0; syncScoutVisibility(); refreshScoutPanel(); }
+  scheduleLabelRefreshOnly();
+}
+function handleScoutEscape() {
+  if (pickingSite) { cancelSitePick(); return true; }
+  if (scoutAnchor.hidden) return false;
+  if (!scoutPanel.hidden) setScoutOpen(false);
+  else if (!featureInfo.hidden) {
+    closeFeature();
+    scheduleLabelRefreshOnly();
+  } else if (coverageOn()) {
+    setCoverage(false);
+    scoutNode("coverageToggle").focus({ preventScroll: true });
+    return true;
+  } else return false;
+  hideTip();
+  scoutToggle.focus({ preventScroll: true });
+  return true;
+}
+
+function syncNearbyRetry() {
+  const retry = scoutNode("retryNearby");
+  const offline = osmUnavailable || contextView.failed || lineView.failed ||
+    (distanceRules.has("subway") && !metroNetworkCache && assetBackoff.has(metroUrl));
+  const busy = !!(osmLoading || contextView.pending || lineView.pending);
+  if (!offline && !busy && retry === document.activeElement) scoutToggle.focus({ preventScroll: true });
+  retry.hidden = !offline && (!busy || retry.hidden);
+  retry.disabled = busy;
+}
+
+function retryNearby() {
+  // Only retry failed public map assets. Retain successful price and geometry
+  // shards, the camera, any current selection and the active distance rules.
+  for (const url of assetBackoff.keys()) {
+    if (url.startsWith("data/osm/") || url === metroUrl) assetBackoff.set(url, 0);
+  }
+  scoutNode("retryNearby").disabled = true;
+  ensureViewportMicroArea();
+  if (!metroNetworkCache) ensureMetroLoaded().then(() => scheduleMicroLayerRefresh(30));
+  showToast("正在重试未加载的周边数据");
+}
+
+function syncScoutVisibility() {
+  syncNearbyRetry();
+  const visible = fineModeEnabled && state.scale >= osmThreshold();
+  scoutAnchor.hidden = !visible;
+  if (pickingSite) {
+    if (visible) alignPickTarget();
+    else cancelSitePick(false);
+  }
+  if (!visible) {
+    coverageMode = false;
+    if (!scoutPanel.hidden) setScoutOpen(false);
+    if (inspectedFeature) closeFeature();
+    scoutFrame = null;
+    scoutResults = [];
+  }
+  const on = coverageOn();
+  mapShell.classList.toggle("coverageActive", on);
+  scoutNode("coverageLegend").hidden = !on;
+  scoutNode("coverageToggle").setAttribute("aria-pressed", String(on));
+  const label = scoutKind ? ruleLabel(scoutKind) : scoutGroup === "all" ? "选房周边" :
+    scoutGroup === "none" ? "周边已隐藏" : scoutGroups[scoutGroup][0];
+  scoutNode("scoutLabel").textContent = label;
+  scoutToggle.classList.toggle("filtered", !on && scoutGroup !== "all" && scoutGroup !== "none");
+  if (!scoutPanel.hidden || !featureInfo.hidden) {
+    const { width, height: mapHeight } = viewMetrics().rect;
+    const height = Math.max(100, mapHeight - (width > 602 && mapHeight >= 460 ? 180 : 68));
+    scoutAnchor.style.setProperty("--scout-height", height + "px");
+    scoutAnchor.classList.toggle("compactScout", height < 378);
+    scoutAnchor.classList.toggle("shortScout", height < 285);
+  }
+  if (inspectedFeature) {
+    const { pt } = inspectedFeature;
+    const vb = visibleContentBounds();
+    if (pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) closeFeature();
+    else {
+      poiFocusLayer.setAttribute("transform", `translate(${pt.x} ${pt.y}) scale(${getCssNormFactor() / state.scale})`);
+      placeFeatureCard(pt, vb);
+    }
+  }
+}
+
+function placeFeatureCard(pt, vb) {
+  const { width, height } = viewMetrics().rect;
+  const x = width * (pt.x - vb.minX) / (vb.maxX - vb.minX);
+  const y = height * (pt.y - vb.minY) / (vb.maxY - vb.minY);
+  const side = width > 710 && x < 370;
+  const compact = width <= 710 && x < 370;
+  const below = compact && y < (height + 52) / 2;
+  featureInfo.classList.toggle("onRight", side);
+  featureInfo.classList.toggle("below", below);
+  featureInfo.classList.toggle("above", compact && !below);
+  featureInfo.style.setProperty("--feature-map-h", height + "px");
+  featureInfo.style.setProperty("--feature-max", Math.max(103, below ? height - y - 32 : y - 82) + "px");
+}
+
+function setCoverage(visible) {
+  coverageMode = visible;
+  closeFeature();
+  setScoutOpen(false);
+  syncScoutVisibility();
+  scheduleTransform({ forceLabels: true });
+}
+
+function updateCoverageStatus() {
+  if (!coverageOn()) return;
+  const vb = visibleContentBounds();
+  const inside = p => p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
+  let land = 0, buildings = 0, samples = 0, estimates = 0, regional = 0, published = 0;
+  for (const c of visibleContext.values()) {
+    if (!inside(c.cPt)) continue;
+    if (estateByOsm.has(c.osmId)) published++;
+    else if (c.layer === "land") land++;
+    else buildings++;
+  }
+  // Count polygon anchors, not distinct item names, ranking entries or hidden map labels.
+  for (const c of renderedCompoundsByKey.values()) {
+    if (!inside(c.cPt) || !parcelShown(c)) continue;
+    if (c.isMatched) samples++;
+    else if (c.regional) regional++;
+    else if (c.unitPrice > 0) estimates++;
+    else if (c.publicRef) published++;
+    else land++;
+  }
+  scoutNode("coverageSample").textContent = samples.toLocaleString("zh-CN");
+  scoutNode("coverageEst").textContent = layerPrefs.estimates ? estimates.toLocaleString("zh-CN") : "已隐藏";
+  scoutNode("coverageRegional").textContent = layerPrefs.estimates && layerPrefs.regional ? regional.toLocaleString("zh-CN") : "已隐藏";
+  scoutNode("coverageLand").textContent = land.toLocaleString("zh-CN");
+  scoutNode("coverageBuilding").textContent = buildings.toLocaleString("zh-CN");
+  scoutNode("coveragePublic").textContent = published.toLocaleString("zh-CN");
+  scoutNode("coveragePublic").parentElement.hidden = !published;
+  const busy = contextView.pending || osmLoading;
+  const partial = (estateMapKey && (!estateStats || estatePartial)) || osmPartial || osmUnavailable || contextView.failed || contextView.incomplete || contextView.partial;
+  const hint = busy ? "正在更新…" : partial ? "仅部分数据，放大或稍后重试" : "按视野内代表点计数，空白处可能漏标";
+  scoutNode("coverageStatus").textContent = hint;
+}
+
+function setScoutFilter(group, kind = "") {
+  scoutGroup = group;
+  scoutKind = kind;
+  if (lineKind(kind) && !layerPrefs.lines) {
+    layerPrefs.lines = true;
+    syncLayerControls();
+  }
+  if (!lineKind(kind) && group !== "none" && !isLabelCatVisible("poi")) {
+    if (!labelsVisible) for (const key of Object.values(labelVisibility)) labelCfg[key] = false;
+    labelsVisible = true;
+    labelCfg.visPoi = true;
+    changeLabels();
+  }
+  closeFeature();
+  refreshScoutPanel();
+  if (kind && !scoutPanel.hidden) {
+    // Native selects may keep focus while the controls below are outside a short map.
+    const end = scoutNode("distanceNote").getBoundingClientRect().bottom;
+    const extra = end + 6 - scoutPanel.getBoundingClientRect().bottom;
+    if (extra > 0) scoutPanel.scrollTop += extra;
+  }
+  scheduleTransform({ forceLabels: true });
+}
+
+function formatScoutDistance(m) {
+  return m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km";
+}
+function refreshScoutPanel() {
+  if (scoutAnchor.hidden || scoutPanel.hidden) return;
+  const { counts, points } = scoutInView(visibleContentBounds());
+  for (const b of scoutNode("scoutGroups").children) {
+    const k = b.dataset.group;
+    b.setAttribute("aria-pressed", String(k === scoutGroup));
+    const count = k === "all" ? points.length : counts.get(k) || 0;
+    b.querySelector("small").textContent = k === "none" ? "" : count.toLocaleString("zh-CN");
+  }
+  scoutSelect.hidden = scoutGroup === "none";
+  const options = Object.entries(osmCatalog).filter(([, st]) =>
+    st.group && (scoutGroup === "all" || st.group === scoutGroup));
+  const targets = Object.entries(lineTargets).filter(([, t]) => scoutGroup === "all" ||
+    scoutGroup === lineGroup(t.family) || (scoutGroup === "transit" && !waterLine(t.family)));
+  const lineOptions = targets.map(([k, t]) => `<option value="${k}">${t.label}</option>`).join("");
+  const html = '<option value="">全部类别 · 选具体设施可筛小区</option>' +
+    (lineOptions ? `<optgroup label="道路、水系与岸线">${lineOptions}</optgroup>` : "") + options.map(([k, st]) =>
+    `<option value="${k}">${st.label}（${counts.get(k) || 0}）</option>`).join("");
+  if (scoutSelect._last !== html) {
+    scoutSelect.innerHTML = html;
+    scoutSelect._last = html;
+  }
+  scoutSelect.value = scoutKind;
+  syncDistanceControls();
+  const center = svgToContent(svgCenterPoint());
+  const [lon, lat] = svgToLonLat(center.x, center.y);
+  let candidates = points;
+  const bySite = areaKind(scoutKind);
+  if (bySite) {
+    const sites = nearbySites(lon, lat, 2000, scoutKind);
+    const shapes = new Set(sites.map(p => p.ref));
+    candidates = sites.concat(points.filter(p => p.kind === scoutKind && !shapes.has(p.ref)));
+  }
+  const { count, nearest } = AtlasGeo.closestFacilities(candidates, scoutIncludes,
+    p => p.distM ?? 1000 * haversineKm(lon, lat, p.lon, p.lat), scoutKind ? null : facilityName);
+  scoutResults = nearest.map(item => item.p);
+  const list = scoutNode("scoutList");
+  const contents = nearest.map(({ p, distance }, i) =>
+    `<button type="button" data-idx="${i}" title="${escapeHtml(facilityName(p))}">${scoutBadge(p.kind)}<span>${escapeHtml(facilityName(p))}${p.boundary ? " · 范围" : ""}</span><b>${formatScoutDistance(distance)}</b></button>`).join("");
+  if (list._last !== contents) {
+    const focus = list.contains(document.activeElement) && document.activeElement.dataset.idx;
+    list.innerHTML = contents;
+    list._last = contents;
+    if (focus) (list.querySelector(`[data-idx="${focus}"]`) || scoutSelect).focus({ preventScroll: true });
+  }
+  const lines = scoutNode("scoutLines");
+  const nearby = lineNearby(lon, lat).filter(p => lineIncluded(p.family));
+  const lineHtml = lineButtons(nearby, true);
+  if (lines._last !== lineHtml) {
+    const focus = lines.contains(document.activeElement) && document.activeElement.dataset.localLine;
+    lines.innerHTML = lineHtml;
+    lines._last = lineHtml;
+    if (focus) (lines.querySelector(`[data-local-line="${focus}"]`) || scoutSelect).focus({ preventScroll: true });
+  }
+  lines.hidden = !lineHtml;
+  lines._results = nearby;
+  const target = lineKind(scoutKind);
+  scoutNode("scoutSummary").textContent = target ? (lineView.pending ? "正在加载线段…" :
+    nearby.length ? "按最近线段量距" : !layerPrefs.lines ? "请在图层设置中开启道路与水系" :
+      !lineView.key || lineView.failed || lineView.partial ? "数据不全，请放大或重试" : "地图中心 2 公里内暂未收录") :
+    count && bySite ? "距地图中心最近 · 含 2 公里内用地" :
+    count ? `距地图中心最近 · 直线 / 共 ${count.toLocaleString("zh-CN")} 处` :
+    scoutGroup === "none" ? "已隐藏配套标记及用地底纹" : osmLoading ? "正在加载…" : "视野内暂未收录";
+  scoutNode("scoutEnable").hidden = !!target || isLabelCatVisible("poi") || scoutGroup === "none";
+  scoutNode("scoutNote").textContent = (osmPartial || osmUnavailable || lineView.failed || (bySite && (contextView.partial || contextView.failed)) ? "仅部分数据。 " : "") +
+    (target ? lineAdvice(target.family) : scoutGroup === "all" ? "统计视野内的 OSM 设施与轨道站点。地图会避让重叠标注，放大可看更多。" :
+      scoutGroup === "none" ? "选择任一类别可重新显示。" : scoutAdvice(scoutKind || scoutGroup));
+}
+
+function inspectMapFeature(item, fromList = false, via = null) {
+  if (!item) return;
+  hideTip();
+  closeFeature();
+  setScoutOpen(false);
+  const shape = Boolean(item.layer);
+  const reference = shape && estateByOsm.get(item.osmId);
+  if (reference) return openEstates(reference.key, reference);
+  const [lon, lat] = shape ? item.center : [item.lon, item.lat];
+  const pt = shape ? item.cPt : item.pt || projectLonLat(lon, lat);
+  const type = item.line ? item.type : shape ? (item.layer === "land" ? "无价住宅用地" : "独立住宅楼栋") : osmCatalog[item.kind].label;
+  inspectedFeature = { pt, lon, lat, id: item.osmId, key: item.key, type: item.layer };
+  const date = (item.network ? metroNetworkCache?.updatedAt : osmIndex?.timestamp)?.slice(0, 10);
+  scoutNode("featureType").innerHTML = (shape ? "" : item.line ? lineBadge(item.family) : scoutBadge(item.kind)) + type +
+    (item.network ? " · 轨道站点" : "") + (date && (shape || item.ref || item.network) ? " · " + escapeHtml(date) : "");
+  const title = facilityName(item);
+  scoutNode("featureTitle").textContent = title && title !== type ? title : shape ? "未收录独立价格" : item.anonymous ? "名称待补充" : title;
+  scoutNode("featureSummary").textContent = shape ?
+    (item.layer === "land" ? "此处有住宅用地记录，缺少可匹配的名称或适用边界。仅显示轮廓，不计入房价。" :
+      "此楼栋的代表点在已收录的住宅用地之外。尚不能确定小区归属，不计入房价。") :
+    item.line ? lineAdvice(item.family) :
+    (item.boundary ? "定位到已标范围内的最近点，实际入口请另查。" : entranceHint(item) ? "附近站名按位置推测。" : "") + scoutAdvice(item.kind);
+  scoutNode("featureNearby")._content = "";
+  const link = scoutNode("featureSource");
+  const href = AtlasOsm.sourceUrl(shape ? item.osmId : item.ref);
+  link.hidden = !href;
+  link.textContent = "OSM 原记录 ↗";
+  if (href) link.href = href;
+  else link.removeAttribute("href");
+  poiFocusLayer.innerHTML = '<circle r="15" fill="none" stroke="var(--bg-panel)" stroke-width="5"/><circle r="15" fill="none" stroke="var(--brand)" stroke-width="2.8"/><circle r="2.8" stroke="var(--bg-panel)" fill="var(--brand)"/>';
+  if (shape) contextLayer.querySelector(`[data-shape="${item.osmId}"]`)?.classList.add("inspected");
+  if (item.network && item.mKey) showStationTrip(item.mKey, via);
+  featureInfo.hidden = false;
+  refreshFeatureHomes();
+  featureInfo.scrollTop = 0;
+  syncScoutVisibility();
+  if (fromList) featureInfo.focus({ preventScroll: true });
+  scheduleLabelRefreshOnly();
+}
+
+function initScoutControls() {
+  initDistanceControls();
+  scoutNode("retryNearby").onclick = retryNearby;
+  const groups = scoutNode("scoutGroups");
+  groups.innerHTML = Object.entries(scoutGroups).map(([k, [label, icon, color]]) =>
+    `<button type="button" data-group="${k}" style="--glyph:${color}"><span class="scoutGroupLabel"><i class="scoutGlyph ${k}">${scoutIcon(icon, 14)}</i>${label}</span><small></small></button>`).join("");
+  groups.onclick = event => {
+    const group = event.target.closest("[data-group]")?.dataset.group;
+    if (group) setScoutFilter(group);
+  };
+  scoutSelect.onchange = () => {
+    const kind = scoutSelect.value;
+    const target = lineKind(kind);
+    setScoutFilter(target ? lineGroup(target.family) : kind ? osmCatalog[kind].group : scoutGroup, kind);
+  };
+  scoutToggle.onclick = () => {
+    if (coverageOn()) setCoverage(false);
+    setScoutOpen(scoutPanel.hidden);
+  };
+  scoutNode("scoutClose").onclick = handleScoutEscape;
+  scoutNode("shareViewport").onclick = previewViewportLink;
+  scoutNode("scoutEnable").onclick = () => setScoutFilter(scoutGroup, scoutKind);
+  scoutNode("scoutList").onclick = event => {
+    const target = event.target.closest("[data-idx]");
+    if (target) inspectMapFeature(scoutResults[Number(target.dataset.idx)], true);
+  };
+  scoutNode("scoutLines").onclick = event => {
+    const target = event.target.closest("[data-local-line]");
+    if (!target) return;
+    const item = scoutNode("scoutLines")._results[Number(target.dataset.localLine)];
+    if (item && item.ref === target.dataset.ref) focusLine(item);
+  };
+  scoutNode("coverageToggle").onclick = () => setCoverage(!coverageMode);
+  scoutNode("coverageClose").onclick = () => setCoverage(false);
+  scoutNode("featureClose").onclick = handleScoutEscape;
+  scoutNode("featureCommute").onclick = () => startFeatureCommute(inspectedFeature, scoutNode("featureTitle").textContent);
+  scoutNode("featureCenter").onclick = () => {
+    const record = inspectedFeature;
+    if (!record) return;
+    navigationRequest++;
+    focusLonLat(record.lon, record.lat, Math.max(state.scale, 860), true);
+  };
+  document.addEventListener("pointerdown", event => {
+    if (event.target.closest("#scoutAnchor")) return;
+    if (!scoutPanel.hidden) setScoutOpen(false);
+    if (!featureInfo.hidden && !event.target.closest("#map, #featureInfo")) {
+      closeFeature();
+      scheduleLabelRefreshOnly();
+    }
+  });
+}

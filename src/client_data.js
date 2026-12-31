@@ -10,7 +10,7 @@ function loadAsset(url, validate = data => data != null) {
   if (assetPaused(url)) return Promise.resolve(null);
   const promise = (async () => {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000), cache: assetBackoff.has(url) ? "reload" : "default" });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const payload = await response.json();
       if (!validate(payload)) throw new Error("数据格式错误");

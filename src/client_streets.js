@@ -72,11 +72,15 @@ function lookupRealPlateAnchor(r, pl, dp, geo) {
 
   if (pl.u) {
     const points = [];
-    for (const it of getKnownPlateCommunities(pl.u, dp?.scaleFactor || 1) || []) {
+    for (const it of getKnownPlateCommunities(pl.u) || []) {
       const det = knownDetail(it);
       if (!det?.lng || !det.lat) continue;
       const pt = projectLonLat(det.lng, det.lat);
       if (inside(pt)) points.push(pt);
+    }
+    if (!points.length && !pl.isOfficialOnly) {
+      const representative = homeAnchor(districtAnchors(r).plates.get(pl.u), projection.scale, true);
+      if (representative) return { x: representative.x, y: representative.y, source: "同名小区聚集位置" };
     }
     if (points.length) {
       const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
@@ -93,7 +97,7 @@ function computeStreetSeedsForDistrict(r, subInfo) {
   if (!r || !subInfo?.items?.length) return null;
   const geo = getDistrictGeoCache(r);
   if (!geo) return null;
-  const cacheKey = `${subInfo.items.length}:${+subInfo.isOfficialOnly}:${r._seedVer || 0}`;
+  const cacheKey = `${subInfo.items.length}:${+subInfo.isOfficialOnly}:${r._seedVer || 0}:${fangNormVersion}`;
   if (r._streetSeeds?.key === cacheKey) return r._streetSeeds.cells;
 
   const anchors = subInfo.items.map(item => lookupRealPlateAnchor(r, item, subInfo.dp, geo));
@@ -184,7 +188,7 @@ function applyMicroLayerFilterDimming() {
   const q = (search?.value || "").trim().toLowerCase();
   const prov = provFilter?.value || "";
   const hasRangeDim = Boolean(rangeFilterDim && colorScaleMode !== "global" && dynamicColorCfg);
-  const hasFilter = Boolean(q || prov || marketFilterCount || activeBin >= 0 || scopeMode === "fav" || hasRangeDim);
+  const hasFilter = Boolean(distanceRules.size || q || prov || marketFilterCount || activeBin >= 0 || scopeMode === "fav" || hasRangeDim);
 
   if (streetZoneLayer) {
     const zones = streetZoneLayer.querySelectorAll(".streetZone");
@@ -220,13 +224,14 @@ function applyMicroLayerFilterDimming() {
 function matchesParcel(c, query, province) {
   const r = c.dist;
   if (province && (r?.province || r?.city) !== province && r?.city !== province) return false;
-  if (query && ![r?.province, r?.city, r?.name, c.plateName, c.name].join("").toLowerCase().includes(query)) {
+  if (query && ![r?.province, r?.city, r?.name, r?.alias, c.plateName, c.name].join("").toLowerCase().includes(query)) {
     const local = qualifiedName(query);
     if (!local || local.city !== (r?.isDetail ? cityForSearch(r.city) : r) ||
         !String(c.name || "").toLowerCase().includes(local.name)) return false;
   }
   const price = c.price ?? c.unitPrice;
   const value = parcelMetric(price, r, c.yieldHint ?? c.estRentYield);
+  if (distanceRules.size && !distanceMatches(c)) return false;
   if (!passesMarketFilters(r, price, c.yieldHint ?? c.estRentYield)) return false;
   if (scopeMode === "fav" && !isFav(r)) return false;
   if (activeBin >= 0 && binIndexFor(value, activeColorConfig()) !== activeBin) return false;
@@ -252,6 +257,7 @@ function renderStreetSubRegions(vbOverride = null) {
     return;
   }
   if (!streetPlaces) ensureStreetPlaces();
+  if (!homeCenters) ensureHomeCenters();
   if (!streetPlatesCache) {
     ensureStreetPlatesLoaded().then(j => { if (j) scheduleTransform({ forceLabels: true }); });
     return;
@@ -380,7 +386,7 @@ function renderStreetPlateCapsules(vb, inverse, placedBoxes) {
 
       const sx = state.x + px * state.scale;
       const sy = state.y + py * state.scale;
-      const capVal = pl.isOfficialOnly ? "" : parcelText(pl.p, r, false);
+      const capVal = pl.isOfficialOnly ? "" : (pl.period ? "" : "目录 ") + parcelText(pl.p, r, false);
       const cleanPlName = typeof formatSmartBadgeName === "function" ? formatSmartBadgeName(pl.n, 22, r.city) : pl.n;
       const partsForBadge = labelParts(cleanPlName, capVal);
       const txt = partsForBadge.text;

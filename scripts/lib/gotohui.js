@@ -39,6 +39,11 @@ function parseGotohuiProvinceRows(html, provinceName) {
   return cities;
 }
 
+function priceMonth(s) {
+  const m = /^(20\d\d)年(1[0-2]|0?[1-9])月$/.exec(s);
+  return m ? m[1] + "-" + m[2].padStart(2, "0") : "";
+}
+
 function parseGotohuiCityDetail(html) {
   const result = {
     resalePrice: null,
@@ -69,27 +74,22 @@ function parseGotohuiCityDetail(html) {
     for (const part of parts) {
       const label = cleanHtml((part.match(/<div class="pro-quote-label">([\s\S]*?)<\/div>/i) || [])[1]);
       if (!label) continue;
-      if (label.includes("二手房均价")) {
-        const val = parsePrice((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1]);
-        const yoyMatch = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        const momMatch = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        if (val) {
-          // Later二手房均价 card in Gotohui is the newer month (e.g. 11月 after 10月)
-          result.resalePrice = val;
-          result.resalePeriod = label.replace(/二手房均价/g, "").trim();
-          if (yoyMatch) result.yoy = normalizeChange(yoyMatch[2], yoyMatch[1]);
-          if (momMatch) result.mom = normalizeChange(momMatch[2], momMatch[1]);
+      const kind = label.match(/^(20\d\d年\d\d?月)(二手房|新房)均价$/);
+      if (kind) {
+        const val = parsePrice(part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i)?.[1]);
+        const period = priceMonth(kind[1]);
+        const isNew = kind[2] === "新房";
+        const field = isNew ? "newPeriod" : "resalePeriod";
+        if (!val || !period || period < priceMonth(result[field])) continue;
+        if (period === priceMonth(result[field]) && result[isNew ? "newPrice" : "resalePrice"] !== val) {
+          throw Error("同月有多个价格 " + period);
         }
-      } else if (label.includes("新房均价")) {
-        const val = parsePrice((part.match(/<span class="pro-quote-value[^"]*">([\s\S]*?)<\/span>/i) || [])[1]);
-        const yoyMatch = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        const momMatch = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
-        if (val) {
-          result.newPrice = val;
-          result.newPeriod = label.replace(/新房均价/g, "").trim();
-          if (yoyMatch) result.newYoy = normalizeChange(yoyMatch[2], yoyMatch[1]);
-          if (momMatch) result.newMom = normalizeChange(momMatch[2], momMatch[1]);
-        }
+        const yoy = part.match(/同比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
+        const mom = part.match(/环比\s*<span([^>]*)>([\s\S]*?)<\/span>/i);
+        result[field] = kind[1];
+        result[isNew ? "newPrice" : "resalePrice"] = val;
+        result[isNew ? "newYoy" : "yoy"] = yoy ? normalizeChange(yoy[2], yoy[1]) : "";
+        result[isNew ? "newMom" : "mom"] = mom ? normalizeChange(mom[2], mom[1]) : "--%";
       } else if (label.includes("近十年房价极值")) {
         const extremes = [...part.matchAll(/<div class="pro-quote-extreme[^"]*">[\s\S]*?<span[^>]*>([\d,]+)<\/span>[\s\S]*?<span class="pro-quote-extreme-date">([^<]+)<\/span>/gi)];
         if (extremes[0]) {
@@ -157,4 +157,4 @@ function parseDistrictLinks(html) {
   return [...districts.values()];
 }
 
-module.exports = { parseGotohuiProvinceRows, parseGotohuiCityDetail, parseDistrictLinks };
+module.exports = { parseGotohuiProvinceRows, parseGotohuiCityDetail, parseDistrictLinks, priceMonth };

@@ -6,6 +6,10 @@ function clearAllFilters() {
   activeBin = -1;
   scopeMode = "all";
   rangeFilterDim = false;
+  if (distanceRules.size) {
+    distanceRules.clear();
+    changeDistanceRules();
+  }
   resetMarketFilters();
   document.querySelectorAll(".scopePill").forEach(b => b.classList.toggle("active", b.dataset.scope === scopeMode));
   refreshLegendUI();
@@ -51,19 +55,21 @@ function inspectorToTop() {
 }
 
 function handleShellKeys(e) {
-  if (document.getElementById("mapGuide").open) return;
+  if (document.querySelector("dialog[open]")) return;
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape") {
     const opener = document.querySelector('.toolbar [aria-expanded="true"][aria-controls$="Popover"]');
     if (opener) {
       closeAllPopovers();
       opener.focus();
-    } else if (e.target === search && search.value) {
+    } else if (handleScoutEscape()) return;
+    else if (e.target === search && search.value) {
       e.preventDefault();
       searchClear.click();
     } else if (compareOpen) {
       compareOpen = false;
       updateCompareUI();
+      document.getElementById("toggleCompareSheet").focus({ preventScroll: true });
     } else if (document.querySelector(".legend.expanded")) {
       document.getElementById("legendToggle").click();
     } else if (e.target.matches("input, select, textarea")) e.target.blur();
@@ -107,6 +113,16 @@ function initShell() {
       guide.querySelector(".guideBody").scrollTop = 0;
     };
   }
+  document.addEventListener("click", e => {
+    if (!e.target.closest("[data-estimate-report]")) return;
+    const report = document.getElementById("estimateReport");
+    if (!report) return;
+    closeAllPopovers();
+    guide.showModal();
+    report.open = true;
+    report.querySelector("summary").focus({ preventScroll: true });
+    report.scrollIntoView({ block: "start" });
+  });
   guide.addEventListener("click", e => { if (e.target === guide) guide.close(); });
   document.getElementById("closeGuide").onclick = () => guide.close();
   document.getElementById("guideDemo").onclick = () => {

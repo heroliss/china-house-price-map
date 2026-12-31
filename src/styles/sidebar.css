@@ -93,6 +93,7 @@ details.calcBox summary::-webkit-details-marker { display: none; }
 .plateChip:hover, .plateChip.active { border-color: var(--brand); background: var(--brand-soft); }
 .plateChipName { font-weight: 750; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plateChipVal { font-weight: 800; color: var(--brand-ink); white-space: nowrap; font-size: 11.5px; }
+.plateChipVal small { display: block; color: var(--ink-secondary); font-size: 10px; line-height: 1.35; font-weight: 500; text-align: right; }
 .plateSelectedBanner { background: var(--brand-soft); border: 1px solid var(--brand); border-radius: 7px; padding: 7px 9px; font-size: 12px; color: var(--ink); line-height: 1.5; }
 .streetDirList { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .streetTag { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--bg-subtle); border: 1px solid var(--line); font-size: 11px; color: var(--ink-secondary); }
@@ -341,3 +342,94 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .localBudget > div + div { border-left: 1px solid var(--line); }
 .localBudget small { color: var(--ink-secondary); font-size: 11px; }
 #focusedCommunity .plateHead + div > b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.officialIndex { margin-block: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-panel); color: var(--ink-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.officialIndex summary, .officialBody label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-weight: 680; }
+.officialIndex summary { padding: 10px; min-height: 39px; cursor: pointer; }
+.officialIndex summary::after { content: ""; width: 6px; height: 6px; border-inline-end: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.officialIndex[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.officialIndex [data-official-brief] { margin-inline-start: auto; }
+.officialBody { padding: 0 10px 11px; border-top: 1px solid var(--line); }
+.officialBody label { justify-content: space-between; margin-block: 8px; }
+.officialBody select { color: var(--ink); background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 7px; padding: 5px; font-size: 12px; }
+.officialBody table { width: 100%; border-spacing: 0; font-size: clamp(10.5px, 2.9vw, 12px); }
+.officialBody th, .officialBody td { padding: 5px 1px; text-align: center; }
+.officialBody th[scope="row"] { text-align: left; }
+.officialBody thead { background: var(--bg-subtle); }
+.officialBody td:nth-of-type(2), .officialBody th[scope="colgroup"]:nth-child(2) { border-right: 1px solid var(--line); }
+.officialBody p { font-size: 11.5px; margin: 6px 0; line-height: 1.55; }
+.officialBody a { color: var(--brand-ink); }
+.officialIndex .down { color: var(--down); }
+.officialIndex .up { color: var(--up); }
+
+.marketSource { font-size: 12px; color: var(--ink-secondary); line-height: 1.65; margin: 7px 0 10px; }
+.marketSource > div:first-child { display: flex; justify-content: space-between; gap: 7px; flex-wrap: wrap; align-items: center; }
+.marketSource > div span { font-weight: 650; color: var(--brand-ink); }
+.marketSource a, .metricBasis a { color: var(--brand-ink); text-underline-offset: 2px; }
+.otherPrice { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 5px 0; flex-wrap: wrap; padding: 5px 9px; background: var(--bg-subtle); border-radius: 7px; }
+.matchedPrice { flex: 1 0 100%; font-variant-numeric: tabular-nums; }
+.otherPrice b { margin-left: 8px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.marketSource summary { font-size: 11.5px; cursor: pointer; color: var(--ink-secondary); }
+.marketSource details[open] { margin-top: 5px; border-radius: 8px; padding: 6px 9px; background: var(--bg-subtle); }
+.marketSource details div { margin-top: 5px; }
+.marketSource details div:last-child { color: var(--ink-muted); }
+.marketReview { margin: 4px 0; color: var(--ink); background: var(--bg-subtle); border-left: 3px solid #c8881c; border-radius: 4px; padding: 5px 8px; font-size: 11.5px; }
+.rowMissing { grid-column: 3 / 6; font-size: 11.5px; color: var(--ink-muted); text-align: right; }
+
+.hkSize table { border-collapse: collapse; width: 100%; margin-block: 6px; font-variant-numeric: tabular-nums; }
+.hkSize th, .hkSize td { padding: 3px 6px; text-align: right; }
+.hkSize th:first-child { text-align: left; }
+.hkSize th[scope="row"] { font-weight: 500; }
+.hkSize .sizeCurrent { color: var(--brand-ink); background: var(--brand-soft); font-weight: 700; }
+
+.localSources, .rentQuote > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 9px; }
+.localSources { font-size: 12px; margin: 8px 0 12px; }
+.localSources a, .rentQuote a { color: var(--brand-ink); text-underline-offset: 2px; }
+.rentLookup, .rentQuote { margin: 8px 0; padding: 9px 11px; background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; line-height: 1.7; color: var(--ink-secondary); }
+.rentLookup summary { font-weight: 650; color: var(--brand-ink); cursor: pointer; }
+.rentLookup select { width: 100%; min-height: 36px; margin: 7px 0; padding: 0 7px; background: var(--bg-panel); border: 1px solid var(--line-strong); border-radius: 7px; }
+.rentQuote > div + div { padding: 4px 0; font-variant-numeric: tabular-nums; }
+.rentQuote strong, .rentQuote b { color: var(--ink); }
+.rentQuote small, .rentLookup small { display: block; font-size: 11.5px; line-height: 1.55; }
+.rentLookup .rentQuote { margin: 0 0 6px; background: var(--bg-panel); }
+
+
+.publishedHistory { font-variant-numeric: tabular-nums; }
+.publishedHistory .historyMini { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-block: 8px 5px; }
+.historyMini > div { display: grid; padding: 7px 10px; background: var(--bg-subtle); border-radius: 9px; }
+.historyMini b { font-size: 15px; }
+.historyMini svg { width: 100%; height: 32px; margin-block: 4px; color: var(--brand-ink); fill: currentColor; }
+.historyMini path { fill: none; stroke: currentColor; stroke-width: 1.55; }
+.historyMini .provisional { fill: var(--bg-panel); stroke: currentColor; stroke-width: 1.3; }
+.publishedHistory table { width: 100%; margin-block: 6px; border-collapse: collapse; color: var(--ink); }
+.publishedHistory :is(th,td) { padding: 4px; text-align: right; border-bottom: 1px solid var(--line); }
+.publishedHistory th:first-child { text-align: left; font-weight: 500; }
+
+.visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+
+
+.localReport summary { flex-wrap: nowrap; }
+.localReport summary > span:first-child { color: var(--ink); flex-shrink: 0; }
+.localReport [data-official-brief] { text-align: right; line-height: 1.55; font-size: 11.5px; color: var(--brand-ink); }
+.localReport summary::after { flex-shrink: 0; }
+.localReport table { font-variant-numeric: tabular-nums; }
+.localReport .reportCurrent { color: var(--brand-ink); font-weight: 750; }
+.localReport td:nth-of-type(2) { border: 0; }
+.signingFilters, .signingTitle, .reportLinks { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 5px; }
+.signingFilters { margin-block: 10px; }
+.signingFilters select { font-size: 13px; min-height: 35px; flex: 1; min-width: 104px; }
+.signingTitle { margin-block: 11px 6px; font-size: 11.5px; }
+.signingTitle span { color: var(--ink-muted); }
+.reportLinks a { display: inline-block; padding: 5px 0; text-decoration: underline; text-underline-offset: 2px; }
+.signingHistory { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.signingBar {
+  min-height: 67px; padding: 2px 0; display: flex; align-items: center; justify-content: flex-end;
+  flex-direction: column; gap: 5px; background: transparent; border: 0; border-radius: 4px;
+  cursor: pointer; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--ink-secondary);
+}
+.signingBar i { width: 76%; max-width: 20px; background: var(--brand); opacity: .38; border-radius: 3px 3px 0 0; }
+.signingBar[aria-pressed=true], .signingBar:hover { color: var(--brand-ink); font-weight: 750; }
+.signingBar[aria-pressed=true] i, .signingBar:hover i { opacity: 1; }
+@media(max-width: 540px) {
+  .signingFilters select { font-size: 16px; }
+  .localReport summary { gap: 6px; }
+}

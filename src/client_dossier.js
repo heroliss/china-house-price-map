@@ -24,13 +24,12 @@ async function ensureStreetPlatesLoaded() {
             city: d.city,
             district: d.district,
             code: d.code,
-            scaleFactor: d.scaleFactor || 1,
             pIdx,
             n: pl.n,
             u: pl.u,
             p: pl.p,
-            rp: pl.rp,
-            m: pl.m,
+            m: pl.period ? pl.m : undefined,
+            period: pl.period,
             searchKey: `${d.city}${d.district}${pl.n}`.toLowerCase(),
           });
         });
@@ -41,6 +40,12 @@ async function ensureStreetPlatesLoaded() {
     })
     .finally(() => { streetPlatesLoading = null; });
   return streetPlatesLoading;
+}
+
+function plateValueLabel(pl, isRent, useYld) {
+  const value = isRent ? fmtRentShort(estMonthlyRentFromUnit(pl.p, useYld)) : fmtWan(pl.p);
+  return '<span class="plateChipVal">' + value +
+    (!pl.period ? '<small>目录参考</small>' : '') + '</span>';
 }
 
 function mountDistrictPlatesUI(r) {
@@ -74,12 +79,12 @@ function mountDistrictPlatesUI(r) {
       }
       mount.innerHTML =
         '<div class="plateBox">' +
-        '<div class="plateHead"><span>全市热门街道 / 商圈板块 Top ' + top.length + '</span><small>点击下钻至区县与街道</small></div>' +
+        '<div class="plateHead"><span>全市板块参考单价前 ' + top.length + '</span><small>按单价排序 · 月份可能不同</small></div>' +
         '<div class="plateGrid">' +
         top.map((pl, i) =>
           '<button type="button" class="plateChip" data-hit-idx="' + i + '">' +
           '<span class="plateChipName">' + escapeHtml(pl.district.replace(/[区县市]$/, "") + "·" + pl.n) + '</span>' +
-          '<span class="plateChipVal">' + (isRent ? fmtRentShort(estMonthlyRentFromUnit(pl.p, useYld)) : fmtWan(pl.p)) + '</span></button>'
+          plateValueLabel(pl, isRent, useYld) + '</button>'
         ).join("") +
         '</div><div id="xqMount"></div></div>';
       mount.querySelectorAll(".plateChip").forEach(btn => {
@@ -95,18 +100,19 @@ function mountDistrictPlatesUI(r) {
     let html = "";
 
     if (dp?.plates?.length) {
-      const calNote = isRent ? `${RENT_LAYOUTS[rentLayout].label}月租参考` : (dp.scaleFactor && dp.scaleFactor !== 1 ? `同城标尺校准 ×${dp.scaleFactor}` : "商圈/街道挂牌参考");
+      const calNote = isRent ? `${RENT_LAYOUTS[rentLayout].label}月租参考` : "房天下 · 板块参考价";
       let bannerHtml = "";
       if (selectedPlateInfo && selectedPlateInfo.distId === r.id) {
         const sp = selectedPlateInfo;
-        const diffPct = r.price ? (((sp.p - r.price) / r.price) * 100) : null;
+        const basis = sp.period ? escapeHtml(sp.period) + " 参考均价" : "目录参考 · 未注明月份";
+        const diffPct = sp.period && sp.period === r.period && !r.inherited && r.price ? (((sp.p - r.price) / r.price) * 100) : null;
         if (isRent) {
           const spRent = estMonthlyRentFromUnit(sp.p, useYld);
           const diffTxt = diffPct !== null ? (diffPct >= 0 ? `较全区月租 +${diffPct.toFixed(1)}%` : `较全区月租 ${diffPct.toFixed(1)}%`) : "";
           bannerHtml =
             '<div class="plateSelectedBanner">' +
             '<strong>' + escapeHtml(sp.n) + ' 板块 · ' + RENT_LAYOUTS[rentLayout].label + '约 ¥' + fmt(spRent) + '/月</strong>' +
-            '<br><span>' + [diffTxt, `押一付三约 ¥${fmt(spRent * 4)}`, `二手均价 ${fmt(sp.p)} 元/㎡`].filter(Boolean).join(" · ") + '</span>' +
+            '<br><span>' + [diffTxt, `押一付三约 ¥${fmt(spRent * 4)}`, `二手均价 ${fmt(sp.p)} 元/㎡`, basis].filter(Boolean).join(" · ") + '</span>' +
             '</div>';
         } else {
           const diffTxt = diffPct !== null ? (diffPct >= 0 ? `较全区均价 +${diffPct.toFixed(1)}%` : `较全区均价 ${diffPct.toFixed(1)}%`) : "";
@@ -115,10 +121,14 @@ function mountDistrictPlatesUI(r) {
           bannerHtml =
             '<div class="plateSelectedBanner">' +
             '<strong>' + escapeHtml(sp.n) + ' 街道/板块：' + fmt(sp.p) + ' 元/㎡</strong>' +
-            (sp.m ? ' <span style="color:var(--ink-secondary)">(' + escapeHtml(sp.m) + ')</span>' : '') +
-            '<br><span>' + [diffTxt, `${calcArea}㎡约 ${totWan}万 · 月供 ¥${fmt(mp)}`, sp.rp ? `原采集值 ${fmt(sp.rp)} 元/㎡` : ""].filter(Boolean).join(" · ") + '</span>' +
+            (sp.period && sp.m ? ' <span style="color:var(--ink-secondary)">(' + escapeHtml(sp.m) + ')</span>' : '') +
+            '<br><span>' + [diffTxt, `${calcArea}㎡约 ${totWan}万 · 月供 ¥${fmt(mp)}`, basis].filter(Boolean).join(" · ") + '</span>' +
             '</div>';
         }
+        const link = boardUrl(sp.period ? sp.u : dp.du);
+        if (link) bannerHtml += '<div class="metricBasis"><a href="' + link +
+          '" target="_blank" rel="noopener noreferrer">房天下' + (sp.period ? "板块原页" : "区县目录") + ' ↗</a>' +
+          (sp.at ? " · 采集于 " + escapeHtml(sampleDay(sp.at)) : "") + '</div>';
       }
       html +=
         '<div class="plateBox">' +
@@ -128,7 +138,7 @@ function mountDistrictPlatesUI(r) {
         dp.plates.map((pl, idx) =>
           '<button type="button" class="plateChip' + (selectedPlateInfo && selectedPlateInfo.distId === r.id && selectedPlateInfo.n === pl.n ? " active" : "") + '" data-pidx="' + idx + '">' +
           '<span class="plateChipName">' + escapeHtml(pl.n) + '</span>' +
-          '<span class="plateChipVal">' + (isRent ? fmtRentShort(estMonthlyRentFromUnit(pl.p, useYld)) : fmtWan(pl.p)) + '</span></button>'
+          plateValueLabel(pl, isRent, useYld) + '</button>'
         ).join("") +
         '</div><div id="xqMount"></div></div>';
     } else {
@@ -191,9 +201,9 @@ function renderDossier(r) {
   const yoyN = pctNum(r.yoy);
   const momCls = momN > 0 ? "pill up" : momN < 0 ? "pill down" : "pill neutral";
   const yoyCls = yoyN > 0 ? "pill up" : yoyN < 0 ? "pill down" : "pill neutral";
-  const spreadPct = r.newPrice && r.price ? (((r.newPrice - r.price) / r.price) * 100) : null;
+  const spreadPct = METRIC_CONFIGS.spread.getValue(r);
   const spreadTxt = spreadPct !== null
-    ? `一二手价差 ${spreadPct > 0 ? "+" : ""}${spreadPct.toFixed(1)}%`
+    ? `${r.paired[0]} 价差 ${spreadPct > 0 ? "+" : ""}${spreadPct.toFixed(1)}%`
     : "";
 
   const totalWan = r.price ? ((r.price * calcArea) / 10000) : 0;
@@ -218,12 +228,18 @@ function renderDossier(r) {
   const crumb = [r.province, r.city !== r.province ? r.city : "", r.name !== r.city ? r.name : ""].filter(Boolean).join(" · ");
   const titleLabel = r.city === r.name ? r.name : `${r.city} ${r.name}`;
 
+  // Compare the two monthly amounts for the same home as the headline.
+  // The separate mortgage calculator keeps its own editable floor area.
+  let comparisonArea = calcArea, payment = monthlyPay, rent = estMonthlyRent;
   let heroAndMetricsHtml = "";
   if (r.price && isRent) {
     const lCfg = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
     const layoutRent = estPlaceMonthlyRent(r, rentLayout) || 0;
     const unitRent = useYld ? (r.price * useYld / 1200).toFixed(1) : "—";
     const sameAreaMortgage = Math.round(calcMonthlyPayment(r.price * lCfg.eqSqm * (1 - calcDown), calcRate, 30));
+    comparisonArea = lCfg.eqSqm;
+    payment = sameAreaMortgage;
+    rent = layoutRent;
     const safeSalary = Math.round((layoutRent / 0.3) / 100) * 100;
     const layoutBtns = Object.values(RENT_LAYOUTS).map(l =>
       '<button type="button" class="rentLayoutBtn' + (rentLayout === l.key ? " active" : "") + '" data-dlayout="' + l.key + '">' + l.label + "</button>"
@@ -238,7 +254,8 @@ function renderDossier(r) {
         "</div>" +
       "</div>" +
       '<div class="metricGrid4">' +
-        '<div class="mCell"><span>单平月租参考</span><b>¥' + unitRent + ' / ㎡·月</b><em>年租售比 ' + (useYld ? useYld.toFixed(2) + "%" : "--") + '</em></div>' +
+        '<div class="mCell"><span>单平月租参考</span><b>¥' + unitRent + ' / ㎡·月</b><em>' + (r.stat?.lease ?
+          escapeHtml(r.stat.lease.area) + " · 租金统计" : "年租售比 " + (useYld ? useYld.toFixed(2) + "%" : "--")) + '</em></div>' +
         '<div class="mCell"><span>押一付三首期</span><b>约 ¥' + fmt(layoutRent * 4) + '</b><em>含1月押金+3月房租</em></div>' +
         '<div class="mCell"><span>收入情景换算</span><b>约 ¥' + fmt(safeSalary) + '/月</b><em>假设房租占月收入 30%</em></div>' +
         '<div class="mCell"><span>等效面积购房月供</span><b>¥' + fmt(sameAreaMortgage) + '/月</b><em>' + (lCfg.eqSqm + "㎡ · 月供含本金") + '</em></div>' +
@@ -255,25 +272,25 @@ function renderDossier(r) {
         "</div>" +
       "</div>" +
       '<div class="metricGrid4">' +
-        '<div class="mCell"><span>二手挂牌均价</span><b>' + fmt(r.resalePrice || r.price) + ' 元/㎡</b><em>' + calcArea + '㎡总价约 ' + ((r.price * calcArea) / 10000).toFixed(0) + '万</em></div>' +
-        '<div class="mCell"><span>新房' + (r.newPriceEstimated ? "估算" : "参考") + '均价</span><b>' + (r.newPrice ? fmt(r.newPrice) + " 元/㎡" : "暂无") + '</b><em>' + (r.newYoy ? "同比 " + escapeHtml(r.newYoy) : (r.newPriceEstimated ? "同城比例折算" : "在售新盘均价")) + '</em></div>' +
+        '<div class="mCell"><span>' + (r.stat ? '住宅参考' : '二手参考') + (r.period ? " · " + escapeHtml(r.period) : r.stat ? "" : "均价") + '</span><b>' + fmt(r.resalePrice || r.price) + ' 元/㎡</b><em>' + calcArea + '㎡总价约 ' + ((r.price * calcArea) / 10000).toFixed(0) + '万</em></div>' +
+        '<div class="mCell"><span>新房' + (r.newPriceEstimated ? "估算" : "参考") + (r.newPeriod ? " · " + escapeHtml(r.newPeriod) : "均价") + '</span><b>'  + (r.newPrice ? fmt(r.newPrice) + " 元/㎡" : "暂无") + '</b><em>' + (r.newYoy ? "同比 " + escapeHtml(r.newYoy) : (r.newPriceEstimated ? "同城比例折算" : "在售新盘均价")) + '</em></div>' +
         '<div class="mCell"><span>年租金回报率</span><b>' + (r.rentYield ? r.rentYield.toFixed(2) + "%" : "暂无") + '</b><em>' + (estMonthlyRent ? calcArea + "㎡月租约 ¥" + fmt(estMonthlyRent) : "住宅租售比") + '</em></div>' +
         '<div class="mCell"><span>房价收入比 (90㎡)</span><b>' + (r.priceToIncome ? r.priceToIncome.toFixed(1) + " 年" : "暂无") + '</b><em>' + ptiNote + '</em></div>' +
       "</div>";
   }
 
   let cashBarHtml = "";
-  if (r.price && estMonthlyRent && monthlyPay) {
-    const maxM = Math.max(monthlyPay, estMonthlyRent, 1);
-    const payPct = Math.max(12, Math.round((monthlyPay / maxM) * 100));
-    const rentPct = Math.max(10, Math.round((estMonthlyRent / maxM) * 100));
-    const mRatio = (monthlyPay / estMonthlyRent).toFixed(2);
-    const diffMonth = monthlyPay - estMonthlyRent;
+  if (r.price && rent && payment) {
+    const maxM = Math.max(payment, rent, 1);
+    const payPct = Math.max(12, Math.round((payment / maxM) * 100));
+    const rentPct = Math.max(10, Math.round((rent / maxM) * 100));
+    const mRatio = (payment / rent).toFixed(2);
+    const diffMonth = payment - rent;
     cashBarHtml =
       '<div class="cashCompareBox">' +
-        '<div class="cashHead"><span>月度现金流直观对比（' + calcArea + '㎡）</span><b>月供/月租 ' + mRatio + 'x' + (" · 相差 ¥" + fmt(Math.abs(diffMonth))) + '</b></div>' +
-        '<div class="cashBarRow"><span>买房月供</span><div class="cashBarTrack"><div class="cashBarFill" style="width:' + payPct + '%;background:linear-gradient(90deg,#0c6e8c,#38bdf8)"></div></div><b>¥' + fmt(monthlyPay) + '/月</b></div>' +
-        '<div class="cashBarRow"><span>估算月租</span><div class="cashBarTrack"><div class="cashBarFill" style="width:' + rentPct + '%;background:linear-gradient(90deg,#0c7b5e,#34d399)"></div></div><b>¥' + fmt(estMonthlyRent) + '/月</b></div>' +
+        '<div class="cashHead"><span>月供与月租（' + comparisonArea + '㎡）</span><b>月供为月租 ' + mRatio + ' 倍' + (" · 相差 ¥" + fmt(Math.abs(diffMonth))) + '</b></div>' +
+        '<div class="cashBarRow"><span>买房月供</span><div class="cashBarTrack"><div class="cashBarFill" style="width:' + payPct + '%;background:linear-gradient(90deg,#0c6e8c,#38bdf8)"></div></div><b>¥' + fmt(payment) + '/月</b></div>' +
+        '<div class="cashBarRow"><span>参考月租</span><div class="cashBarTrack"><div class="cashBarFill" style="width:' + rentPct + '%;background:linear-gradient(90deg,#0c7b5e,#34d399)"></div></div><b>¥' + fmt(rent) + '/月</b></div>' +
       '</div>';
   }
 
@@ -291,11 +308,13 @@ function renderDossier(r) {
       "</div>" +
     "</div>" +
     (r.price ? (
-      heroAndMetricsHtml +
-      (isInherited(r) ? '<div class="metricBasis">使用所属城市均价与指标，暂无独立区域样本。</div>' :
-        r.isDetail && !r.realDistFund ? '<div class="metricBasis">部分指标按所属城市数据折算，包含租金回报率、房价收入比或历史峰值。</div>' : "") +
+      marketSourceHtml(r) + estateDossierLink(r) + heroAndMetricsHtml +
+      (isInherited(r) && !r.stat ? '<div class="metricBasis">使用所属城市均价与指标，暂无独立区域样本。</div>' :
+        !r.stat?.lease && !r.rentYield && estMonthlyRent ? '<div class="metricBasis">当地租售比缺失，月租按所属城市或全国城市中位数推算。</div>' : "") +
       cashBarHtml +
       rangeHtml +
+      localRentGuide(r) +
+      '<div id="localReportMount"></div><div id="officialIndexMount"></div>' +
       '<div id="plateMount"></div>' +
       '<div id="adviceMount"></div>' +
       '<div id="trendMount"></div>' +
@@ -304,7 +323,7 @@ function renderDossier(r) {
         '<div class="calcControls">' +
           '<label>面积<select id="calcAreaSel">' + [60, 75, 90, 110, 130, 160].map(a => '<option value="' + a + '"' + (a === calcArea ? " selected" : "") + '>' + a + " ㎡</option>").join("") + '</select></label>' +
           '<label>首付比例<select id="calcDownSel">' + [[0.15, "15%"], [0.2, "20%"], [0.3, "30%"], [0.5, "50%"]].map(([v, t]) => '<option value="' + v + '"' + (v === calcDown ? " selected" : "") + '>' + t + "</option>").join("") + '</select></label>' +
-          '<label>年化利率<select id="calcRateSel">' + [[2.6, "2.6% 公积金"], [3.0, "3.0% 商贷LPR"], [3.2, "3.2% 商贷"], [3.5, "3.5% 二套"]].map(([v, t]) => '<option value="' + v + '"' + (v === calcRate ? " selected" : "") + '>' + t + "</option>").join("") + '</select></label>' +
+          '<label>示例年利率<select id="calcRateSel">' + [[2.6, "2.6%"], [3.0, "3.0%"], [3.2, "3.2%"], [3.5, "3.5%"]].map(([v, t]) => '<option value="' + v + '"' + (v === calcRate ? " selected" : "") + '>' + t + "</option>").join("") + '</select></label>' +
         "</div>" +
         '<div class="calcResult">' +
           '<div class="calcVal"><span>预估首付</span><b>' + downWan.toFixed(1) + ' 万</b></div>' +
@@ -313,11 +332,13 @@ function renderDossier(r) {
         "</div>" +
       "</details>" +
       '<div class="sourceFoot">' + escapeHtml([r.quality, r.source, r.estimateBasis, r.priceDate && "价格采集 " + r.priceDate, r.fundDate && "指标采集 " + r.fundDate].filter(Boolean).join(" · ")) +
-        (r.newQuality ? "<br>新房 · " + escapeHtml(r.newQuality) : "") + "</div>"
-    ) : '<div class="sourceFoot">该区域暂无独立公开商品住宅均价样本。</div>');
+        (r.newQuality ? "<br>新房 · " + escapeHtml(r.newQuality) : "") +
+        (r.newDate && r.newDate !== r.priceDate ? " · 采集 " + escapeHtml(r.newDate) : "") + "</div>"
+    ) : newOnlyHtml(r));
 
   document.getElementById("dossierFavBtn").onclick = () => toggleFav(r);
   document.getElementById("dossierCmpBtn").onclick = () => toggleCompare(r.id);
+  bindRentGuide(r);
   document.getElementById("dossierShareBtn").onclick = () => copyShareLink(r);
   selected.querySelectorAll("[data-dlayout]").forEach(btn => {
     btn.onclick = () => { if (typeof setRentLayout === "function") setRentLayout(btn.dataset.dlayout); };
@@ -340,6 +361,8 @@ function renderDossier(r) {
   }
 
   renderFocusedCommunity(r);
+  mountOfficialIndex(r);
+  mountLocalReport(r);
   mountDistrictPlatesUI(r);
   if (typeof renderBuyingAdviceUI === "function") renderBuyingAdviceUI(r);
 
@@ -362,6 +385,7 @@ function toggleCompare(id) {
       return;
     }
     compareIds.push(id);
+    compareHomes = false;
     showToast("已加入对比篮");
   }
   updateCompareUI();
@@ -370,15 +394,25 @@ function toggleCompare(id) {
 }
 
 function updateCompareUI() {
-  if (!compareIds.length) compareOpen = false;
+  syncSiteMarkers(true);
+  const both = compareIds.length && homeComparisons.size;
+  if (!both) compareHomes = !!homeComparisons.size;
+  const count = compareHomes ? homeComparisons.size : compareIds.length;
+  if (!count) compareOpen = false;
   const toggle = document.getElementById("toggleCompareSheet");
+  const switcher = document.getElementById("compareSwitch");
+  const group = compareHomes ? "小区" : "区域";
+  switcher.hidden = !both;
+  switcher.textContent = compareHomes ? "切到区域 " + compareIds.length : "切到小区 " + homeComparisons.size;
+  document.getElementById("clearCompare").setAttribute("aria-label", "清空" + group + "对比");
   toggle.textContent = compareOpen ? "收起对比" : "展开对比";
-  compareDock.classList.toggle("hasItems", compareIds.length > 0);
-  document.getElementById("toggleCompareSheet").setAttribute("aria-expanded", String(compareOpen));
-  compareCountEl.textContent = `对比篮 (${compareIds.length}/4)`;
-  if (!compareIds.length) { compareOpen = false; compareSheet.classList.remove("open"); return; }
-  if (!compareOpen) { compareSheet.classList.remove("open"); return; }
-  compareSheet.classList.add("open");
+  compareDock.classList.toggle("hasItems", count > 0);
+  toggle.setAttribute("aria-expanded", String(compareOpen));
+  compareCountEl.textContent = `${group}对比 ${count}/4`;
+  compareSheet.classList.toggle("open", compareOpen);
+  compareSheet.classList.toggle("homeMode", compareHomes);
+  if (!compareOpen) { compareSheet.replaceChildren(); return; }
+  if (compareHomes) { renderHomeComparison(); return; }
   const items = compareIds.map(id => placeById.get(id)).filter(Boolean);
   const overlayChart = trendsCache ? renderCompareOverlaySvg(items, trendsCache) : '<div id="cmpTrendMount"></div>';
   compareSheet.innerHTML =
@@ -386,7 +420,7 @@ function updateCompareUI() {
     '<table class="cmpTable">' +
       '<thead><tr><th>对比维度</th>' + items.map(r => '<td class="cmpHeadCell">' + escapeHtml(r.city === r.name ? r.name : r.city + " " + r.name) + ' <button type="button" class="linkBtn cmpRm" data-id="' + r.id + '">移除</button></td>').join("") + '</tr></thead>' +
       '<tbody>' +
-        '<tr><th>二手挂牌均价</th>' + items.map(r => "<td><b>" + (r.price ? fmt(r.price) + " 元/㎡" : "--") + "</b></td>").join("") + "</tr>" +
+        '<tr><th>二手参考均价</th>' + items.map(r => "<td><b>" + (r.price ? fmt(r.price) + " 元/㎡" : "--") + "</b></td>").join("") + "</tr>" +
         '<tr><th>新房参考均价</th>' + items.map(r => "<td>" + (r.newPrice ? fmt(r.newPrice) + " 元/㎡" + (r.newPriceEstimated ? " (估)" : "") : "--") + "</td>").join("") + "</tr>" +
         '<tr><th>环比 / 同比</th>' + items.map(r => "<td>" + escapeHtml(r.mom || "--") + (r.yoy ? " / " + escapeHtml(r.yoy) : "") + "</td>").join("") + "</tr>" +
         '<tr><th>距十年峰值</th>' + items.map(r => "<td>" + (Number.isFinite(r.drawdownPct) ? r.drawdownPct + "%" : "--") + "</td>").join("") + "</tr>" +

@@ -13,7 +13,7 @@ const { CLIENT_FILES } = require("../src/simple_map_core");
 const lint = new Linter();
 const bootstrap = [
   "regions", "communityCities", "viewPresets", "detailSources", "trendsUrl", "streetPlatesUrl",
-  "metroUrl", "projection", "mapBounds", "minScale", "maxScale", "maxDetailLoadsPerPass",
+  "metroUrl", "osmCatalog", "projection", "mapBounds", "minScale", "maxScale", "maxDetailLoadsPerPass",
 ];
 const read = file => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\r\n/g, "\n");
 const rules = {

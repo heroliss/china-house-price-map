@@ -1,11 +1,24 @@
 // Zoom-dependent layer visibility and label preferences.
 function computeMicroFocusMix() {
-  if (!fineModeEnabled || regionBgMode === "macro") return 0;
-  const { compounds, pins } = visibleParcels();
-  if (!compounds.length && !pins.length) return 0;
+  if (!fineModeEnabled || state.scale < osmThreshold() || regionBgMode === "macro") return 0;
   if (regionBgMode === "micro") return 1;
+  const vb = visibleContentBounds();
+  const { compounds, pins, unpriced } = visibleParcels(vb);
+  // Shapes without prices still need a neutral background. Keep these
+  // counts separate from observations used for statistics and the legend.
+  let count = compounds.length + pins.length;
+  if (contextHomesEnabled()) {
+    count += unpriced;
+    if (count < 5) {
+      for (const { cPt: p } of visibleContext.values()) {
+        if (p.x < vb.minX || p.x > vb.maxX || p.y < vb.minY || p.y > vb.maxY) continue;
+        if (++count >= 5) break;
+      }
+    }
+  }
+  if (!count && !estatesInView.length) return 0;
   const zoomT = smoothStep01(75, 210, state.scale);
-  const dataW = compounds.length >= 5 ? 1 : compounds.length >= 2 ? 0.8 : 0.4;
+  const dataW = count >= 5 || estatesInView.length ? 1 : count >= 2 ? 0.8 : 0.4;
   return zoomT * dataW;
 }
 
@@ -195,9 +208,17 @@ function getLabelSMul(cat, extra = {}) {
 }
 
 function refreshAllMapLabelsOnly() {
+  syncScoutVisibility();
+  prepareEstateMarkers();
   const sharedPlacedBoxes = reservedMapBoxes();
+  renderEstateMarkers(sharedPlacedBoxes);
   if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
+  renderContextView();
+  renderLineView();
   renderMicroFootprintsAndPois(sharedPlacedBoxes);
+  updateCoverageStatus();
+  refreshFeatureHomes();
+  refreshScoutPanel();
   if (state.scale >= 150) renderMetroNetwork(sharedPlacedBoxes);
   updateVisibleLabels(sharedPlacedBoxes);
   if (state.scale < 150) renderMetroNetwork(sharedPlacedBoxes);

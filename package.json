@@ -12,6 +12,8 @@
     "build:ui": "node generate_china_map.js --reuse-layers",
     "build:china": "node generate_china_map.js",
     "check": "node scripts/check-data.js",
+    "evaluate": "node scripts/evaluate-estimates.js",
+    "evaluate:colors": "node scripts/evaluate-colors.js --static",
     "test": "node --test tests/*.test.js",
     "test:ui": "playwright test",
     "stage": "node scripts/stage-pages.js",

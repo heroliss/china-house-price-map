@@ -19,7 +19,8 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Refreshes rotate district and community pages serially with fixed budgets.
+    timeout-minutes: ${{ github.event_name == 'push' && 60 || 135 }}
     permissions:
       contents: write
     steps:
@@ -33,17 +34,27 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
+      - name: Test regional statistics
+        run: python3 -X utf8 -m unittest discover -s tests -p 'test_*.py'
+      - name: Install test browser
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - name: Refresh snapshots
         if: github.event_name != 'push'
-        run: node scripts/update-weekly-data.js
+        env:
+          MAP_TEST_BROWSER: bundled
+        run: |
+          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/estate_deps" \
+            --no-deps --only-binary=:all: --require-hashes -r scripts/requirements-estates.txt \
+            || echo "::warning::公开表格依赖不可用，受影响的来源将保留旧表"
+          PYTHONPATH="$RUNNER_TEMP/estate_deps" node scripts/update-weekly-data.js --public-markets
       - run: npm run build
       - run: npm run check
       - name: Browser regression tests
         env:
           MAP_TEST_BROWSER: bundled
         run: |
-          npx playwright install --with-deps --only-shell chromium
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           npm run test:ui
           if ! git diff --quiet -- gba_house_price_map_2026_04.svg; then
             npm run build:poster
@@ -54,7 +65,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -u -- data/*.json data/osm/places.json data/communities data/layers ./*.html gba_house_price_map_2026_04.svg gba_house_price_map_2026_04.png
+          git add -u -- data/*.json data/osm/places.json data/osm/home-centers.json data/osm/estate-centers.json data/communities data/layers ./*.html gba_house_price_map_2026_04.svg gba_house_price_map_2026_04.png
           if ! git diff --cached --quiet; then
             git commit -m "Update weekly house price data"
             git push origin HEAD:main

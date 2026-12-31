@@ -1,22 +1,60 @@
 // Viewport rendering, layer mounting, map navigation and selection.
+// Pixel length varies with latitude on a Mercator map. Measure at the viewport
+// center and round down to a readable interval without rounding the bar width.
+function updateGroundScale() {
+  const bar = document.getElementById("mapScale");
+  const center = svgToContent(svgCenterPoint());
+  const { scale, rect } = viewMetrics();
+  const maxPx = rect.width < 540 ? 52 : 82;
+  const [lon, lat] = svgToLonLat(center.x, center.y);
+  const dx = maxPx / (scale * state.scale);
+  const metres = 1000 * haversineKm(lon, lat, svgToLonLat(center.x + dx, center.y)[0], lat);
+  bar.hidden = !Number.isFinite(metres) || metres < 1;
+  if (bar.hidden) return;
+  const base = 10 ** Math.floor(Math.log10(metres));
+  const value = base * (metres >= 5 * base ? 5 : metres >= 2 * base ? 2 : 1);
+  bar.style.setProperty("--scale-length", (maxPx * value / metres).toFixed(2) + "px");
+  const label = value >= 1000 ? (value / 1000) + " km" : value + " m";
+  const text = document.getElementById("scaleLength");
+  if (text.textContent !== label) text.textContent = label;
+}
+
 function updateScaleBadge() {
-  const zoom = (state.scale >= 10 ? Math.round(state.scale) : Number(state.scale.toFixed(1))) + "×";
+  updateGroundScale();
   let text = "城市";
   if (fineModeEnabled && state.scale >= MAP_ZOOM.districts) text = "区县";
   if (fineModeEnabled && state.scale >= MAP_ZOOM.streets) text = "板块示意";
   const micro = fineModeEnabled && state.scale >= osmThreshold();
-  const { compounds, pins } = visibleParcels();
+  const { compounds, pins, outlines } = visibleParcels();
   if (micro) {
     const samples = pins.length + compounds.filter(c => c.isMatched).length;
     const estimates = compounds.length + pins.length - samples;
-    if (samples || estimates) text = (osmPartial || osmUnavailable ? "部分 · " : "") + "挂牌 " + samples + " · ≈ 估算 " + estimates;
-    else if (osmLoading || microCellLoading.size) text = "正在加载小区";
+    const filtered = distanceRules.size || marketFilterCount || activeBin >= 0 || provFilter.value ||
+      search.value.trim() || scopeMode !== "all" || (rangeFilterDim && dynamicColorCfg && colorScaleMode !== "global");
+    const prefix = osmPartial || osmUnavailable ? "部分 · " : filtered ? "筛选前 · " :
+      timelineActive || metricMode !== "resale" ? "二手底数 · " : "";
+    if (samples || estimates) text = prefix + "样本 " + samples + (estimates ? " · ≈ 估算 " + estimates : "");
+    else if (estatesInView.length) text = "公开记录 " + estatesInView.length + " · 单独统计";
+    else if (osmLoading || microCellLoading.size || contextView.pending) text = "正在加载小区";
     else if (osmUnavailable) text = "小区加载失败 · 稍后重试";
-    else if (osmPartial && layerPrefs.estimates) text = "部分已加载 · 放大查看";
-    else text = layerPrefs.estimates ? "此处暂无小区轮廓" : "此处暂无挂牌小区";
+    else if (osmPartial || contextView.partial || contextView.failed || contextView.incomplete) text = "部分已加载 · 放大查看";
+    else {
+      const view = visibleContentBounds();
+      let count = outlines;
+      for (const { cPt: p } of visibleContext.values()) {
+        if (p.x >= view.minX && p.x <= view.maxX && p.y >= view.minY && p.y <= view.maxY) count++;
+      }
+      if (!layerPrefs.estimates) text = "此处暂无平台样本";
+      else if (count) text = "轮廓 " + count + " · 暂无可比价";
+      else text = layerPrefs.outlines ? "未收录住宅轮廓" : "暂无可比价";
+    }
   }
   if (loadingDetailSources.size > 0) text = "正在加载区县";
-  scaleBadge.textContent = zoom + " · " + text;
+  const status = document.getElementById("scaleStatus");
+  if (status.textContent !== text) status.textContent = text;
+  const hint = micro ? "视野内已加载的二手样本和估算（含区域参考）。轮廓按地块和楼栋计，公开记录按屋苑或大厦计，均以代表点为准。筛选后及当前指标的有效数量见列表。" : "";
+  if (status.title !== hint) status.title = hint;
+  status.classList.toggle("mobileSummary", micro && !(osmLoading || osmPartial || osmUnavailable || loadingDetailSources.size) && !!compounds.length);
   scaleBadge.title = micro && (osmPartial || osmUnavailable) ? "仅统计已加载的小区。放大地图可补充当前位置附近的数据。" : "";
   document.getElementById("osmCredit").hidden = !micro && !(fineModeEnabled && state.scale >= MAP_ZOOM.streets) && !coveredProvinces.has("广东");
   document.getElementById("scsInset").classList.toggle("zoomHidden", state.scale > 2.1 && !scsFocused);
@@ -87,6 +125,7 @@ function renderCommuteOverlay(hoverSvgPt = null) {
 function applyTransform(options = {}) {
   clampPan();
   mapViewport.setAttribute("transform", "translate(" + state.x + " " + state.y + ") scale(" + state.scale + ")");
+  syncSiteMarkers();
   if (options.deferHeavy) {
     if (commuteActive) renderCommuteOverlay();
     if (tilesVisible && !tileUpdateTimer) {
@@ -94,9 +133,11 @@ function applyTransform(options = {}) {
     }
     return;
   }
+  settledOsmFrame = currentOsmFrame();
   updateDetailVisibility();
   if (!options.skipLoadDetails) maybeLoadDetails();
   renderStreetSubRegions();
+  if (typeof updateNavBreadcrumb === "function") updateNavBreadcrumb();
   refreshAllMapLabelsOnly();
   updateEffectiveLayerOpacities();
   updateViewportAdaptiveScale(false);
@@ -106,7 +147,6 @@ function applyTransform(options = {}) {
   if (!commuteActive) renderCommuteOverlay();
   updateScaleBadge();
   renderLocalDirectory();
-  if (typeof updateNavBreadcrumb === "function") updateNavBreadcrumb();
   if (kpiViewportLinked) updateKPIs(null, { skipDistBar: colorScaleMode !== "global" });
   if (tilesVisible || lastTileKey) requestTileUpdate(!!options.immediateTiles);
 }
@@ -212,7 +252,7 @@ function setSubHoverHighlight(pathD, clipId = "", kind = "zone") {
 function setSelectedHighlight(r) { setHighlightPath(selectedHighlight, r); setHighlightPath(selectedPulse, r); }
 
 function scheduleHoverRender(event, jobFn) {
-  if (lastPointerType === "touch" || dragging || mapShell.classList.contains("isMoving")) return;
+  if (pickingSite || lastPointerType === "touch" || dragging || mapShell.classList.contains("isMoving")) return;
   pendingHoverJob = jobFn;
   if (hoverRafId) return;
   hoverRafId = requestAnimationFrame(() => {
@@ -389,6 +429,7 @@ function applyPreset(id, animate = true) {
 }
 
 function updateCommutePanel() {
+  if (comparisonVisible()) renderHomeComparison();
   if (typeof updateCommutePanelMultiScale === "function") {
     updateCommutePanelMultiScale();
   }
@@ -455,7 +496,7 @@ function selectStreetPlate(distId, plateIdx, fly = false) {
   if (!pl) return;
   fineModeEnabled = true;
   selectedCommunityDetail = selectedMicroCompound = null;
-  selectedPlateInfo = { distId, pIdx: plateIdx, n: pl.n, u: pl.u, code: dp.code, p: pl.p, rp: pl.rp, m: pl.m, scaleFactor: dp.scaleFactor || 1 };
+  selectedPlateInfo = { distId, pIdx: plateIdx, n: pl.n, u: pl.u, code: dp.code, p: pl.p, m: pl.m, period: pl.period, at: pl.at };
   selectRegion(distId, false, true);
   if (fly) {
     const sub = getDistrictSubItems(r);

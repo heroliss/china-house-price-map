@@ -5,31 +5,19 @@ const path = require("path");
 const { normalizeCity, normalizeArea } = require("../src/china_map_shared");
 
 const ROOT = path.resolve(__dirname, "..");
-const CHINA_DATA_FILE = path.join(ROOT, "data", "china_house_prices.json");
 const OUT_FILE = path.join(ROOT, "data", "china_street_plates.json");
-
-const FANG_CITY_LIST_URL = "https://m.fang.com/city/hotcity.jsp?city=hz&burl=/fangjia";
-const MOBILE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
-
-// 74 core Tier-1 / New-Tier-1 / Capital / GBA / Yangtze-Delta / Coastal cities for street & business-circle price harvesting
-const TARGET_CITIES = new Set([
-  "北京", "上海", "广州", "深圳", "杭州", "南京", "苏州", "成都", "重庆", "武汉",
-  "天津", "西安", "长沙", "郑州", "青岛", "宁波", "佛山", "东莞", "无锡", "合肥",
-  "福州", "厦门", "济南", "大连", "沈阳", "昆明", "哈尔滨", "长春", "南宁", "石家庄",
-  "南昌", "贵阳", "太原", "珠海", "中山", "惠州", "海口", "三亚", "温州", "常州",
-  "南通", "烟台", "嘉兴", "绍兴", "金华", "台州", "湖州", "扬州", "镇江", "徐州",
-  "盐城", "泰州", "淮安", "芜湖", "洛阳", "宜昌", "襄阳", "株洲", "绵阳", "遵义",
-  "桂林", "柳州", "兰州", "乌鲁木齐", "呼和浩特", "银川", "西宁", "唐山", "保定", "潍坊",
-  "临沂", "威海", "泉州", "漳州", "江门", "肇庆", "汕头", "湛江",
-]);
-const FORCE_REFRESH = process.argv.includes("--force");
-
-const { fetchText, cleanHtml, writeJson, mapPool, runCli, normalizeChange } = require("./lib/sources");
+const { fetchText, cleanHtml, writeJson, runCli, normalizeChange } = require("./lib/sources");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
-
+const { mappedDistrictKeys, districtKey } = require("../src/detail_boundaries");
+const { directoryCounts } = require("./lib/board-publication");
+const { parseDistrictPage, districtReview } = require("./lib/community-snapshot");
 const { readDistrictLinks, readMarketPlates } = require("../src/xiaoqu_parser");
 
-const fetchTextPolite = (url, encoding) => fetchText(url, { userAgent: MOBILE_UA, encoding });
+function requestPage(slug) {
+  if (!/^[a-z0-9]+(?:_list_\d+)?$/.test(slug)) throw Error("无效页面编号");
+  return fetchText("https://m.fang.com/fangjia/" + slug + "/", { retries: 1, jitterMs: 1100,
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" });
+}
 
 function loadPreviousCache() {
   if (!fs.existsSync(OUT_FILE)) return { platesByDistrict: {}, officialStreets: {} };
@@ -67,130 +55,98 @@ function loadOfficialLevel4Streets() {
   return streetsByDistKey;
 }
 
-function parseFangDistrictLinks(html, code, cityName) {
-  return readDistrictLinks(html, code)
-    .filter(row => row.dn !== cityName && !TARGET_CITIES.has(row.dn))
-    .map(({ dn, du, fp }) => ({ url: `https://m.fang.com/fangjia/${du}/`, du, distName: dn, fangDistPrice: fp }));
+function cityDistricts(html, code, city) {
+  const title = cleanHtml(html.match(/<title[^>]*>(.*?)<\/title>/i)?.[1]);
+  // The publisher lists Haikou under Hainan. Other Hainan cities are independent.
+  if (!title.startsWith((city === "海口" ? "海南" : city) + "房价")) return [];
+  return readDistrictLinks(html, code).filter(row => city === "海口" ? row.dn === city :
+    row.dn !== city && !BUILTIN_CITY_CODES.has(row.dn) && !["其他", "其它"].includes(row.dn));
+}
+
+function districtData(html, city, code, { dn, du }, date) {
+  if (!du?.startsWith(code + "_list_") || !/^[a-z0-9]+_list_\d+$/.test(du)) return null;
+  const title = cleanHtml(html.match(/<title[^>]*>(.*?)<\/title>/i)?.[1]);
+  const selected = cleanHtml(html.match(/<div\b[^>]*class=["']select["'][^>]*>\s*<span[^>]*>([^<]+)<\/span>/i)?.[1]);
+  if (!title.includes(city) || !title.includes("房价") || !selected || normalizeArea(dn) !== normalizeArea(selected)) return null;
+  const plates = readMarketPlates(html, du).map(row => {
+    const change = normalizeChange(row.changeText, row.changeClass);
+    return { n: row.n, u: row.u, p: row.p, m: change === "--%" ? undefined : change, at: date };
+  });
+  if (!plates.length) return null;
+  return { city, code, du, district: dn, plates, ...(city === "海口" ? { cityScope: true } : {}) };
+}
+
+// Only exact city/district scopes may supply dated district prices or rankings.
+// A district can have a valid price even when it publishes no board directory.
+function directoryEntry(html, city, code, row, date, prior) {
+  const { dn, du } = row;
+  if (prior && (prior.city !== city || prior.code !== code || prior.du !== du ||
+      normalizeArea(prior.district) !== normalizeArea(dn))) return null;
+  const cityScope = city === "海口" && dn === city;
+  const result = cityScope ? null : parseDistrictPage(html, { city, code, district: dn, slug: du }, date);
+  if (!cityScope && (!result || districtReview(city, dn, result))) return null;
+  const listing = districtData(html, city, code, row, date);
+  const added = [];
+  const slugs = new Set(prior?.plates.map(p => p.u));
+  const names = new Set(prior?.plates.map(p => p.n));
+  for (const p of listing?.plates || []) {
+    if (slugs.has(p.u) || names.has(p.n)) continue;
+    added.push(p);
+    slugs.add(p.u);
+    names.add(p.n);
+  }
+  const ranking = Boolean(result?.reference || result?.items.length);
+  if (!added.length && !ranking) return null;
+  const entry = { ...(prior || { city, code, district: dn, du, ...(cityScope ? { cityScope: true } : {}) }),
+    plates: [...(prior?.plates || []), ...added] };
+  if (ranking) entry.ranking = true;
+  return { entry, result, added: added.length, changed: !!added.length || (ranking && !prior?.ranking) };
+}
+
+// The directory links and their individual price/ranking pages have different
+// update cycles. Preserve previously verified pages when a directory contracts.
+async function buildDirectory(prev, { request = requestPage, force = false, cities = BUILTIN_CITY_CODES.keys() } = {}) {
+  const platesByDistrict = { ...prev.platesByDistrict };
+  const officialStreets = loadOfficialLevel4Streets() || prev.officialStreets || {};
+  const cached = new Set(Object.values(platesByDistrict).map(d => d.city));
+  let updatedAt = prev.updatedAt, boundaries;
+  for (const city of cities) {
+    const code = BUILTIN_CITY_CODES.get(city);
+    if (!code || (!force && cached.has(city))) continue;
+    try {
+      const links = cityDistricts(await request(code), code, city);
+      if (!links.length) { console.warn("没有可核对的区县目录", city); continue; }
+      boundaries ||= mappedDistrictKeys();
+      let changed = 0, districts = 0;
+      for (const row of links) {
+        const key = districtKey(city, row.dn);
+        if (!boundaries.has(key) && !(city === "海口" && row.dn === city)) continue;
+        const html = await request(row.du);
+        const at = new Date().toISOString();
+        const parsed = directoryEntry(html, city, code, row, at, platesByDistrict[key]);
+        if (!parsed?.changed) continue;
+        platesByDistrict[key] = parsed.entry;
+        changed += parsed.added;
+        districts++;
+        updatedAt = at;
+      }
+      console.log(city, "更新区县", districts, "新增板块", changed);
+    } catch (error) {
+      console.warn("::warning::保留已有板块目录", city, error.message);
+      if (error.blocked) break;
+    }
+  }
+  return { ...prev, schemaVersion: 2, updatedAt,
+    ...directoryCounts(platesByDistrict),
+    officialStreetDistrictCount: Object.keys(officialStreets).length,
+    cityCodes: { ...prev.cityCodes, ...Object.fromEntries(BUILTIN_CITY_CODES) }, platesByDistrict, officialStreets };
 }
 
 async function main() {
-  const prev = loadPreviousCache();
-  const chinaData = fs.existsSync(CHINA_DATA_FILE) ? JSON.parse(fs.readFileSync(CHINA_DATA_FILE, "utf8")) : {};
-
-  // Build anchor district & city price lookup for Cross-Source Scale Calibration
-  const anchorDistPrice = new Map();
-  for (const [k, rec] of Object.entries(chinaData.districtRecords || {})) {
-    const [c, a] = k.split("|");
-    if (rec?.price && !rec.supplemental) {
-      anchorDistPrice.set(`${normalizeCity(c)}|${normalizeArea(a)}`, rec.price);
-    }
-  }
-
-  const officialStreets = loadOfficialLevel4Streets() || prev.officialStreets || {};
-  console.log(`Loaded official street/township directory for ${Object.keys(officialStreets).length} districts/counties.`);
-
-  const platesByDistrict = { ...(prev.platesByDistrict || {}) };
-  let circuitBroken = false;
-  let consecutiveBlocks = 0;
-
-  const cityCodes = new Map(BUILTIN_CITY_CODES);
-
-  try {
-    const listHtml = await fetchTextPolite(FANG_CITY_LIST_URL, "gb18030");
-    const re = /href="(?:https?:\/\/m\.fang\.com)?\/fangjia\/([^/"]+)\/?"[^>]*>([^<]+)<\/a>/gi;
-    let m;
-    while ((m = re.exec(listHtml))) {
-      const c = cleanHtml(m[2]).replace(/市$/, "");
-      if (TARGET_CITIES.has(c) && !cityCodes.has(c)) cityCodes.set(c, m[1]);
-    }
-  } catch (e) {
-    console.warn(`Fang city list fallback to built-in codes: ${e.message}`);
-  }
-
-  const cachedCities = new Set(Object.values(platesByDistrict).map(d => d.city));
-  const citiesToFetch = FORCE_REFRESH ? [...TARGET_CITIES] : [...TARGET_CITIES].filter(c => !cachedCities.has(c));
-
-  const districtTasks = [];
-  await mapPool(citiesToFetch, 3, async cityName => {
-    if (circuitBroken) return;
-    const code = cityCodes.get(cityName);
-    if (!code) return;
-    try {
-      const html = await fetchTextPolite(`https://m.fang.com/fangjia/${code}/`);
-      const title = (html.match(/<title>(.*?)<\/title>/i) || [])[1] || "";
-      if (!title.includes(cityName)) return;
-      consecutiveBlocks = 0;
-      const distLinks = parseFangDistrictLinks(html, code, cityName);
-      for (const dl of distLinks.slice(0, 16)) {
-        districtTasks.push({ cityName, code, ...dl });
-      }
-    } catch (e) {
-      if (e.blocked && ++consecutiveBlocks >= 4) {
-        circuitBroken = true;
-        console.warn("Circuit breaker tripped on Fang city pages; preserving cached street plates.");
-      }
-    }
-  });
-
-  console.log(`Discovered ${districtTasks.length} urban districts across ${TARGET_CITIES.size} cities for street/plate harvesting...`);
-
-  let totalPlates = 0;
-  await mapPool(districtTasks, 3, async task => {
-    if (circuitBroken) return;
-    try {
-      const html = await fetchTextPolite(task.url);
-      consecutiveBlocks = 0;
-      const rawPlates = readMarketPlates(html, task.du);
-      if (!rawPlates.length) return;
-
-      const normDistKey = `${normalizeCity(task.cityName)}|${normalizeArea(task.distName)}`;
-      const anchorP = anchorDistPrice.get(normDistKey);
-      const fangDistP = task.fangDistPrice || rawPlates.map(p => p.p).sort((a, b) => a - b)[Math.floor(rawPlates.length / 2)];
-
-      // Cross-source scale calibration factor (clamped to [0.78, 1.32], neutral within ±5%)
-      let scaleFactor = 1;
-      if (anchorP && fangDistP) {
-        const rawRatio = anchorP / fangDistP;
-        if (Math.abs(rawRatio - 1) > 0.05) {
-          scaleFactor = Number(Math.max(0.78, Math.min(1.32, rawRatio)).toFixed(3));
-        }
-      }
-
-      platesByDistrict[normDistKey] = {
-        city: task.cityName,
-        code: task.code,
-        du: task.du,
-        district: task.distName,
-        scaleFactor,
-        plates: rawPlates.slice(0, 18).map(row => {
-          const change = normalizeChange(row.changeText, row.changeClass);
-          return { n: row.n, u: row.u, p: Math.round(row.p * scaleFactor),
-            rp: scaleFactor !== 1 ? row.p : undefined, m: change === "--%" ? undefined : change };
-        }),
-      };
-      totalPlates += platesByDistrict[normDistKey].plates.length;
-    } catch (e) {
-      if (e.blocked && ++consecutiveBlocks >= 5) {
-        circuitBroken = true;
-        console.warn("Circuit breaker tripped on district pages; preserving cached records for remaining districts.");
-      }
-    }
-  });
-
-  const payload = {
-    schemaVersion: 1,
-    updatedAt: totalPlates ? new Date().toISOString() : prev.updatedAt,
-    districtCountWithPlates: Object.keys(platesByDistrict).length,
-    officialStreetDistrictCount: Object.keys(officialStreets).length,
-    cityCodes: { ...(prev.cityCodes || {}), ...Object.fromEntries(cityCodes) },
-    platesByDistrict,
-    officialStreets,
-  };
-
-  fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
-  writeJson(OUT_FILE, payload);
-  console.log(`Saved data/china_street_plates.json: ${Object.keys(platesByDistrict).length} districts with ${totalPlates} refreshed street/plate prices + ${Object.keys(officialStreets).length} official street lists.`);
+  const data = await buildDirectory(loadPreviousCache(), { force: process.argv.includes("--force") });
+  writeJson(OUT_FILE, data);
+  console.log("行政范围", data.districtCount, "有板块", data.districtCountWithPlates, "有区县榜单", data.districtCountWithRankings);
 }
 
 if (require.main === module) runCli(main);
-module.exports = { main };
+module.exports = { main, buildDirectory, cityDistricts, districtData, directoryEntry };

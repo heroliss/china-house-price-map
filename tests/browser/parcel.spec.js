@@ -1,4 +1,4 @@
-/* globals state, document, getComputedStyle, placeById, activeId, inspectCommunityItem, selectedCommunityDetail, selectedMicroCompound */
+/* globals renderedCompoundsByKey, state, document, getComputedStyle, placeById, activeId, inspectCommunityItem, selectedCommunityDetail, selectedMicroCompound */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
 
@@ -16,6 +16,17 @@ async function mockDistrict(p) {
     res.push([id, name, x - 158, y - 110, 316, 0, 0, 220, -316, 0]);
     names.push([x, y, name, id]);
   }
+  const dated = "2026-12-27T20:00:00.000Z";
+  const plates = {
+    sz_list_87_345: [
+      { c: "sz", id: "301", n: "天骄华庭", p: 99301 }, { c: "sz", id: "302", n: "曦湾天馥", p: 83902 },
+    ],
+    sz_list_85_2086: [{ c: "sz", id: "303", n: "香蜜湖豪庭", p: 92903 }],
+  };
+  await p.route("**/data/communities/sz.json", r => r.fulfill({ json: {
+    code: "sz", city: "深圳", updatedAt: dated, plates, details: {},
+    dates: Object.fromEntries(Object.keys(plates).map(slug => [slug, dated])),
+  } }));
   let queries = 0;
   await p.route("**/data/osm/index.json", async r => {
     // Delay the reload beyond the viewport debounce to exercise both requests.
@@ -34,7 +45,7 @@ test("地块填色和标注可独立操作，切换色阶不重建轮廓，筛�
   const comp = p.locator("path.resCompound");
   await expect(comp).toHaveCount(20, { timeout: 15000 });
   await expect(p.locator("path.resCompound.matched")).toHaveCount(2, { timeout: 15000 });
-  await expect(p.locator('path.resCompound[data-compkey^="香蜜湖豪庭:"]')).not.toHaveClass(/matched/);
+  await expect(p.locator('path.resCompound[data-compkey="osm:50102"]')).not.toHaveClass(/matched/);
   await expect(p.locator("#localDirectory")).toBeVisible();
   await p.emulateMedia({ reducedMotion: "no-preference" });
   const first = await comp.first().elementHandle();
@@ -62,9 +73,9 @@ test("地块填色和标注可独立操作，切换色阶不重建轮廓，筛�
   await p.locator("#resetLabelCfg").click();
   await p.keyboard.press("Escape");
   const label = p.locator(".compLabelNode:not(.matched)").first();
-  const key = await label.getAttribute("data-compkey");
+  const expectedName = await label.evaluate(el => renderedCompoundsByKey.get(el.dataset.compkey).name);
   await label.click();
-  await expect(p.locator("#focusedCommunity")).toContainText(key.split(":")[0]);
+  await expect(p.locator("#focusedCommunity")).toContainText(expectedName);
   await expect(p.locator("#focusedCommunity")).toContainText("周边估算");
   await p.locator("#backToResults").click();
   await p.locator("#directoryNext").click();
@@ -75,7 +86,7 @@ test("地块填色和标注可独立操作，切换色阶不重建轮廓，筛�
   expect(nums).toEqual([...nums].sort((a, b) => a - b));
   await p.locator("#directorySort").selectOption("samples");
   await p.locator(".localEntry").first().click();
-  await expect(p.locator("#focusedCommunity")).toContainText("挂牌样本");
+  await expect(p.locator("#focusedCommunity")).toContainText("平台样本");
   await expect(p.locator("#focusedCommunity .localBudget")).toBeVisible();
 });
 
@@ -139,9 +150,9 @@ test("视野小区 CSV 含所有页，保留排序、原始单价、筛选与价
   await p.locator("#directorySort").selectOption("desc");
   const all = await download("all");
   expect(all).toHaveLength(21);
-  expect(all[0]).toContain("调整前单价");
+  expect(all[0]).toContain("平台原始单价");
   expect(all.filter(line => line.includes("周边估算"))).toHaveLength(18);
-  expect(all.filter(line => line.includes("同区同名挂牌"))).toHaveLength(2);
+  expect(all.filter(line => line.includes("同区同名样本"))).toHaveLength(2);
   const prices = all.slice(1).map(line => Number(line.split('","')[5]));
   expect(prices).toEqual([...prices].sort((a, b) => b - a));
   await p.locator("#toggleDisplay").click();
@@ -150,5 +161,24 @@ test("视野小区 CSV 含所有页，保留排序、原始单价、筛选与价
   const samples = await download("samples");
   expect(samples).toHaveLength(3);
   expect(samples[1]).toContain("openstreetmap.org/way/");
-  expect(samples[1]).toMatch(/"同区同名挂牌","\d+","\d{4}-\d\d-\d\d"/);
+  expect(samples[1]).toContain("m.fang.com/fangjia/sz_list_87_345/");
+  expect(samples[1]).toMatch(/"同区同名样本","\d+","\d{4}-\d\d-\d\d"/);
+});
+
+
+test("从估算小区直达两种误差说明，关闭指南恢复小区和触发焦点", async ({ app: p }) => {
+  await mockDistrict(p);
+  await p.goto(locationUrl);
+  await expect(p.locator("path.resCompound.matched")).toHaveCount(2);
+  await p.locator(".localEntry").filter({ hasText: "估算" }).first().click();
+  const trigger = p.locator("[data-estimate-report]");
+  await trigger.click();
+  const report = p.locator("#estimateReport");
+  await expect(report.locator("summary")).toBeInViewport();
+  await expect(report.locator("tbody tr")).toHaveCount(2);
+  await expect(report).toContainText("整个板块");
+  await expect(report).toContainText("真实成交");
+  await p.keyboard.press("Escape");
+  await expect(p.locator("#mapGuide")).not.toBeVisible();
+  await expect(trigger).toBeFocused();
 });

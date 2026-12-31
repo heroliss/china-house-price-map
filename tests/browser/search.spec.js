@@ -1,7 +1,8 @@
-/* globals placeById, activeId, effectiveRentYield, medianCityYield, cityForSearch, selectedPlateInfo, selectedCommunityDetail, lookupDistrict, navigationRequest, flyToPlateHit, returnToList */
+/* globals placeById, activeId, effectiveRentYield, medianCityYield, cityForSearch, selectedPlateInfo, selectedCommunityDetail, lookupDistrict, navigationRequest, flyToPlateHit, returnToList, sortPlaces, regionalObservations, isInherited, lastRowFiltered */
 const { test, expect } = require("./fixture");
 
 test("同名小区支持城市限定，市级清单不会被误绑到第一个板块", async ({ app: p }) => {
+  await p.route("**/data/china_community_names.json", r => r.fulfill({ json: { cs: "晴天苑", sz: "晴天苑" } }));
   for (const [code, city] of [["cs", "长沙"], ["sz", "深圳"]]) {
     await p.route("**/data/communities/" + code + ".json", route => route.fulfill({ json: {
       code, city, updatedAt: "2026-11-18", details: {},
@@ -38,7 +39,7 @@ test("缓存中同编号的新房和二手房不会串价，异常记录不参�
       { ...item, isXf: true, p: 66666 }, { ...item, p: 33333 },
       { ...item, c: "cs", id: "2222", p: 1111 }, { ...item, id: "3", p: -1 }, { ...item, id: "4", n: 2, p: 50 },
     ];
-    localStorage.setItem("atlas-xq-cache-v3", JSON.stringify({ plates: {
+    localStorage.setItem("atlas-xq-cache-v4", JSON.stringify({ plates: {
       sz_list_mock: { ts: Date.now(), items },
       sz_list_stale: { ts: 1, items: [{ ...item, id: "5", p: 5000 }] },
     } }));
@@ -53,7 +54,7 @@ test("缓存中同编号的新房和二手房不会串价，异常记录不参�
   expect(await p.evaluate(() => [selectedCommunityDetail.price, selectedCommunityDetail.isXf])).toEqual([66666, true]);
   await p.locator("#backToResults").click();
   await rows.filter({ hasText: "小区" }).locator("button").click();
-  await expect(p.locator("#focusedCommunity")).toContainText("挂牌样本");
+  await expect(p.locator("#focusedCommunity")).toContainText("平台样本");
   expect(await p.evaluate(() => [selectedCommunityDetail.price, !!selectedCommunityDetail.isXf])).toEqual([33333, false]);
 });
 
@@ -84,4 +85,45 @@ test("缺失租金回报率时按所属城市或全国中位数补充，省份�
   await p.locator("#navBreadcrumb").getByRole("button", { name: "广东" }).click();
   await expect(p.locator(".sideScroll")).not.toHaveClass(/inspecting/);
   expect(await p.evaluate(() => activeId)).toBe(null);
+});
+
+
+test("现行街道名与旧称共用行情、定位和收藏，市名相近不能跨市跳转", async ({ app: p }) => {
+  await p.addInitScript(() => globalThis.localStorage.setItem("atlas-favs", JSON.stringify(["中山市|南朗镇"])));
+  await p.goto("/?" + new URLSearchParams({ region: "中山市|石岐区", province: "广东" }));
+  await expect(p.locator(".dossierTitle")).toContainText("石岐街道");
+  await expect(p.locator(".marketSource")).toContainText("聚汇原页");
+  await p.goto("/");
+  await p.locator("#favScopeBtn").click();
+  const district = p.locator("#rows .row[data-id]");
+  await expect(district).toHaveCount(1);
+  await expect(district).toContainText("南朗街道");
+  await p.locator('[data-scope="all"]').click();
+  for (const q of ["中山南朗镇", "中山市南朗街道", "东莞南城区"]) {
+    await p.locator("#search").fill(q);
+    await expect(district.first()).toContainText(q.includes("中山") ? "南朗街道" : "南城街道");
+  }
+});
+
+test("综合榜不重复上级价格，搜索可定位，分布与同比不把重复值和环比当作样本", async ({ app: p }) => {
+  await p.goto("/?lng=114.172&lat=22.319&z=25");
+  const input = p.locator("#search");
+  await input.fill("油尖旺区");
+  await expect(p.locator("#rows .row[data-id]").filter({ hasText: "油尖旺区" }).first()).toContainText("上级");
+  await input.fill("");
+  await expect(p.locator("#listSummary")).toContainText("不含沿用价");
+  await p.selectOption("#sortSelect", "chgDesc");
+  const result = await p.evaluate(() => {
+    const parent = { inherited: true, province: "香港", city: "香港", stat: { area: "九龙" }, price: 80000 };
+    const b = { ...parent, name: "油尖旺区" };
+    const local = { price: 76000 };
+    const change = [{ mom: "+12%" }, { yoy: "-1%" }, { yoy: "+2%" }];
+    return {
+      includesParent: lastRowFiltered.some(isInherited),
+      ranked: sortPlaces(change).map(r => r.yoy || "缺失"),
+      unique: regionalObservations([parent, b]).length,
+      mixed: regionalObservations([parent, b, local]).map(r => r.price),
+    };
+  });
+  expect(result).toEqual({ includesParent: false, ranked: ["+2%", "-1%", "缺失"], unique: 1, mixed: [76000] });
 });
