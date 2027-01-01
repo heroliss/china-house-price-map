@@ -497,7 +497,7 @@ function homeEvidence(c) {
   </details>` : "";
   let special = rentMap() ? rentHistory + saleHistory : saleHistory + rentHistory;
   if (ijRents) {
-    const groups = ijRents.map(g => `<div class="leaseType">${row(links(HomeMarket.agencyLink(h, g), g.rooms + " 室") + " " + countText(g.count, "笔"), fmt(g.value) + " 元/月")}
+    const groups = ijRents.map(g => `<div class="leaseType${c.signedLayout === g.rooms ? " signedFocus" : ""}">${row(links(HomeMarket.agencyLink(h, g), g.rooms + " 室") + " " + countText(g.count, "笔"), fmt(g.value) + " 元/月")}
       <div class="leaseWhen">${salePeriod(g)} · 平均 ${g.meanArea}㎡<br>${escapeHtml(g.name)} · ${g.at} 核对</div></div>`).join("");
     special += `<details class="rentalGuide signedRent" data-market-panel="signed"${rentMap() && !h.rent && !h.layouts && !roomMap() ? " open" : ""}>
       <summary>我爱我家租赁签约 · 租法未注明</summary>

@@ -3,7 +3,7 @@ const path = require("path");
 const { buildTopologicalLayerPaths } = require("./topo_simplify");
 
 const { BUILTIN_CITY_CODES, PREWARM_CITIES } = require("../scripts/lib/cities");
-const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout"]
+const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout", "lookup"]
   .map(name => "styles/" + name + ".css");
 // One classic script. Keep initialization in dependency order and boot last.
 const CLIENT_FILES = [
@@ -66,6 +66,8 @@ const CLIENT_FILES = [
   "client_tooltips.js",
   "client_directory.js",
   "client_search.js",
+  "client_lookup_details.js",
+  "client_home_lookup.js",
   "client_gestures.js",
   "client_map_app.js",
 ];
@@ -944,6 +946,7 @@ ${readSources(STYLES)}
       <div class="intentBar" role="group" aria-label="买房或租房模式切换">
         <button type="button" class="intentBtn active" aria-pressed="true" data-intent="buy">买房置业</button>
         <button type="button" class="intentBtn" aria-pressed="false" data-intent="rent">租房安居</button>
+        <button type="button" class="intentActionBtn" id="openHomeLookup" data-lookup aria-haspopup="dialog" aria-controls="homeLookup">小区查价</button>
         <button type="button" class="intentActionBtn" id="openMatchmakerBtn" title="填写预算与上班地点，自动筛选最适合您的片区">帮我找房</button>
       </div>
       <div id="matchmakerMount"></div>
@@ -1099,6 +1102,68 @@ ${readSources(STYLES)}
   </aside>
 </main>
 
+<dialog id="homeLookup" aria-labelledby="lookupTitle">
+  <div class="lookupTop">
+    <div class="lookupName">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19V5a2 2 0 0 1 2-2h10v5M6.5 7H8m3 0h.2m-4.7 4H8m-1.5 4H8M2 19h7"/><circle cx="15.5" cy="15" r="4.5"/><path d="m19 18 3 3"/></svg>
+      <h2 id="lookupTitle">小区查价</h2><span id="lookupCaption"></span>
+    </div>
+    <button class="miniBtn" type="button" id="lookupClose" aria-label="关闭小区查价">关闭</button>
+  </div>
+  <div class="lookupForm">
+    <div class="lookupFields">
+      <select id="lookupCity" aria-label="查价城市"></select>
+      <select id="lookupDistrict" aria-label="查价区县"><option value="">全部区县</option></select>
+      <div class="lookupText">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+        <input type="search" id="lookupQuery" maxlength="64" placeholder="搜小区名、分期或原名" aria-label="查找小区和分期" autocomplete="off">
+        <button id="lookupClear" type="button" aria-label="清空查价关键词" hidden>×</button>
+      </div>
+    </div>
+    <div class="lookupFilters">
+      <div class="lookupKinds" role="group" aria-label="价格依据">
+        <button type="button" data-book="all" aria-pressed="true">全部</button>
+        <button type="button" data-book="deal" aria-pressed="false">成交</button>
+        <button type="button" data-book="ask" aria-pressed="false">出售挂牌</button>
+        <button type="button" data-book="rent" aria-pressed="false">整租</button>
+        <button type="button" data-book="signed" aria-pressed="false">租赁签约</button>
+        <button type="button" data-book="both" aria-pressed="false">买租都有</button>
+      </div>
+      <div class="lookupOptions">
+        <select id="lookupPeriod" aria-label="查价成交时段" hidden><option value="">成交不限时段</option></select>
+        <select id="lookupRooms" aria-label="查价户型" hidden><option value="">不限室数</option></select>
+        <select id="lookupDays" aria-label="查价挂牌时段" hidden>
+          <option value="">全部日期</option><option value="30">近 30 天</option><option value="90">近 90 天</option>
+        </select>
+        <select id="lookupLocation" aria-label="位置依据">
+          <option value="">全部位置</option><option value="map">有地图轮廓</option><option value="extra">仅有名称</option>
+        </select>
+      </div>
+    </div>
+  </div>
+  <div class="lookupWarn" role="alert" hidden><span></span><button type="button" class="miniBtn" id="lookupRetry">重试</button></div>
+  <div class="lookupBody">
+    <section class="lookupBrowse" aria-label="查价结果">
+      <div class="lookupStats">
+        <span id="lookupCount" role="status" aria-live="polite"></span>
+        <button type="button" id="lookupMinimum" aria-pressed="false" title="只看所选类别至少有 3 条样本的小区" hidden>样本 ≥3</button>
+        <select id="lookupOrder" aria-label="查价排序"></select>
+      </div>
+      <div id="lookupList" aria-label="小区名称和价格" role="group"></div>
+      <div class="lookupPager">
+        <button type="button" id="lookupExport" class="linkBtn">导出 CSV</button>
+        <span id="lookupPage"></span>
+        <button type="button" id="lookupPrev" class="miniBtn" aria-label="上一页查价结果">上页</button>
+        <button type="button" id="lookupNext" class="miniBtn" aria-label="下一页查价结果">下页</button>
+      </div>
+    </section>
+    <section class="lookupSheet" aria-label="小区价格明细">
+      <button id="lookupBack" class="linkBtn" type="button">‹ 返回查价结果</button>
+      <div id="lookupDetail"></div>
+    </section>
+  </div>
+  <div class="lookupHelp" id="lookupHelp">只列成交、租赁签约和有日期的逐套报价。仅有名称的条目不参与地图填色和估算。</div>
+</dialog>
 <dialog id="estateCatalog" aria-labelledby="estateTitle">
   <div class="estateHeader">
     <h2 id="estateTitle">楼盘公开记录</h2>

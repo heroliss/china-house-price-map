@@ -33,6 +33,7 @@ function siteFiles() {
     "data/china_nbs.json", "data/china_community_names.json", "data/china_city_trends.json", "data/china_street_plates.json", "data/china_metro.json",
     ...PROVINCES.map(([, code]) => "data/layers/province-" + code + ".json"),
     ...HomeMarket.codes.map(code => "data/home-markets/" + code + ".json"),
+    ...HomeMarket.codes.map(code => "data/home-lookup/" + code + ".json"),
     ...shards, ...osm,
   ]);
 }

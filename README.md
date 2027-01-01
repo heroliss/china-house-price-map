@@ -6,6 +6,10 @@
 
 ## 先找有价格依据的小区
 
+知道名字时，直接打开「小区查价」。可查[深圳南山](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山)、[近 90 天的两居整租](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=rent&days=90&rooms=2&min=3)或[北京两居租赁签约](https://heroliss.github.io/china-house-price-map/?lookup=bj&kind=signed&rooms=2)。按样本数筛选、按价排序、导出明细或分享单个小区。房源写明的小区在地图上未必已有可核对的轮廓。「仅有名称」可查原始报价或成交依据，不计入地图覆盖率。
+
+在[买租都有](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=both)中逐行核对买卖单价与整租报价。搜索框按 ↓ 可进入结果，按 ↑ ↓ 逐行看明细，按 Page Up 或 Page Down 跨页，按 Enter 打开选中的小区。
+
 在「图层 → 各城小区样本」查看分城市的专项采样情况。「季度成交」按成交时段和面积分组。「挂牌 90 天」和「挂牌 30 天」显示有近期报价的小区数。点表头可排序，点带下划线的数字会按同样条件打开示例街区。不同城市的采样范围不同。下面以深圳南山同一视野为例。
 
 | 想看什么 | 怎么读 |

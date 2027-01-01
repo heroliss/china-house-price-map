@@ -5,9 +5,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const Market = require("../src/market_math");
+const { lookupDirectory } = require("./lib/market-files");
+const { linkedToken } = require("./lib/home-lookup");
 
 const checks = {
   成交: h => Market.dealKey(h),
+  季度成交: h => h.qDeal || Market.dealKey(Market.forSaleQuarter(h)),
   逐套在售: h => h.ask,
   有日期整租: h => Market.leaseAnchor(h),
   合租单间: h => h.shared,
@@ -19,7 +22,7 @@ const checks = {
 function index(homes) {
   const entries = new Map();
   for (const h of homes) {
-    const key = JSON.stringify([h.sk, h.name, [...h.ids].sort((a, b) => a - b)]);
+    const key = JSON.stringify([h.sk, h.name, h.ids ? [...h.ids].sort((a, b) => a - b) : null]);
     assert.ok(!entries.has(key), "重复小区 " + h.name);
     entries.set(key, h);
   }
@@ -64,6 +67,20 @@ function guardCoverage(previous, next) {
   throw Error(reasons.join("，") + "，请在独立目录导入并逐项复核");
 }
 
+function guardLookup(previous, next) {
+  assert.ok(next.homes.length >= previous.homes.length * .85, "查价条目大幅减少，请复核 " + next.code);
+  guardCoverage(previous, next);
+}
+
+function readDirectory(folder, doc) {
+  const { code, city, lookup } = doc;
+  if (!lookup) return { city, code, homes: [] };
+  const file = path.join(lookupDirectory(folder), code + ".json");
+  const extra = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.ok(Market.validLookup(extra, code, city, lookup) && linkedToken(extra) === lookup, code + " 查价批次不一致");
+  return extra;
+}
+
 function compareFolders(first, second, codes) {
   const list = dir => fs.readdirSync(dir).filter(f => /^[a-z]+\.json$/.test(f)).map(f => path.basename(f, ".json"));
   if (!codes.length) codes = [...new Set([...list(first), ...list(second)])].sort();
@@ -77,7 +94,11 @@ function compareFolders(first, second, codes) {
     const next = read(second, code);
     const previous = fs.existsSync(path.join(first, code + ".json")) ?
       read(first, code) : { city: next.city, code, homes: [] };
-    return compareCity(previous, next);
+    const report = compareCity(previous, next);
+    if (previous.lookup || next.lookup) {
+      report.directory = compareCity(readDirectory(first, previous), readDirectory(second, next));
+    }
+    return report;
   });
 }
 
@@ -87,16 +108,20 @@ if (require.main === module) {
     throw Error("用法 node scripts/compare-home-markets.js 原分片目录 新分片目录 [城市代码…]");
   }
   let failed = false;
-  for (const { city, totals, missing, alerts } of compareFolders(oldDir, newDir, codes)) {
-    console.log(city + "  " + totals.map(t =>
+  function print({ city, totals, missing, alerts }, label = "") {
+    console.log(city + label + "  " + totals.map(t =>
       t.kind + " " + t.before + "→" + t.after + "（+" + t.added + " / -" + t.lost + "）").join("  "));
-    for (const t of missing) console.log("  待复核", t.kind, t.sk, t.name, t.ids.join(","));
+    for (const t of missing) console.log("  待复核", t.kind, t.sk, t.name, t.ids?.join(",") || "仅名称");
     if (alerts.length) {
       failed = true;
       console.error("  较多原有小区缺少样本", alerts.map(t => [t.sk || city, t.kind, t.lost + "/" + t.before].join(" ")).join("，"));
     }
   }
+  for (const item of compareFolders(oldDir, newDir, codes)) {
+    print(item);
+    if (item.directory) print(item.directory, " · 仅名称");
+  }
   if (failed) process.exitCode = 1;
 }
 
-module.exports = { compareCity, guardCoverage, compareFolders };
+module.exports = { compareCity, guardCoverage, guardLookup, compareFolders };

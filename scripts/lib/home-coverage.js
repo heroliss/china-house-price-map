@@ -204,6 +204,7 @@ function marketIndex(rows = cityCoverage()) {
       <button type="button" data-index-days="30" aria-pressed="false">挂牌 <span>30 天</span></button>
       <button type="button" data-index-days="quarter" aria-pressed="false">季度成交</button>
     </div>
+    <button type="button" class="bookGuideLink" data-lookup aria-haspopup="dialog">按名称查价 · 含未定位条目 <span aria-hidden="true">›</span></button>
     <div class="indexResults">
     <div class="indexTotals">
       <div><b>${fmt(total("observed"))}</b>成交或挂牌<span>单项 ≥3 条 · ${fmt(total("robust"))}</span></div>

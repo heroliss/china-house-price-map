@@ -88,7 +88,7 @@ node scripts/compare-home-markets.js data/home-markets ../candidate-markets bj
 
 ## 汇总与匹配
 
-`scripts/import-home-markets.js 输入目录 输出目录 城市代码...` 的输入按以下目录组织。项目只发布 `data/home-markets/<code>.json` 和地图使用的配套参考文件。生成格式与校验分别见 [导入器](../scripts/import-home-markets.js)、[离线验证](../scripts/lib/verify-home-markets.js) 和 [浏览器规则](../src/market_math.js)。
+`scripts/import-home-markets.js 输入目录 输出目录 城市代码...` 的输入按以下目录组织。小区行情分为 `data/home-markets/<code>.json` 和 `data/home-lookup/<code>.json`。生成格式与校验分别见 [导入器](../scripts/import-home-markets.js)、[离线验证](../scripts/lib/verify-home-markets.js) 和 [浏览器规则](../src/market_math.js)。
 
 | 输入目录或文件 | 处理方式 |
 | --- | --- |
@@ -130,21 +130,27 @@ node scripts/compare-home-markets.js data/home-markets ../candidate-markets bj
 
 **重叠区界**　[区县归属](../scripts/lib/market-areas.js)在同一 OSM 编号重复落区时谨慎处理。东莞大朗与松山湖重叠时按地图点选顺序归松山湖。跨城、其他跨区歧义暂不匹配。中集智荟园只在幸福里编号、原区与板块、名称及门牌一致时纠正。不要把大朗南的其他记录整体迁移。
 
+### 只有来源原名时
+
+[查价补充目录](../scripts/lib/home-lookup.js)复用已经去重的成交、挂牌和租赁签约。先在全市排除已有地块名、已核别名、同名跨区、用途或价格待核项，再按来源原名查重。截断、商业、房号和多个拼写冲突的名称不入库。若新增季度统计与已核对原名只差括号，保留原组，舍弃该季度统计，不改名拼接。深圳的经纪统计和部分租房标题须有独立项目依据。仅有名称时不发布坐标、地块号或原始页面。不能据此合并相似楼盘或分期。
+
+试导入时，主分片在输出目录，补充目录在其 `lookup/` 子目录。行情的 `lookup` 和补充数据的 `token` 为同一批次摘要，覆盖城市、地块版本、统计期和补充记录。核验时重新计算并检查所有公开字段、引用重复和地块名称。浏览器在打开「小区查价」后按城市请求补充数据，批次不同或获取失败时仅显示已核对地块的记录并提示重试。
+
 ## 增量核对
 
 **同一房源改价**　保留原来的 `fang/<code>.json`，把新一轮独立核对过的同编号明细放到 `review/fang/<code>.json`。房源、行政区、小区、室数、面积和用途须匹配，原先已有的板块和小区编号不得变更。出售发布日期不变，整租更新日不可倒退，核对时刻必须更晚。[增量合并](../scripts/lib/offer-refresh.js)只接收变更清单里的原有房源。相同编号只计一套，未复核的保留原日期。明确下架的先从原始输入移除。不要把一次价格变动解释成小区涨跌。
 
 **整租和合租复核**　原始表为 `anjuke/`、`wuba/` 或 `colease/`。更新时把本批完整单套记录放到 `review/同名目录/<code>.json`。支持新增及更新。区位、房屋、租法或面积发生冲突时中止。相同日期不能改价，时间不能倒退。其余房源沿用各自的核对时间。安居客整租与合租不能复用同一编号。
 
-[分片比较](../scripts/compare-home-markets.js)按同区、原名、完整地块编号集合对比成交、逐套在售、有日期整租、合租单间和租赁签约。逐行列出上版有、本版缺的记录，改名或拆分单独核对。省略城市代码会比较两个目录的所有城市。任一类缺少至少 5 个原小区，且超过全市原数的 10% 或达到区内原数的 25%，比较命令返回非零状态。直接更新已有分片时也会阻止写入。先排查漏页、错区、数据到期和价差，再决定是否采纳独立目录中的结果。
+[分片比较](../scripts/compare-home-markets.js)按同区、原名、完整地块编号集合对比成交、季度成交、逐套在售、有日期整租、合租单间和租赁签约。查价补充目录单独按区县和原名比较。逐行列出上版有、本版缺的记录，改名或拆分单独核对。省略城市代码会比较两个目录的所有城市。任一类缺少至少 5 个原小区，且超过全市原数的 10% 或达到区内原数的 25%，比较命令返回非零状态。直接更新已有分片时也会阻止写入。先排查漏页、错区、数据到期和价差，再决定是否采纳独立目录中的结果。
 
 若已核对的明细暂时不可用，可显式提供 `previous-leases/<城市代码>.json`。其中 `snapshot` 是经选择的上版城市分片，`asOf` 是此次核对日期（`YYYY-MM-DD`），`omit` 为排除清单，例如 `["anjuke/房屋编码", "fang/房源编号"]`，实际填写原始编号。只使用[仍有逐套证据的记录](../scripts/lib/previous-leases.js)。同一版地块、相同区名、小区原名与编号集合，复核不超过 7 天、挂牌更新不超过 183 天的安居客或房天下整租示例才参与重新计数。原日期不变，重复编号只计一次，优先本轮明细。更名、混合观察期且无法确定单套核对日、明确失效或有歧义的记录不沿用。不从汇总统计还原其余房源。
 
-复核通过后，用 `node scripts/promote-home-markets.js ../candidate-markets bj` 发布已核对的北京分片到本地数据目录。多个城市用空格分隔，省略代码时读取全部城市。脚本校验试导入生成的原始字节、公开字段、覆盖变动和全部地块，再分片替换。它不会重读正在更新的输入或推送到线上。失败时自动尝试逐份还原。若系统拒绝还原，请保留报错所列的 `.previous` 文件，并与上一版对照。
+复核通过后，用 `node scripts/promote-home-markets.js ../candidate-markets bj` 发布已核对的北京分片到本地数据目录。多个城市用空格分隔，省略代码时读取全部城市。脚本校验试导入生成的原始字节、公开字段、批次、覆盖变动和全部地块，再一并替换行情和查价分片。补充目录总量下降超过 15% 时会停止发布。它不会重读正在更新的输入或推送到线上。失败时自动尝试逐份还原。若系统拒绝还原，请保留报错所列的 `.previous` 文件，并与上一版对照。
 
 ## 更新特定来源
 
-- [open深楼市（星房谈）](https://www.openshenzhen.cn/research/agent)只调用公开的 `sz_stats_aggregate`。例如 `node scripts/collect-sz-sales.js 2026-01-01 2026-12-30 0` 只检查本地缓存。最后一个参数为本轮请求上限，依来源当日剩余额度设置，同一窗口可续采。工具间隔至少 5 秒，异常或限额即停。可另传 JSON 数组清单，`bands` 核对面积段，`names`、`plates`、`combined` 复核汇总内已有的小区名称。不要混用不同时间窗。核对 `.atlas-cache/sz-起日_止日/open/` 后并入该轮输入。
+- [open深楼市（星房谈）](https://www.openshenzhen.cn/research/agent)只调用公开的 `sz_stats_aggregate`。例如 `node scripts/collect-sz-sales.js 2026-01-01 2026-12-30 0` 只检查本地缓存。最后一个参数为本轮请求上限，依来源当日剩余额度设置，同一窗口可续采。工具间隔至少 5 秒，异常或限额即停。可另传 JSON 数组清单，`districtNames` 一次按区列出小区，优先复核跨片区记录。仅当各片区合计笔数和面积与来源提供的分区小区统计一致时，才使用该统计的中位数。`bands` 核对面积段，`names`、`plates`、`combined` 复核汇总内已有的小区名称。不要混用不同时间窗。核对 `.atlas-cache/sz-起日_止日/open/` 后并入该轮输入。
 - 深圳二手住房参考价只读取[市住建局原附件](https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf)。使用 PyMuPDF 运行 `python -X utf8 scripts/extract-sz-resale-guide.py 本地PDF 输入目录/sz-sale-2021.json`。校验文件指纹和 84 页、3,595 行，导入时再核对转写内容、序号、分区和页码。历史表不会随行情刷新。
 - [广州 2025](https://zfcj.gz.gov.cn/attachment/7/7994/7994412/10744919.pdf)、[江门 2025](https://www.jiangmen.gov.cn/attachment/0/366/366103/3439399.pdf)和[中山 2024](https://jsj.zs.gov.cn/attachment/0/575/575092/2476771.pdf)可用 PyMuPDF 和 `python -X utf8 scripts/extract-official-references.py 本地PDF 输入目录` 重建。脚本锁定文件指纹，并核对页数、行数和数值。新版表格需独立检查跨页表头、单位及归属。深圳历史数据参照[发布通知](https://zjj.sz.gov.cn/xxgk/tzgg/content/post_10199761.html)逐页核对。
 - `data/area_rents.json` 保存[中国房价行情](https://www.creprice.cn/)月报的原统计月与住宅均租。核对区名、来源页、市平均及核对日期。无精确匹配时不以下一级或全市均价代替。
@@ -152,5 +158,5 @@ node scripts/compare-home-markets.js data/home-markets ../candidate-markets bj
 ## 发布前验收
 
 1. 运行 `npm test`、`npm run build`、`npm run check` 和 `npm run evaluate:markets`。检查每城分片的日期、去重、空间关联及样本计数。按单个小区和额外移除 750 米内邻居分别检验。租金再区分保留或移除本小区售价。测试衡量当前样本内的误差，不能证明其他小区的真实价格。
-2. 运行 `npm run test:ui -- home-market`。抽查成交、逐套挂牌、待核对、附近实例、买租同看、跨城切换和断网重试。用估算关闭、30 天、90 天、成交面积、挂牌面积和整租室数筛选各复查一例。另检合租日期与月租、签约目录、历史对照及原表页码、迟到响应和重开分享链接。列表、地图、详情、对比和 CSV 应能解释同一数值。
+2. 运行 `npm run test:ui -- home-market lookup`。抽查成交、逐套挂牌、待核对、附近实例、买租同看、跨城切换和断网重试。用估算关闭、30 天、90 天、成交面积、挂牌面积和整租室数筛选各复查一例。另检合租日期与月租、签约目录、历史对照及原表页码、迟到响应和重开分享链接。列表、地图、详情、对比和 CSV 应能解释同一数值。
 3. 按[上线清单](DEVELOPMENT.md#发布)复查静态目录。分片和口径说明随生成页面一起发布。原始文件和临时输出留在仓库外或 `.atlas-cache/`。

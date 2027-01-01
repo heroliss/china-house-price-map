@@ -14,6 +14,7 @@ function refreshSelectedParcel() {
   // Rebuilding a parcel for a late price or geometry shard must not
   // close the source the reader just opened or reopen one they closed.
   latest.openPanels = previous.openPanels;
+  latest.signedLayout = previous.signedLayout;
   selectedMicroCompound = latest;
   const matched = latest.matchedItem;
   if (previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
@@ -117,7 +118,7 @@ function onTapCommunityPin(xqId, xqC = "") {
   if (found) inspectCommunityItem(targetDist, dp, found, false);
 }
 
-function onTapResidentialCompound(compKey, { signed = false, history = false } = {}) {
+function onTapResidentialCompound(compKey, { signed = false, history = false, signedLayout = 0 } = {}) {
   const comp = renderedCompoundsByKey.get(compKey);
   if (!comp) return;
   if (comp.publicRef && !comp.isMatched) return openEstates(comp.publicRef.key, comp.publicRef);
@@ -128,6 +129,7 @@ function onTapResidentialCompound(compKey, { signed = false, history = false } =
     return;
   }
   comp.openPanels = new Map();
+  comp.signedLayout = signedLayout;
   if (signed) comp.openPanels.set("signed", true);
   if (history) comp.openPanels.set(rentMap() ? "rent" : "resale", true);
   const r = comp.dist;

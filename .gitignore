@@ -9,6 +9,8 @@
 *.tmp
 /data/home-markets/*.json.*.candidate
 /data/home-markets/*.json.*.previous
+/data/home-lookup/*.json.*.candidate
+/data/home-lookup/*.json.*.previous
 .DS_Store
 /ok_geo.csv
 /ok_data_level4.csv

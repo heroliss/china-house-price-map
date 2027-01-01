@@ -12,7 +12,8 @@ const HomeMarket = require("../src/market_math");
 const { usageRecords, districtCheck } = require("./lib/market-areas");
 const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
-const { collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
+const { districtKey, collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
+const { lookupRows, linkedToken } = require("./lib/home-lookup");
 const { refreshFang, refreshRentals } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
@@ -21,7 +22,8 @@ const { buildTransactions, reviewedQuarter } = require("./lib/sz-deals");
 const { previousLeases, confirmLeases } = require("./lib/previous-leases");
 const { stationIndex, stationLeases, stationSales, stationRooms } = require("./lib/station-offers");
 const { collectRooms, separateTenure } = require("./lib/shared-rooms");
-const { guardCoverage } = require("./compare-home-markets");
+const { guardCoverage, guardLookup } = require("./compare-home-markets");
+const { current, encodeMarket, lookupDirectory, publishFiles } = require("./lib/market-files");
 const { evidenceTotals } = require("./lib/home-coverage");
 const ROOT = path.join(__dirname, "..");
 
@@ -191,7 +193,13 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const agencySales = fs.existsSync(salePages) ? readJson(salePages) : [];
   const agencyRentals = fs.existsSync(rentalPages) ? readJson(rentalPages) : [];
   const kfangRentals = path.join(folder, "kfang-rentals", code + ".json");
-  const offers = collectOffers({ code, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
+  const register = new Set(pages.flatMap(p => p.records.map(r => districtKey(r.d, code) + "|" + r.name)));
+  for (const { rows } of sheets) {
+    for (const [d, , name] of rows) if (guides.has(keyFor(d, name))) register.add(districtKey(d) + "|" + name);
+  }
+  for (const [key, info] of saleGuides) register.add(key.split("|")[0] + "|" + info.name);
+  const offerNames = new Map();
+  const offers = collectOffers({ code, offerNames, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
     kfangRentals: fs.existsSync(kfangRentals) ? readJson(kfangRentals) : [],
     anjuke, previous, stationRows, stationSales: nearbySales, wuba: rentals("wuba"),
@@ -213,16 +221,17 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const areaReview = path.join(folder, "review", "agency-area", code + ".json");
   if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
   const addresses = agencyAddresses(code, excluded);
-  return { ...tx, quarter, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, guides, saleGuides, villages, programs, uses, aliases, combined };
+  return { ...tx, quarter, register, excluded, offerNames, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, guides, saleGuides, villages, programs, uses, aliases, combined };
 }
 
-function locateCities(cities, projection) {
+function locateCities(cities, projection, lookupReview) {
   const allNames = new Set(), regions = new Map();
   for (const [city, data] of cities) {
     const districts = new Map();
     regions.set(city, districts);
+    if (lookupReview) lookupReview.set(city, { names: new Set(), districts: new Set(), footprints: new Set() });
     if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
-    for (const group of [data.records, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
+    for (const group of [data.records, data.lookup, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
       data.programs, data.uses, data.aliases, data.boards, data.trends, data.spellings]) {
       if (!group) continue;
       for (const k of group.keys()) {
@@ -231,6 +240,7 @@ function locateCities(cities, projection) {
         if (!districts.has(sk)) districts.set(sk, new Set());
         if (name && name.length >= 3) {
           allNames.add(name);
+          lookupReview?.get(city).names.add(name);
           districts.get(sk).add(name);
         }
       }
@@ -248,10 +258,16 @@ function locateCities(cities, projection) {
       const shape = parseSvgPathRings(r.d);
       if (!shape) continue;
       areas.push({ sk: r.sk, geo: shape });
-      if (!keys) continue;
-      for (const norm of keys) {
+      // Reject city-wide homonyms in the directory even if the only home
+      // with that name is in another district, or disputed at a boundary.
+      const index = lookupReview?.get(city);
+      if (index && r.sk.startsWith(city + "|")) index.districts.add(r.sk.split("|")[1]);
+      if (!keys && !index) continue;
+      for (const norm of index?.names || keys) {
         const points = insideHomes(candidates.get(norm), shape);
-        if (points.length) homes.get(city).push({ sk: r.sk, norm, points });
+        if (!points.length) continue;
+        if (index) index.footprints.add(norm);
+        if (keys?.has(norm)) homes.get(city).push({ sk: r.sk, norm, points });
       }
     }
   }
@@ -328,12 +344,6 @@ function guardReplacement(old, doc) {
   }
 }
 
-// Keep one canonical encoding for import, verification and publication.
-// A duplicate key hidden by JSON.parse must never survive to the public file.
-function encodeMarket({ homes, ...info }) {
-  return JSON.stringify(info).slice(0, -1) + ',"homes":[\n' + homes.map(h => JSON.stringify(h)).join(",\n") + "\n]}\n";
-}
-
 function importMarkets(folder, output, codes) {
   const date = readJson(path.join(ROOT, "data/osm/index.json")).timestamp.slice(0, 10);
   const byCity = new Map();
@@ -346,8 +356,10 @@ function importMarkets(folder, output, codes) {
   const evidence = locateStationPages(folder, byCity, projection);
   const cities = new Map();
   for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, evidence.get(city)));
-  const located = locateCities(cities, projection);
+  const lookupReview = new Map();
+  const located = locateCities(cities, projection, lookupReview);
   const checked = [];
+  const extra = lookupDirectory(output);
   for (const [city, data] of cities) {
     const code = BUILTIN_CITY_CODES.get(city);
     if (data.previous.size) confirmLeases(data.previous, located.get(city));
@@ -358,19 +370,27 @@ function importMarkets(folder, output, codes) {
     assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
     assert.ok(homes.every(h => [h.deal, h.qDeal].every(d => !d || normalizeCommName(h.name) === normalizeCommName(d.name) ||
       data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0])), "小区名称冲突");
+    const lookup = { schema: 1, code, city, osm: date, ...doc.period && { period: doc.period },
+      ...doc.qPeriod && { qPeriod: doc.qPeriod }, homes: lookupRows(city, data, lookupReview.get(city)) };
+    doc.lookup = lookup.token = linkedToken(lookup);
+    assert.ok(HomeMarket.validLookup(lookup, code, city, doc.lookup), city + " 查价补充分片无效");
     const file = path.join(output, code + ".json");
-    if (fs.existsSync(file)) {
-      const old = readJson(file);
+    const child = path.join(extra, code + ".json");
+    const before = current(file), prior = current(child);
+    if (before !== null) {
+      const old = JSON.parse(before);
       guardReplacement(old, doc);
-    }
-    console.log(city, JSON.stringify(summarize(doc)));
-    checked.push([file, doc]);
+      if (old.lookup) {
+        const origin = prior && JSON.parse(prior);
+        assert.ok(old.lookup === origin?.token && old.lookup === linkedToken(origin), "原查价目录不一致 " + code);
+        guardLookup(origin, lookup);
+      } else assert.equal(prior, null, "查价目录缺少配套行情 " + code);
+    } else assert.equal(prior, null, "查价目录缺少配套行情 " + code);
+    console.log(city, JSON.stringify({ ...summarize(doc), nameOnly: lookup.homes.length }));
+    checked.push({ target: file, before, text: encodeMarket(doc) },
+      { target: child, before: prior, text: encodeMarket(lookup) });
   }
-  fs.mkdirSync(output, { recursive: true });
-  for (const [file, doc] of checked) {
-    fs.writeFileSync(file + ".tmp", encodeMarket(doc), "utf8");
-    fs.renameSync(file + ".tmp", file);
-  }
+  publishFiles(checked.filter(t => t.text !== t.before));
 }
 
 if (require.main === module) {

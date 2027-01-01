@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const { normalizeCommName, homeAnchor } = require("../../src/community_math");
+const { rememberProject } = require("./home-lookup");
 const { spellingSubset } = require("./sz-deals");
 const { szRentalZones } = require("../../src/municipal_math");
 const { listingDistrict } = require("./market-areas");
@@ -655,7 +656,7 @@ const disputedSales = new Map([
   ["8_1024642210", { key: "南山|招商海琴花园", issue: "saleName", at: "2027-01-01" }],
 ]);
 
-function collectOffers({ code, checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
+function collectOffers({ code, offerNames = new Map(), checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -664,9 +665,15 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     assert.ok(!used.has(id), "重复房源编号或多次快照混用 " + id);
     used.add(id);
   };
+  // Retain literal project names privately for the name-only directory.
+  // Collect all competing spellings, including those rejected below.
+  for (const row of [...agencyRentals, ...agencySales, ...stationRows, ...stationSales, ...kfang]) {
+    rememberProject(offerNames, keyFor(row.district, row.name, code), row.name);
+  }
   for (const info of listings) {
     assert.ok(info?.n && info.district && validId(info.id) && Array.isArray(info.sale) && Array.isArray(info.rent));
     const key = keyFor(listingDistrict(code, info), info.n, code);
+    rememberProject(offerNames, key, info.n);
     if (excluded.has(key) || (code === "dg" && excluded.has(keyFor(info.district, info.n, code)))) continue;
     reserve("house/" + info.id);
     for (const t of [...info.sale, ...info.rent]) {
@@ -692,6 +699,7 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     const at = observedDate(t.at);
     if (t.date > at || Date.parse(at) - Date.parse(t.date) > 183 * 86400000) continue;
     const key = keyFor(t.region, t.name, code);
+    rememberProject(offerNames, key, t.name);
     if (!rentals.has(key)) rentals.set(key, []);
     rentals.get(key).push({ at, source: "istay", id: m[2], date: t.date, amount: t.price, area: t.size, rooms: t.rooms });
   }
@@ -706,6 +714,7 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
       const name = celineProject(t);
       if (!name) continue;
       const key = keyFor(t.region, name, code);
+      rememberProject(offerNames, key, t.name);
       if (!rentals.has(key)) rentals.set(key, []);
       rentals.get(key).push({ at, source: "celine", id: t.id, date: t.date, amount: t.price, area: t.size, rooms: t.rooms });
     }
@@ -718,6 +727,7 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
       const quote = parse(raw, code);
       if (!quote) continue;
       const { key, item } = quote;
+      rememberProject(offerNames, key, raw.name);
       if (quote.project) {
         const sale = saleGuides?.get(key), rent = guides?.get(key);
         if (sale?.name !== quote.project || rent?.street !== sale.guide.street + "街道" ||
@@ -750,6 +760,7 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     if (!item) continue;
     reserve("fang/" + raw.kind + "/" + raw.id);
     const key = keyFor(portalDistrict(code, raw.district, raw.zone), fangLocalName(code, raw), code);
+    rememberProject(offerNames, key, raw.sourceName || raw.name);
     if (raw.building || uses?.get(key)?.reference.kind === "独栋住宅" && raw.kind === "esf") {
       const site = uses?.get(key);
       assert.ok(site?.reference.kind === "独栋住宅" && site.name === raw.name &&

@@ -2,7 +2,7 @@
 // existing weekly boards. Load at parcel zoom, even if a board is offline.
 const marketByCity = new Map(HomeMarket.codes.map(code => [communityCityNames.get(code), code]));
 const marketCache = new Map(), marketPending = new Map(), marketVisible = new Set();
-const priceNotices = new Map();
+const priceNotices = new Map(), lookupTokens = new Map();
 const comparableByDistrict = new Map();
 const nearbyByDistrict = new Map();
 let brokerQuarterScope = "";
@@ -35,6 +35,7 @@ function ensureHomeMarket(code) {
       for (const [sk, list] of examples) nearbyByDistrict.set(sk, list);
       for (const note of doc.notices || []) priceNotices.set(note.id, note);
       if (code === "sz") brokerQuarterScope = HomeMarket.quarterScope(doc.qPeriod);
+      if (doc.lookup) lookupTokens.set(code, doc.lookup);
       marketCache.set(code, entries);
     }).finally(() => {
       marketPending.delete(code);

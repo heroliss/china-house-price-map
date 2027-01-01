@@ -163,3 +163,58 @@ test("商住项目只接受有同街道住宅依据的明示普通住宅整租",
   assert.throws(() => match("蛇口街道"), /商住项目/);
   assert.throws(() => match("招商街道", 2), /商住项目/);
 });
+
+function withLookup(t) {
+  const { linkedToken } = require("../scripts/lib/home-lookup");
+  const fixture = release(t);
+  const extra = { ...doc, homes: [] };
+  extra.token = linkedToken(extra);
+  const output = path.join(path.dirname(path.dirname(fixture.output)), "home-lookup", "sz.json");
+  const input = path.join(path.dirname(fixture.file), "lookup", "sz.json");
+  fs.mkdirSync(path.dirname(input));
+  fs.writeFileSync(input, encodeMarket(extra));
+  const main = encodeMarket({ ...JSON.parse(fixture.next), lookup: extra.token });
+  fs.writeFileSync(fixture.file, main);
+  return { ...fixture, child: { input, output, extra }, main };
+}
+
+test("首发查价与原行情一并核验，拒绝混用、重复键和核验后写入", t => {
+  const { prepare, output, main, child: { input, output: target, extra } } = withLookup(t);
+  assert.equal(fs.existsSync(target), false);
+  fs.writeFileSync(input, encodeMarket({ ...extra, osm: "2026-12-25" }));
+  assert.throws(() => prepare(), /查价目录混用/);
+  fs.writeFileSync(input, '{"city":"其他",' + encodeMarket(extra).slice(1));
+  assert.throws(() => prepare(), /查价目录混用/);
+  fs.writeFileSync(input, encodeMarket(extra));
+  const plan = prepare((root, json) => {
+    assert.deepEqual(json("data/home-lookup/sz.json"), extra);
+    assert.equal(json("data/home-markets/sz.json").lookup, extra.token);
+  });
+  assert.equal(plan.length, 2);
+  assert.equal(plan[1].before, null);
+  fs.writeFileSync(input, "{}");
+  publishFiles(plan);
+  assert.equal(fs.readFileSync(output, "utf8"), main);
+  assert.equal(fs.readFileSync(target, "utf8"), encodeMarket(extra));
+  fs.writeFileSync(input, encodeMarket(extra));
+  assert.deepEqual(prepare(), []);
+  fs.writeFileSync(target, encodeMarket({ ...extra, osm: "2026-12-27" }));
+  assert.throws(() => prepare(), /原查价目录不一致/);
+});
+
+test("首发查价如后续写入失败，撤回新分片并恢复已有行情", t => {
+  const { prepare, before, output, child } = withLookup(t);
+  const other = output + ".other";
+  fs.writeFileSync(other, "原值");
+  const plan = prepare();
+  plan.push({ target: other, before: "原值", text: "新值" });
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (file, target) => {
+    if (target === other) throw Error("最后一步写入失败");
+    rename(file, target);
+  });
+  assert.throws(() => publishFiles(plan), /最后一步/);
+  assert.ok(!fs.existsSync(child.output));
+  assert.equal(fs.readFileSync(output, "utf8"), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(child.output)), []);
+});

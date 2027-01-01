@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { compareCity, guardCoverage, compareFolders } = require("../scripts/compare-home-markets");
+const { compareCity, guardCoverage, guardLookup, compareFolders } = require("../scripts/compare-home-markets");
 
 const dated = { at: "2026-12-31", count: 1, istay: 0, anjuke: 1 };
 const example = (n, district = "南山") => ({
@@ -46,4 +46,24 @@ test("全市样本轮换过多时提示逐项复核，目录比较只读指定�
   assert.throws(() => compareFolders(".", ".", ["../sz"]), /城市代码/);
   const folder = require("node:path").join(__dirname, "../data/home-markets");
   assert.deepEqual(compareFolders(folder, folder, ["sz"])[0].missing, []);
+});
+
+test("季度样本单列，查价目录按城市、区县和原名检查，不能用其他来源增长掩盖缺失", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ sk: "深圳|南山", name: "花园" + i,
+    qDeal: { count: 1 }, deal: { count: 3 } }));
+  const next = rows.map((t, i) => i < 5 ? { ...t, qDeal: undefined } : t);
+  const diff = compareCity(doc(rows), doc(next));
+  assert.equal(diff.missing.length, 5);
+  assert.equal(diff.missing[0].kind, "季度成交");
+  assert.equal(diff.alerts.length, 1);
+  assert.throws(() => guardLookup(doc(rows), doc(next)), /季度成交缺少 5\/40/);
+  assert.throws(() => guardLookup(doc(rows), doc(rows.slice(10))), /查价条目大幅减少/);
+  const path = require("node:path");
+  const { lookupDirectory } = require("../scripts/lib/market-files");
+  const folder = path.join(__dirname, "../data/home-markets");
+  assert.equal(lookupDirectory(folder), path.join(__dirname, "../data/home-lookup"));
+  assert.equal(lookupDirectory(path.join(__dirname, "temp")), path.join(__dirname, "temp/lookup"));
+  const [entry] = compareFolders(folder, folder, ["sz"]);
+  assert.deepEqual(entry.directory.missing, []);
+  assert.ok(entry.directory.totals.some(t => t.after > 0));
 });

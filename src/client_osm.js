@@ -246,8 +246,10 @@ async function goToOsmHome(hit) {
   if (point.x < vb.minX || point.x > vb.maxX || point.y < vb.minY || point.y > vb.maxY) return;
   applyTransform({ forceLabels: true });
   const comp = [...renderedCompoundsByKey.values()].find(c => c.osmId === hit.id);
-  if (comp && parcelShown(comp)) onTapResidentialCompound(comp.key);
-  else {
+  if (comp && parcelShown(comp)) {
+    const layout = comp.market?.ijRents?.some(g => g.rooms === hit.signedLayout) ? hit.signedLayout : 0;
+    onTapResidentialCompound(comp.key, { signed: !!layout, signedLayout: layout });
+  } else {
     selectRegion((containingRegion(point.x, point.y) || hit.city).id);
     showToast(comp ? "当前图层隐藏了这个小区，可在图层中调整" : "已定位到附近区域");
   }

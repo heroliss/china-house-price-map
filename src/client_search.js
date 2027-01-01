@@ -266,7 +266,7 @@ function renderRows(filterText = "", keepLimit = false) {
   if (nameRows) document.getElementById("listSummary").textContent += " · 另有 " + unpriced.length + " 处可定位";
   const estateRows = estateSearchRows(q);
   const noMatches = !estateRows && !matched.length && !nameRows && !areaRows && !metroRowsHtml && !commRowsHtml && !plateRowsHtml;
-  const empty = noMatches ? '<div class="noResults"><b>没有匹配结果</b><p>试试省市或区县全名，也可以缩短小区名称，或清除筛选条件。</p><button type="button" data-clear-all>清除筛选</button></div>' : "";
+  const empty = noMatches ? '<div class="noResults"><b>没有匹配结果</b><p>试试省市或区县全名，也可以缩短小区名称，或清除筛选条件。</p><button type="button" data-lookup aria-haspopup="dialog">按小区名查价</button> <button type="button" data-clear-all>清除筛选</button></div>' : "";
   rows.innerHTML = empty + nameRows + estateRows + commRowsHtml + areaRows + plateRowsHtml + metroRowsHtml + visibleRows.map((r, idx) => {
     const val = effectiveMetricValue(r);
     const showMom = metricMode === "yoy";

@@ -10,6 +10,7 @@
 | 城市、区县、板块、地块和标注 | `generate_china_map.js`、`src/client_viewport.js`、`client_streets.js`、`client_parcels.js`、`client_labels.js` |
 | 色阶、估算、筛选和指标 | `src/atlas_math.js`、`client_layers.js`、`client_scale.js`、`client_filters.js` |
 | 搜索、选中与分享 | `src/client_search.js`、`client_osm.js`、`client_xiaoqu_advisor.js`、`client_share.js`、`client_export_png.js` |
+| 小区查价 | `src/client_home_lookup.js`、`src/client_lookup_details.js`、`src/styles/lookup.css`、`scripts/lib/home-lookup.js`、`scripts/lib/market-files.js` |
 | 小区数据接入 | [维护说明](docs/HOME_DATA.md)、`scripts/import-home-markets.js`、`scripts/lib/home-samples.js`、`scripts/lib/verify-home-markets.js` |
 | 小区取值、对比与核查 | `src/market_math.js`、`client_home_market.js`、`client_home_evidence.js`、`client_home_reference.js`、`client_nearby_homes.js`、`scripts/lib/home-coverage.js` |
 | 住房与设施几何 | `scripts/build-osm.py`、`scripts/lib/osm_*.py`、`src/osm-catalog.json`、`src/micro_geo.js` |
@@ -26,7 +27,7 @@
 - 临近筛选、对比和 CSV 共用距离依据。车站、出入口与轨道线分开。缺少分片不应判为远离风险。设施位置只能作为核查线索。自选点只保留在本页，避免把坐标或报价放入分享链接。
 - 地图投影使用 GCJ-02，OSM 分片使用 WGS84。坐标只转换一次。保留来源署名和许可。价格、行政区和公开地块分别维护。
 - 无价地块和楼栋只参与覆盖图及视觉避让。分开处理区域均价、房屋报价、公共统计和原币屋苑记录。改智能分档时核对小幅平移、关闭稳定度、锁定及分享恢复。
-- 默认构建、预览和测试应可使用已有快照。联网刷新与渲染分开执行。`data/home-markets` 独立于周更，试导入放在隔离目录。禁止提交或发布本机缓存、令牌、PBF、抓取原件、测试产物及 `_site/`。
+- 默认构建、预览和测试应可使用已有快照。联网刷新与渲染分开执行。`data/home-markets` 和 `data/home-lookup` 同批发布，试导入放在隔离目录。仅名称记录不可用于地图、距离或估算。禁止提交或发布本机缓存、令牌、PBF、抓取原件、测试产物及 `_site/`。
 
 ## 交付前
 

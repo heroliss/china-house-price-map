@@ -153,6 +153,13 @@ test("可选同步只读公开统计，限额停止并可离线核对，不重�
   assert.equal((await collect({ ...base, budget: 1, plan })).calls, 1);
   assert.equal(asked[3].join(","), "district,community,area_band");
   assert.equal((await collect({ ...base, budget: 1, plan: [plan[0]] })).calls, 0);
+  const byDistrict = { kind: "districtNames", district };
+  await assert.rejects(collect({ ...base, budget: 1, plan: [{ ...byDistrict, plate }] }), /按区/);
+  await assert.rejects(collect({ ...base, budget: 1, plan: [{ ...byDistrict, q: community }] }), /按区/);
+  documents.push(stats("district,community", [[community, 5]], { district }));
+  assert.equal((await collect({ ...base, budget: 1, plan: [byDistrict] })).calls, 1);
+  assert.deepEqual(asked[4], ["district", "community"]);
+  assert.equal((await collect({ ...base, budget: 1, plan: [byDistrict] })).calls, 0);
   await assert.rejects(collect({ ...base, budget: 201 }), /上限/);
   const wire = JSON.stringify({ id: 3, result: { structuredContent: full } });
   assert.deepEqual(readReply("event: message\ndata:" + wire, 3), full);

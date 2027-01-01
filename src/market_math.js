@@ -1,4 +1,5 @@
-// Public snapshots are tied to a district, a name AND reviewed OSM polygons.
+// Only map snapshots are tied to reviewed OSM polygons. Name-only files
+// have their own schema checks and can never supply a map record.
 // Price, period, sample size and source identity travel together.
 const HomeMarket = (() => {
   const layoutKeys = ["one", "two", "three", "four"];
@@ -904,10 +905,16 @@ const HomeMarket = (() => {
     return p?.districts ? "深圳经纪统计仅含" + p.districts.join("、") + "，其他区只列可核日期的逐笔成交。" : "";
   }
 
-  function validHeader(data, code, city) {
+  function validHeader(data, code, city, lookupToken) {
+    const directory = lookupToken !== undefined;
+    if (directory) {
+      if (typeof lookupToken !== "string" || !data || data.token !== lookupToken || !/^[a-f0-9]{24}$/.test(lookupToken) ||
+          data.notices !== undefined || data.lookup !== undefined || !isReviewedCity(code)) return false;
+    } else if (data?.token !== undefined ||
+        data?.lookup !== undefined && (typeof data.lookup !== "string" || !/^[a-f0-9]{24}$/.test(data.lookup))) return false;
     if (!data || data.schema !== 1 || data.code !== code || !/^[a-z]+$/.test(code) ||
         data.city !== city || !text(city) || !day(data.osm) ||
-        !Array.isArray(data.homes) || !data.homes.length || data.homes.length > 40000) return false;
+        !Array.isArray(data.homes) || !directory && !data.homes.length || data.homes.length > 40000) return false;
     if (data.period && (city !== "深圳" || !period(data.period))) return false;
     if (data.qPeriod !== undefined && (code !== "sz" || !period(data.qPeriod) ||
         data.qPeriod.start !== saleQuarter.start || data.qPeriod.end !== saleQuarter.end)) return false;
@@ -936,14 +943,49 @@ const HomeMarket = (() => {
       Object.values(h.recent || {}).every(slice => check(slice.rent) && layoutKeys.every(k => check(slice[k])));
   }
 
-  function validRows(data, seen, from, end) {
+  const directoryKeys = new Set("sk name deal qDeal contract centanet ijSale ijRents xfl ask rent layouts recent".split(" "));
+  const directoryNorm = typeof module !== "undefined" && module.exports ?
+    module.require("./community_math").normalizeCommName : normalizeCommName;
+
+  function eligibleLookupName(name) {
+    if (typeof name !== "string" || name !== name.trim() || name.length < 3 || name.length > 42 ||
+        (name.match(/[\u3400-\u9fff]/gu) || []).length < 2 || noEstimate(name) ||
+        directoryNorm(name).length < 3) return false;
+    // Truncation, free text, individual units and non-residential names
+    // cannot be resolved by a verified polygon in this directory.
+    if (/[\p{C}<>@|;；：:￥/\\…]|\d{7,}|\.{2,}|^其他|未知|未分区|暂无|待定|待售|公寓出租|精装|直租|房东|单元/u.test(name) ||
+        /(?:栋|幢|房源|租金|楼栋|市场|写字间|路口|公寓房|车场|隔断|实业公司|\d+号楼|\d+室|医疗科技楼)$|^第?\d+号楼/u.test(name) ||
+        /宿舍|公租房|保障房|人才房|厂房|写字楼|办公|商用|商业|商住|商铺|铺面|商务公寓|商贸城|大市场|市场配套|产业园|酒店|别墅|车位|车库|工业区|自建房|宅基地|回迁房|城中村/u.test(name)) return false;
+    let depth = 0;
+    for (const c of name) {
+      if (c === "(" || c === "（") depth++;
+      if ((c === ")" || c === "）") && --depth < 0) return false;
+    }
+    return depth === 0;
+  }
+
+  function validNameOnly(h, seen) {
+    if (h.sk.split("|").length !== 2 || !/^[\u3400-\u9fff]{1,14}$/u.test(h.sk.split("|")[1]) ||
+        !eligibleLookupName(h.name) || Object.keys(h).some(k => !directoryKeys.has(k) || !h[k])) return false;
+    const key = directoryNorm(h.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (h.ijRents && !Array.isArray(h.ijRents)) return false;
+    for (const g of [h.deal, h.qDeal, h.contract, h.centanet, h.ijSale, ...h.ijRents || []]) {
+      if (g && (g.name !== h.name || g.partialPlate || g.omitted)) return false;
+    }
+    if (h.layouts && !Object.values(h.layouts).every(hasDates)) return false;
+    return !h.rent || hasDates(h.rent);
+  }
+
+  function validRows(data, seen, from, end, directory = false) {
     const { code, city } = data;
     for (let i = from; i < end; i++) {
       const h = data.homes[i];
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
-          !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120 ||
+          (directory ? !validNameOnly(h, seen) : !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120) ||
           !(h.deal || h.qDeal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.village || h.program || h.usage)) return false;
-      for (const osm of h.ids) {
+      for (const osm of h.ids || []) {
         if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
         seen.add(osm);
       }
@@ -1028,10 +1070,17 @@ const HomeMarket = (() => {
     return validHeader(data, code, city) && validRows(data, new Set(), 0, data.homes.length);
   }
 
+  // A name-only file has no location fields. Never let it satisfy the map
+  // validator, or let a cached older file share an index with new geometry.
+  function validLookup(data, code, city, token) {
+    return !!token && validHeader(data, code, city, token) &&
+      validRows(data, new Set(), 0, data.homes.length, true);
+  }
+
   // Keep offline validation synchronous. In the browser, let input and
   // painting run between batches. Do not publish a partial or invalid city.
-  async function validAsync(data, code, city) {
-    if (!validHeader(data, code, city)) return false;
+  async function validAsync(data, code, city, token) {
+    if (!validHeader(data, code, city, token)) return false;
     const seen = new Set();
     let since = performance.now();
     for (let i = 0; i < data.homes.length; i += 96) {
@@ -1040,7 +1089,7 @@ const HomeMarket = (() => {
         else await new Promise(resolve => setTimeout(resolve, 0));
         since = performance.now();
       }
-      if (!validRows(data, seen, i, Math.min(i + 96, data.homes.length))) return false;
+      if (!validRows(data, seen, i, Math.min(i + 96, data.homes.length), token !== undefined)) return false;
     }
     return true;
   }
@@ -1483,6 +1532,6 @@ const HomeMarket = (() => {
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { codes: [...reviewedCities], roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { codes: [...reviewedCities], roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

@@ -81,6 +81,12 @@ function checkPlan(plan, docs, start, end) {
   const names = docs.filter(d => d.group_by.includes("community") && !d.filters.q).flatMap(d => d.rows);
   return plan.map(({ kind, district, plate, q }) => {
     assert.ok(areas.rows.some(t => t.district === district && (!plate || t.plate === plate)), "补查区域不在汇总内");
+    // One district breakdown can resolve many multi-plate names. It is
+    // checked against complete plate groups before any median is used.
+    if (kind === "districtNames") {
+      assert.ok(plate === undefined && q === undefined, "按区核对小区时不应指定片区或关键词");
+      return [["district", "community"], { district }];
+    }
     if (kind === "bands") {
       assert.ok(!q && (!plate || plate !== "未知片区"), "面积段需按区或片区核对");
       return [bandGroup.split(","), plate ? { district, plate } : { district }];

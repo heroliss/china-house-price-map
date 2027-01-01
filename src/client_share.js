@@ -140,6 +140,7 @@ function previewViewportLink() {
 async function openSharedView() {
   const token = navigationRequest;
   const q = new URLSearchParams(location.search);
+  if (HomeMarket.codes.includes(q.get("lookup"))) return openHomeLookup(q);
   if (q.has("estate")) return openSharedEstate(q.get("estate"), token);
   const metric = q.get("metric");
   const scope = q.get("evidence");
@@ -215,10 +216,14 @@ async function openSharedView() {
   }
   const [city, name] = q.get("region").split("|");
   if (!city || !name) return;
-  const match = r => r.city === city && (r.name === name || r.alias === name) && (!q.get("province") || r.province === q.get("province"));
+  // The price reader has the stable district key before a province layer
+  // is loaded. A parcel link may therefore carry that key instead of a label.
+  const parcelKey = validLocation && /^-?[1-9]\d{0,14}$/.test(q.get("osm") || "") && q.get("region");
+  const match = r => (r.city === city && (r.name === name || r.alias === name) || parcelKey && r.sk === parcelKey) &&
+    (!q.get("province") || r.province === q.get("province"));
   let target = places.find(match);
   if (!target) {
-    const base = regions.find(r => r.name === city);
+    const base = regions.find(r => r.name === city) || parcelKey && cityForSearch(city);
     const source = detailSources.find(s => s.prov === (q.get("province") || base?.province)) ||
       detailSources.find(s => s.names?.includes(city.replace(/市$/, "") + name));
     if (source) await loadDetailSource(source);
@@ -227,7 +232,9 @@ async function openSharedView() {
   if (token !== navigationRequest) return;
   if (!target) { showToast("当前快照没有找到分享的区域"); return; }
   if (validLocation && /^-?[1-9]\d{0,14}$/.test(q.get("osm") || "")) {
-    await goToOsmHome({ id: Number(q.get("osm")), lat, lon: lng, city: target, zoom: z });
+    const signedLayout = metric === "estRent" && q.get("signed") === "1" && !scope && !datedLeasesOnly &&
+      q.get("layout") !== "room" && /^[1-6]$/.test(q.get("signedRooms")) ? Number(q.get("signedRooms")) : 0;
+    await goToOsmHome({ id: Number(q.get("osm")), lat, lon: lng, city: target, zoom: z, signedLayout });
     return;
   }
   const sample = /^(xf:)?([a-z0-9]{1,30}):(\d{1,22})$/.exec(q.get("sample") || "");

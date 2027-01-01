@@ -154,6 +154,7 @@ function initMarketIndex(index) {
 
 function initShell() {
   initMarketIndex(document.getElementById("marketIndex"));
+  initHomeLookup();
   const guide = document.getElementById("mapGuide");
   for (const trigger of document.querySelectorAll("[data-guide]")) {
     trigger.onclick = () => {

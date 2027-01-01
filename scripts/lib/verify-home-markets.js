@@ -9,6 +9,7 @@ const { loadChinaFeatures } = require("../../src/china_map_shared");
 const { buildProjection } = require("../../src/simple_map_core");
 const { MAP_BOX } = require("../../generate_china_map");
 const { locateCities, summarize } = require("../import-home-markets");
+const { linkedToken, eligibleName } = require("./home-lookup");
 const { keyFor } = require("./home-samples");
 const { agencyAddresses } = require("./agency-records");
 
@@ -28,7 +29,7 @@ function assertPublicFields(doc) {
     const keys = fields.split(" ");
     for (const key of Object.keys(obj)) assert.ok(keys.includes(key), "不应发布的样本字段 " + key);
   }
-  only(doc, "schema code city osm period qPeriod notices homes");
+  only(doc, "schema code city osm period qPeriod notices homes lookup token");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
     only(note.issues, "ask rent datedRent tenure salePlace saleName phaseMix noProject centanet ijSale ijArea ijRent ijPlace");
@@ -128,6 +129,9 @@ function verifyHomeMarkets(root, json, osm) {
   const codes = HomeMarket.codes;
   const dir = path.join(root, "data", "home-markets");
   assert.deepEqual(fs.readdirSync(dir).sort(), codes.map(c => c + ".json").sort(), "小区数据分片和发布清单不符");
+  const byName = path.join(root, "data", "home-lookup");
+  if (fs.existsSync(byName)) assert.ok(fs.readdirSync(byName).every(f => codes.some(c => f === c + ".json")),
+    "查价目录中有清单之外的文件");
   const programs = json("scripts/lib/shenzhen-programs.json");
   const aliases = json("scripts/lib/shenzhen-aliases.json");
   const cities = new Map(), docs = new Map();
@@ -140,14 +144,33 @@ function verifyHomeMarkets(root, json, osm) {
     assertPublicFields(doc);
     assert.equal(doc.osm, osm.timestamp.slice(0, 10), "地块版本已更新，请复核小区样本");
     for (const p of [doc.period, doc.qPeriod]) if (p) assert.ok(p.end <= now, "未来的成交记录");
-    const records = new Map(), serials = new Set();
+    const supplement = json("data/home-lookup/" + code + ".json");
+    assert.ok(HomeMarket.validLookup(supplement, code, city, doc.lookup) &&
+      doc.lookup === linkedToken(supplement), city + " 行情和查价目录的批次不一致");
+    assertPublicFields(supplement);
+    for (const field of ["period", "qPeriod", "osm"]) assert.deepEqual(supplement[field], doc[field], "参考期不一致");
+    const records = new Map(), serials = new Set(), lookup = new Map();
     const addresses = agencyAddresses(code);
     const uses = usageRecords(code);
-    for (const h of doc.homes) {
+    const blocked = new Set();
+    const exclude = name => { if (name) blocked.add(normalizeCommName(name)); };
+    if (code === "sz") for (const a of aliases) {
+      for (const name of [a.name, a.source, a.salesName]) exclude(name);
+    }
+    for (const a of addresses.values()) { exclude(a.name); exclude(a.source); }
+    for (const h of [...doc.homes, ...supplement.homes]) {
       const district = h.sk.split("|")[1];
       const key = keyFor(district, h.name, code);
-      assert.ok(!records.has(key), "重复小区 " + h.sk + " " + h.name);
-      records.set(key, h);
+      assert.ok(!records.has(key) && !lookup.has(key), "重复小区 " + h.sk + " " + h.name);
+      if (h.ids) {
+        records.set(key, h);
+        exclude(h.name);
+        for (const part of h.partSales || []) exclude(part.name);
+      } else {
+        assert.ok(eligibleName(h.name) && !blocked.has(normalizeCommName(h.name)), "查价原名重复或用途待核 " + h.name);
+        exclude(h.name);
+        lookup.set(key, h);
+      }
       for (const [index, source] of [h.deal?.name, h.qDeal?.name, h.contract?.name, h.centanet?.name, h.trend?.name, h.offerName].entries()) {
         if (!source || normalizeCommName(source) === normalizeCommName(h.name)) continue;
         assert.ok(code === "sz" && h.ids.length === 1 && aliases.some(a => a.id === h.ids[0] &&
@@ -156,7 +179,7 @@ function verifyHomeMarkets(root, json, osm) {
            index < 2 && a.salesName === source && a.also?.length)),
         "未确认的别名 " + h.name);
       }
-      const linked = new Set(h.ids.map(id => "osm/" + id));
+      const linked = new Set((h.ids || []).map(id => "osm/" + id));
       if (h.usage) {
         const entry = uses.find(t => t.district === district && Object.hasOwn(t.sites, h.name));
         assert.ok(entry && h.ids.length === 1 && h.ids[0] === entry.sites[h.name], "用途资料与地块不符");
@@ -230,12 +253,19 @@ function verifyHomeMarkets(root, json, osm) {
       } else records.set(key, { name, sk, ids: [id] });
       for (const at of Object.values(issues)) assert.ok(at <= now, "价差提示日期超前 " + name);
     }
-    cities.set(city, { records, aliases: empty, offers: empty, guides: empty });
+    cities.set(city, { records, lookup, aliases: empty, offers: empty, guides: empty });
     docs.set(city, doc);
   }
   const projection = buildProjection(loadChinaFeatures(root), MAP_BOX);
   const results = {};
-  for (const [city, candidates] of locateCities(cities, projection)) {
+  const checked = new Map();
+  for (const [city, candidates] of locateCities(cities, projection, checked)) {
+    const index = checked.get(city);
+    for (const [key, record] of cities.get(city).lookup) {
+      const [district, norm] = key.split("|");
+      assert.ok(index.districts.has(district) && !index.footprints.has(norm),
+        "查价目录区名不符或已有同名轮廓 " + record.sk + " " + record.name);
+    }
     const expected = cities.get(city).records;
     for (const { sk, norm, points } of candidates) {
       const key = sk.split("|")[1] + "|" + norm;
