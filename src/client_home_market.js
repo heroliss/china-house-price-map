@@ -2,12 +2,17 @@
 // existing weekly boards. Load at parcel zoom, even if a board is offline.
 const marketByCity = new Map(HomeMarket.codes.map(code => [communityCityNames.get(code), code]));
 const marketCache = new Map(), marketPending = new Map(), marketVisible = new Set();
-const priceNotices = new Map(), lookupTokens = new Map();
+const priceNotices = new Map(), outlineNameHints = new Map(), lookupTokens = new Map();
 const comparableByDistrict = new Map();
 const nearbyByDistrict = new Map();
 let brokerQuarterScope = "";
 const marketFile = code => `data/home-markets/${code}.json`;
 let marketVersion = 0;
+function outlineHint(c, district = c?.dist) {
+  const hint = outlineNameHints.get(c?.osmId);
+  return hint && hint.sk === district?.sk && hint.name === c.name ? hint : null;
+}
+
 function ensureHomeMarket(code) {
   if (!HomeMarket.codes.includes(code) || marketCache.has(code) || assetPaused(marketFile(code))) return;
   if (marketPending.has(code)) return marketPending.get(code);
@@ -34,6 +39,7 @@ function ensureHomeMarket(code) {
       for (const [sk, list] of districts) comparableByDistrict.set(sk, list);
       for (const [sk, list] of examples) nearbyByDistrict.set(sk, list);
       for (const note of doc.notices || []) priceNotices.set(note.id, note);
+      for (const hint of doc.nameHints || []) outlineNameHints.set(hint.id, { ...hint, code });
       if (code === "sz") brokerQuarterScope = HomeMarket.quarterScope(doc.qPeriod);
       if (doc.lookup) lookupTokens.set(code, doc.lookup);
       marketCache.set(code, entries);

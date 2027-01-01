@@ -50,12 +50,12 @@ test("小区查价要求来源原名与独立依据一致，未落图的记录�
   }
 });
 
-test("新挂牌仅改变括号或小区后缀时，保留独立成交，挂牌和近期报价均不转入", () => {
+test("新挂牌仅改变间隔号、括号或小区后缀时，保留独立成交，挂牌和近期报价均不转入", () => {
   const data = source();
   const ask = { value: 55000, count: 1, fang: 1 };
   data.offers.set(key, { ask, recent: { 30: { ask } } });
   data.quarter = { records: new Map([[key, sale]]) };
-  for (const alternative of ["小河花园(一期)", "小河花园（一期）", name + "小区"]) {
+  for (const alternative of ["小河花园(一期)", "小河花园（一期）", "小河·花园一期", name + "小区"]) {
     data.offerNames.set(key, alternative);
     assert.deepEqual(collect(data), [{ ...home, qDeal: sale }]);
   }

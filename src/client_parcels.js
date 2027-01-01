@@ -386,6 +386,8 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
           plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (anchored ? zoneHit.plateIdx : -1),
           plateName: matched?.plateName || (anchored ? zoneHit.plate?.n : "") || "",
           unitPrice, evidence, regional, publicRef, noEstimate,
+          directoryHint: outlineHint(comp, nearDist),
+          priceNotice: priceNotices.get(comp.osmId),
           market: separate ? market : withRentEstimate(comp, market, nearDist, unitPrice, yieldHint, regional, !matchedPrice),
           fangQuote: comp._match?.item || null,
           priceSource: matchedPrice ? (matched ? "matched" : source) : regional ? "regional" : unitPrice ? "micro-est" : "none",

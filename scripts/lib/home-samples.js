@@ -906,11 +906,21 @@ function collectOffers({ code, offerNames = new Map(), checks, uses, guides, sal
     const row = group(xfl.get(key), key);
     if (row) output.set(key, row);
   }
-  // Precompute a candidate only. It can be used after confirming a single
-  // matching OSM id, no competing geometry and no second listing page.
+  // Keep only one listing page. A candidate still needs a single reviewed
+  // OSM id and no competing geometry before linkMarket can apply it.
   for (const [key, a] of aliases) {
-    if (a.dealOnly || !output.has(key) || !output.has(a.key) || (xfl.has(key) && xfl.has(a.key))) continue;
-    const row = group(xfl.get(key) || xfl.get(a.key), key, a.key);
+    if (a.dealOnly || !output.has(key) || !output.has(a.key)) continue;
+    let page = xfl.get(key) || xfl.get(a.key);
+    if (xfl.has(key) && xfl.has(a.key)) {
+      // 深圳卫健委按门牌区分前海路 189 号一期与 70 号二期。
+      // 只用标出 189 号的目录。另一目录只写前海路，不能叠加。
+      const phase = xfl.get(key), original = xfl.get(a.key);
+      if (code !== "sz" || a.id !== 247154074 || key !== "南山|泛海拉菲花园1期" ||
+          a.key !== "南山|泛海拉菲花园" || phase?.id !== "6581417113343230215" ||
+          original?.id !== "6587276438922068237" || phase.plate !== "前海" || original.plate !== "前海") continue;
+      page = original;
+    }
+    const row = group(page, key, a.key);
     if (row) combined.set(key, row);
   }
   return output;

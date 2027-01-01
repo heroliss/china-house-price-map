@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Offline, opt-in after review. The raw inputs stay outside the published site.
 const fs = require("node:fs");
-const { nameLinks } = require("./lib/name-links");
+const { nameLinks, findRelatedNames, outlineLinks } = require("./lib/name-links");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { PROVINCES, loadChinaFeatures } = require("../src/china_map_shared");
@@ -254,7 +254,7 @@ function locateCities(cities, projection, lookupReview) {
       }
     }
   }
-  const candidates = findCandidateHomes(ROOT, projection, allNames);
+  const candidates = findCandidateHomes(ROOT, projection, allNames, normalizeCommName, findRelatedNames(lookupReview));
   const homes = new Map([...cities.keys()].map(city => [city, []]));
   const areas = [];
   for (const [, province] of PROVINCES) {
@@ -271,6 +271,10 @@ function locateCities(cities, projection, lookupReview) {
       const index = lookupReview?.get(city);
       if (index && r.sk.startsWith(city + "|")) index.districts.add(r.sk.split("|")[1]);
       if (!keys && !index) continue;
+      for (const norm of index?.related || []) {
+        const points = insideHomes(candidates.get(norm), shape);
+        if (points.length === 1) index.groups.push({ sk: r.sk, points });
+      }
       for (const norm of index?.names || keys) {
         const points = insideHomes(candidates.get(norm), shape);
         if (!points.length) continue;
@@ -281,6 +285,7 @@ function locateCities(cities, projection, lookupReview) {
   }
   const belongs = districtCheck(areas);
   for (const [city, groups] of homes) homes.set(city, groups.filter(belongs));
+  for (const index of lookupReview?.values() || []) index.groups = index.groups.filter(belongs);
   return homes;
 }
 
@@ -380,6 +385,8 @@ function importMarkets(folder, output, codes) {
     const lookup = { schema: 1, code, city, osm: date, ...doc.period && { period: doc.period },
       ...doc.qPeriod && { qPeriod: doc.qPeriod }, homes: lookupRows(city, data, lookupReview.get(city)) };
     for (const [row, names] of nameLinks(homes, lookup.homes)) row.otherNames = names;
+    const hints = outlineLinks(homes, lookup.homes, lookupReview.get(city).groups);
+    if (hints.length) doc.nameHints = hints;
     doc.lookup = lookup.token = linkedToken(lookup);
     assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
     assert.ok(HomeMarket.validLookup(lookup, code, city, doc.lookup), city + " 查价补充分片无效");

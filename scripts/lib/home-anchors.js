@@ -62,7 +62,7 @@ function insideHomes(homes, geo) {
     pointInRings2D(x, y, geo.rings));
 }
 
-function findCandidateHomes(root, projection, named, normalize = normalizeCommName) {
+function findCandidateHomes(root, projection, named, normalize = normalizeCommName, related) {
   const load = file => JSON.parse(fs.readFileSync(path.join(root, "data/osm", file + ".json"), "utf8"));
   const index = load("index");
   const candidates = new Map();
@@ -70,7 +70,10 @@ function findCandidateHomes(root, projection, named, normalize = normalizeCommNa
     for (const original of load("names-" + i)) {
       const name = reviewedHomeName(homeSections, original[2], original[3]);
       const norm = normalize(name);
-      if (!named.has(norm)) continue;
+      // The optional callback builds its own index, even for exact names
+      // found in another district.
+      const relatedName = related?.(norm);
+      if (!named.has(norm) && !relatedName) continue;
       // OSM-only exports must keep the source row byte-for-byte. Use a
       // separate name only in the reviewed district matching database.
       const row = name === original[2] ? original : [original[0], original[1], name, original[3]];

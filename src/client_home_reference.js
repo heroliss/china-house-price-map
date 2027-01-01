@@ -20,7 +20,7 @@ function outlineEntry(c, group) {
   if (h?.ijRents) other.push("有签约");
   if (rentMap() && c.isMatched) other.push("有售价");
   if (h?.pastTrend) other.push(h.pastTrend.month + " 历史月均");
-  if (!other.length && h?.otherNames?.length) other.push("查相关项目");
+  if (!other.length && (h?.otherNames?.length || c.directoryHint)) other.push("查相关项目");
   if (!other.length && h?.saleGuide) other.push("2021 年参考价");
   if (!other.length && (h?.guide || h?.village)) other.push(HomeMarket.guideYear(h.code) + " 年租金");
   const rank = h?.partSales ? 0 : h?.program || h?.usage ? 1 : other.length ? 2 : 3;

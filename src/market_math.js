@@ -933,11 +933,24 @@ const HomeMarket = (() => {
     return p?.districts ? "深圳经纪统计仅含" + p.districts.join("、") + "，其他区只列可核日期的逐笔成交。" : "";
   }
 
+  function validLinks(names, original) {
+    return Array.isArray(names) && names.length > 0 && names.length <= 80 &&
+      names.every((n, j) => eligibleLookupName(n) && n !== original && (!j || names[j - 1] < n));
+  }
+
+  function validHints(rows, city) {
+    if (rows === undefined) return true;
+    return Array.isArray(rows) && rows.length > 0 && rows.length <= 4000 && rows.every((row, i) =>
+      Number.isSafeInteger(row?.id) && row.id !== 0 && (!i || rows[i - 1].id < row.id) &&
+      text(row.sk) && row.sk.startsWith(city + "|") && row.sk.split("|").length === 2 && row.sk.split("|")[1] &&
+      text(row.name) && validLinks(row.otherNames, row.name) && Object.keys(row).length === 4);
+  }
+
   function validHeader(data, code, city, lookupToken) {
     const directory = lookupToken !== undefined;
     if (directory) {
       if (typeof lookupToken !== "string" || !data || data.token !== lookupToken || !/^[a-f0-9]{24}$/.test(lookupToken) ||
-          data.notices !== undefined || data.lookup !== undefined || !isReviewedCity(code)) return false;
+          data.notices !== undefined || data.nameHints !== undefined || data.lookup !== undefined || !isReviewedCity(code)) return false;
     } else if (data?.token !== undefined ||
         data?.lookup !== undefined && (typeof data.lookup !== "string" || !/^[a-f0-9]{24}$/.test(data.lookup))) return false;
     if (!data || data.schema !== 1 || data.code !== code || !/^[a-z]+$/.test(code) ||
@@ -950,7 +963,8 @@ const HomeMarket = (() => {
     if (zones !== undefined && (!Array.isArray(zones) || !zones.length || zones.length > 10 ||
         zones.some(s => typeof s !== "string" || !/^[\u3400-\u9fff]{2,4}$/.test(s) || s === "未分区") ||
         new Set(zones).size !== zones.length)) return false;
-    return validPriceNotices(data.notices, code, city);
+    if (data.nameHints !== undefined && !data.lookup) return false;
+    return validPriceNotices(data.notices, code, city) && validHints(data.nameHints, city);
   }
 
   // Older releases omitted the station count. Allow those homes for
@@ -1027,9 +1041,7 @@ const HomeMarket = (() => {
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
           (directory ? !validNameOnly(h, seen) : !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120) ||
           !(h.deal || h.qDeal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.pastTrend || h.village || h.program || h.usage)) return false;
-      if (h.otherNames !== undefined && (directory || !Array.isArray(h.otherNames) || !h.otherNames.length ||
-          h.otherNames.length > 80 || !h.otherNames.every((n, j) => eligibleLookupName(n) &&
-            n !== h.name && (!j || h.otherNames[j - 1] < n)))) return false;
+      if (h.otherNames !== undefined && (directory || !validLinks(h.otherNames, h.name))) return false;
       for (const osm of h.ids || []) {
         if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
         seen.add(osm);
@@ -1118,7 +1130,7 @@ const HomeMarket = (() => {
   }
 
   function valid(data, code, city) {
-    return validHeader(data, code, city) && validRows(data, new Set(), 0, data.homes.length);
+    return validHeader(data, code, city) && validRows(data, new Set(data.nameHints?.map(h => h.id)), 0, data.homes.length);
   }
 
   // A name-only file has no location fields. Never let it satisfy the map
@@ -1132,7 +1144,7 @@ const HomeMarket = (() => {
   // painting run between batches. Do not publish a partial or invalid city.
   async function validAsync(data, code, city, token) {
     if (!validHeader(data, code, city, token)) return false;
-    const seen = new Set();
+    const seen = new Set(data.nameHints?.map(h => h.id));
     let since = performance.now();
     for (let i = 0; i < data.homes.length; i += 96) {
       if (i && performance.now() - since >= 6) {

@@ -273,7 +273,7 @@ function quarterEvidence(h, links, row, countText) {
 // Optional links point to the original directory record. They carry no
 // coordinates, prices, personal filters or phase assignment for this parcel.
 function otherHomeNames(h) {
-  if (!h.otherNames?.length || !h.code) return "";
+  if (!h?.otherNames?.length || !h.code) return "";
   const links = h.otherNames.map(project => {
     const q = new URLSearchParams({ lookup: h.code, district: h.sk.split("|")[1], project });
     return `<a aria-haspopup="dialog" data-other-home href="?${escapeHtml(q.toString())}">${escapeHtml(project)}<span aria-hidden="true"> ›</span></a>`;
@@ -286,7 +286,8 @@ function homeEvidence(c) {
   const checks = priceCheckNotes(c);
   const notice = checks.length ? `<div class="priceNotice"><b>暂未采纳</b> ${escapeHtml(checks.join("。"))}。这部分记录未用于定价或估算。</div>` : "";
   const h = c?.market;
-  if (!h) return notice;
+  const related = otherHomeNames(c?.directoryHint || h);
+  if (!h) return notice + related;
   const { ask, deal, contract, centanet, ijSale, ijRents, rent, layouts, guide } = h;
   const links = (url, label) => url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>` : label;
   const row = (label, value, prefix = "") =>
@@ -555,12 +556,13 @@ function homeEvidence(c) {
       <summary>2022 年城中村参考月租</summary>${figures}
       <p>${links(villageLink, "深圳住建局")} · ${escapeHtml(v.street)}，第 ${v.page} 页。按户型统计的空房含税月租，总价仅供历史对照，不参与估价。</p></details>`;
   }
-  if (!notes.length && !special && !lease && !h.pastTrend) return notice;
+  if (!notes.length && !special && !lease && !h.pastTrend) return notice + related;
   const current = quotes.join("");
   const section = homeSections.get(c.osmId);
   const alias = [...new Set([h.offerName, deal?.name, contract?.name, centanet?.name].filter(n => n && normalizeCommName(n) !== h.norm))].join("、");
   if (section?.name === c.name) {
-    const review = c.name === section.base + "小区" ? "已按地址核对小区全名" : "已按位置核对分区，南北区分别统计";
+    const review = c.name === section.base + "小区" ? "已按地址核对小区全名" :
+      section.name.endsWith("期") ? "已按位置和备案资料核对分期" : "已按位置核对分区，南北区分别统计";
     notes.push(`地块原名“${escapeHtml(section.base)}”，${links("https://github.com/heroliss/china-house-price-map/blob/main/scripts/lib/shenzhen-aliases.json", review)}。`);
   }
   if (alias) notes.push(`来源名称“${escapeHtml(alias)}” · ${links("https://github.com/heroliss/china-house-price-map/blob/main/scripts/lib/shenzhen-aliases.json", "查看别名核对依据")}`);
@@ -595,6 +597,6 @@ function homeEvidence(c) {
     ${links(proof.url, proof.label)}</div>` : "";
   return `<section class="homeEvidence" aria-label="小区样本与来源">
     ${rentMap() ? lease + current + gap : current + gap + lease}
-    ${site}${notice}${special}${archive}${otherHomeNames(h)}
+    ${site}${notice}${special}${archive}${related}
     ${notes.length ? `<details><summary>${!current && !lease && !special && h.rentEstimate ? "估租依据" : "样本日期与来源"}</summary>${notes.map(t => "<p>" + t + "</p>").join("")}</details>` : ""}</section>`;
 }

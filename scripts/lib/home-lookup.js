@@ -38,7 +38,7 @@ function evidenceOnly(offer, held) {
 // Do not relax digits, phase words, directions or district boundaries.
 const plain = n => n.replace(/[()（）]/g, "");
 function cosmeticOfferName(base, label, norm) {
-  const stem = n => plain(n).replace(/小区$/, "");
+  const stem = n => plain(n).replace(/[·・]/g, "").replace(/小区$/, "");
   return eligibleName(label) && normalizeCommName(label) === norm && stem(base) === stem(label);
 }
 

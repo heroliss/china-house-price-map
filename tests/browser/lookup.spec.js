@@ -44,6 +44,57 @@ test("地块的相近名称按需查原名，分片缺失不改用同名前缀�
   expect(await p.evaluate(() => [selectedMicroCompound.osmId, selectedMicroCompound.unitPrice])).toEqual(before);
 });
 
+test("没有直接行情的分区可查总盘，查价前后不借用总盘的价格和样本", async ({ page: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  let downloads = 0;
+  await p.route(sz, route => { downloads++; return route.continue(); });
+  await p.goto("/?lng=113.93102&lat=22.51307&z=1420&region=深圳市%7C南山区&osm=1432741932&metric=resale");
+  const link = p.locator(".otherHomeNames a[data-other-home]").first();
+  await expect(link).toContainText("后海花园");
+  expect(downloads).toBe(0);
+  const selection = () => p.evaluate(() => {
+    const c = selectedMicroCompound;
+    return [c.osmId, c.name, !!c.market?.ask, marketCache.get("sz").has(c.osmId), c.unitPrice];
+  });
+  const initial = await selection();
+  expect(initial.slice(0, 4)).toEqual([1432741932, "后海花园北区", false, false]);
+  await link.click();
+  await waitForCity(p);
+  expect(await p.evaluate(() => {
+    const { record } = book.hits[book.focus];
+    return [record.key, !!record.h.ids, bookDialog.scrollWidth <= bookDialog.clientWidth];
+  })).toEqual(["深圳|南山|后海花园", false, true]);
+  await p.keyboard.press("Escape");
+  await expect(p.locator(dialog)).toBeVisible();
+  await expect(p.locator(dialog)).not.toHaveClass(/reading/);
+  await p.locator("#lookupClose").click();
+  await expect(p.locator(dialog)).not.toBeVisible();
+  expect(await selection()).toEqual(initial);
+});
+
+test("悦府小区跨分期查签约时，价格与定位始终归属原来的地块", async ({ page: p }) => {
+  await p.goto("/?lng=113.946744&lat=22.519991&z=1420&region=深圳市%7C南山区&osm=663078275");
+  const link = p.locator(".otherHomeNames a[data-other-home]").first();
+  await expect(link).toContainText("华润深圳湾·悦府");
+  const prices = () => p.evaluate(() => [663078275, 663078274].map(id => {
+    const h = marketCache.get("sz").get(id);
+    return [h.name, !!h.contract, h.ask?.value, h.rent?.first, h.ids];
+  }));
+  const original = await prices();
+  expect(original).toEqual([
+    ["华润深圳湾·悦府一期", false, expect.any(Number), expect.any(String), [663078275]],
+    ["华润深圳湾·悦府2期", false, expect.any(Number), expect.any(String), [663078274]],
+  ]);
+  await link.click();
+  await waitForCity(p);
+  expect(await p.evaluate(() => {
+    const { record } = book.hits[book.focus];
+    return [record.key, !!record.h.contract, !!record.h.ids, selectedMicroCompound.osmId];
+  })).toEqual(["深圳|南山|华润深圳湾·悦府", true, false, 663078275]);
+  await p.locator("#lookupClose").click();
+  expect(await prices()).toEqual(original);
+});
+
 test("小区查价按需加载，目录没有地块也能回查原价和证据，关闭后不影响地图", async ({ app: p }) => {
   const urls = [];
   p.on("request", r => { if (r.url().includes("data/home-lookup/")) urls.push(r.url()); });

@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { nameLinks } = require("./name-links");
+const { nameLinks, outlineLinks } = require("./name-links");
 const fs = require("node:fs");
 const { BUILTIN_CITY_CODES } = require("./cities");
 const HomeMarket = require("../../src/market_math");
@@ -30,7 +30,8 @@ function assertPublicFields(doc) {
     const keys = fields.split(" ");
     for (const key of Object.keys(obj)) assert.ok(keys.includes(key), "不应发布的样本字段 " + key);
   }
-  only(doc, "schema code city osm period qPeriod notices homes lookup token");
+  only(doc, "schema code city osm period qPeriod notices nameHints homes lookup token");
+  for (const entry of doc.nameHints || []) only(entry, "id sk name otherNames");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
     only(note.issues, "contract ask rent datedRent tenure salePlace saleName phaseMix noProject centanet ijSale ijArea ijRent ijPlace");
@@ -259,7 +260,7 @@ function verifyHomeMarkets(root, json, osm) {
       if (issues.datedRent) assert.ok(h?.rent && !h.rent.last && !issues.rent, "有日期整租价差提示必须对应独立的无日期参考");
       if (h) {
         assert.ok(h.name === name && h.ids.length === 1 && h.ids[0] === id, "价差提示与小区不符 " + name);
-        assert.ok(!(h.ask && issues.ask || h.rent && issues.rent || h.centanet && issues.centanet ||
+        assert.ok(!(h.contract && issues.contract || h.ask && issues.ask || h.rent && issues.rent || h.centanet && issues.centanet ||
           h.ijSale && (issues.ijSale || issues.ijArea)), "同组记录不能既展示又标为停用 " + name);
       } else records.set(key, { name, sk, ids: [id] });
       for (const at of Object.values(issues)) assert.ok(at <= now, "价差提示日期超前 " + name);
@@ -277,6 +278,9 @@ function verifyHomeMarkets(root, json, osm) {
       assert.ok(index.districts.has(district) && !index.footprints.has(norm),
         "查价目录区名不符或已有同名轮廓 " + record.sk + " " + record.name);
     }
+    const doc = docs.get(city);
+    const hints = outlineLinks(doc.homes, [...cities.get(city).lookup.values()], index.groups);
+    assert.deepEqual(doc.nameHints || [], hints, city + " 同区查价入口或地块已变化");
     const expected = cities.get(city).records;
     for (const { sk, norm, points } of candidates) {
       const key = sk.split("|")[1] + "|" + norm;

@@ -17,7 +17,8 @@ function refreshSelectedParcel() {
   latest.signedLayout = previous.signedLayout;
   selectedMicroCompound = latest;
   const matched = latest.matchedItem;
-  if (previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
+  if (previous.directoryHint === latest.directoryHint && previous.priceNotice === latest.priceNotice &&
+      previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
       matched?.id === previous.matchedItem?.id && latest.plateName === previous.plateName &&
       previous.evidence?.basis === latest.evidence?.basis && previous.evidence?.radius === latest.evidence?.radius &&
       previous.evidence?.observations === latest.evidence?.observations && previous.evidence?.nearest === latest.evidence?.nearest &&

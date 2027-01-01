@@ -330,6 +330,47 @@ test("同区分期只生成原名查价入口，不合并样本或定位，街�
   assert.deepEqual(related.get(other), ["大海公馆"]);
 });
 
+test("缺价地块查总盘只认同区唯一边界，不覆盖已有行情或混入直接匹配索引", () => {
+  const { findRelatedNames, outlineLinks } = require("../scripts/lib/name-links");
+  const sk = "深圳|南山";
+  const names = new Set(["海景花园", "海景花园东区"]);
+  const index = { names };
+  const hint = findRelatedNames(new Map([[sk, index]]));
+  assert.equal(hint("海景花园北区"), true);
+  assert.equal(hint("海景花园"), true);
+  assert.equal(hint("海景花苑西区"), false);
+  assert.deepEqual([...names], ["海景花园", "海景花园东区"]);
+  const group = (name, ...ids) => ({ sk, points: ids.map(id => ({ row: [1, 2, name, id] })) });
+  const directory = [{ sk, name: "海景花园" }, { sk, name: "海景花园南区" }, { sk: "深圳|福田", name: "蓝天花园" }];
+  const links = outlineLinks([{ ids: [17, 18] }], directory, [
+    group("海景花园东区", 18), group("蓝天花园北区", 19), group("海景花园西区", 20, 21),
+    group("海景花园北区", 22), group("海景花园", -1),
+  ]);
+  assert.deepEqual(links, [
+    { sk, name: "海景花园", id: -1, otherNames: ["海景花园南区"] },
+    { sk, name: "海景花园北区", id: 22, otherNames: ["海景花园"] },
+  ]);
+});
+
+test("缺价地块入口须有同版目录，不能冒充样本、串市、重号或夹带价格", async () => {
+  const hint = { sk: "深圳|南山", id: 23, name: "海景花园西区", otherNames: ["海景花园"] };
+  const doc = { schema: 1, city: "深圳", code: "sz", osm: start, lookup: "d".repeat(24),
+    homes: [{ name: community, sk: hint.sk, ids: [17], contract: { name: community, value: 46000,
+      meanArea: 80, count: 1, first: end, last: end, at: end, id: "8_12345678" } }] };
+  const check = async (nameHints, expected, extra) => {
+    const file = { ...doc, nameHints, ...extra };
+    assert.equal(Market.valid(file, "sz", "深圳"), expected);
+    assert.equal(await Market.validAsync(file, "sz", "深圳"), expected);
+  };
+  await check([hint], true);
+  await check([hint], false, { lookup: undefined });
+  await check([hint, hint], false);
+  for (const changes of [{ id: 17 }, { id: 0 }, { sk: "广州|天河" }, { value: 54000 },
+    { otherNames: [] }, { otherNames: [hint.name] }, { otherNames: ["海景花园", "海景花园"] }]) {
+    await check([{ ...hint, ...changes }], false);
+  }
+});
+
 test("整租综合视图尊重原户型和整组面积范围，明确选择折算时仍可计算", () => {
   const tiny = summarizeLeases([lease(1, 1800, 15, 1)]);
   assert.equal(Market.leaseFor(tiny, "two"), null);
@@ -974,6 +1015,30 @@ test("别名和原名都有报价时逐条去重，两个小区页并存时不�
   const distinct = new Map();
   collectOffers({ ...options, combined: distinct, listings: [item, { ...item, id: "1500000000001", rent: [], n: "南湾家园" }] });
   assert.equal(distinct.size, 0);
+});
+
+test("泛海拉菲一期只选前海路 189 号目录，保留独立带日期整租，不叠加另一目录", () => {
+  const phase = "南山|泛海拉菲花园1期";
+  const aliases = new Map([[phase, { id: 247154074, key: "南山|泛海拉菲花园" }]]);
+  const at = "2026-12-28T00:00:00Z", plate = "前海";
+  const catalogue = { at, rows: [{ id: "101", region: district, name: "泛海拉菲花园(一期)",
+    price: 7600, rooms: 2, size: 76, date: "2026-12-10", updated: "2026-12-20" }] };
+  const listing = { id: "6587276438922068237", observed: at, district, plate, n: "泛海拉菲花园",
+    rent: [lease(2, 7200, 73, 3)], sale: [] };
+  const page = { ...listing, id: "6581417113343230215", n: "泛海拉菲花园(一期)", rent: [lease(3, 20000, 220, 5)] };
+  const select = patch => {
+    const combined = new Map();
+    collectOffers({ code: "sz", aliases, listings: [listing, { ...page, ...patch }], apartments: [], catalogue, combined });
+    return combined.get(phase);
+  };
+  const row = select({});
+  assert.equal(row.xfl, listing.id);
+  assert.equal(row.rent.count, 1);
+  assert.equal(row.rent.first, "2026-12-10");
+  assert.equal(row.layouts.three.value, 7200);
+  assert.equal(row.layouts.five, undefined);
+  assert.equal(select({ plate: "后海" }), undefined);
+  assert.equal(select({ id: "6581417113343230216" }), undefined);
 });
 
 test("已知板块的整租可以按项目核实，不能用跨区板块猜测别的小区或缺失面积", () => {
