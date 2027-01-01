@@ -3,6 +3,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { BUILTIN_CITY_CODES } = require("./cities");
 const HomeMarket = require("../../src/market_math");
+const { usageRecords } = require("./market-areas");
 const { normalizeCommName, homeAnchor } = require("../../src/community_math");
 const { loadChinaFeatures } = require("../../src/china_map_shared");
 const { buildProjection } = require("../../src/simple_map_core");
@@ -18,7 +19,7 @@ function leaseGroups(h) {
 }
 
 function offerViews(h) {
-  return [h, ...Object.values(h.recent || {}).map(({ ask, rent, ...layouts }) => ({ ask, rent, layouts }))];
+  return [h, ...(h.unphased || []).map(ask => ({ ask })), ...Object.values(h.recent || {}).map(({ ask, rent, ...layouts }) => ({ ask, rent, layouts }))];
 }
 
 function assertPublicFields(doc) {
@@ -30,21 +31,22 @@ function assertPublicFields(doc) {
   only(doc, "schema code city osm period notices homes");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
-    only(note.issues, "ask rent centanet ijSale ijArea ijRent");
+    only(note.issues, "ask rent datedRent centanet ijSale ijArea ijRent ijPlace");
   }
   only(doc.period, "start end last");
   for (const h of doc.homes) {
-    only(h, "name sk ids center xfl offerName deal contract centanet ijSale ijRents ask rent layouts guide board trend recent village program usage partSales");
+    only(h, "name sk ids center xfl offerName deal contract centanet ijSale ijRents ask rent layouts guide board trend recent village program usage partSales unphased");
     for (const part of h.partSales || []) only(part, "name count channels value meanArea");
-    only(h.usage, "kind note source url");
+    only(h.usage, "kind note source url location");
     only(h.trend, "name zone id month points value at");
     only(h.board, "value date at slug rank");
     for (const g of h.ijRents || []) only(g, "name slug option rooms value count meanArea first last at");
-    for (const [source, fields] of [["centanet", "slug page option"], ["contract", "id more"], ["ijSale", "slug option"]]) {
+    for (const [source, fields] of [["centanet", "slug page option"], ["contract", "id more"], ["ijSale", "slug option place"]]) {
       const stats = "value count meanArea first last " + fields;
       only(h[source], "name at singleBand bands " + (source === "centanet" ? "zone " : "") + stats);
       for (const row of h[source]?.bands || []) only(row, "band " + stats);
     }
+    for (const group of [h.ijSale, ...h.ijSale?.bands || []]) only(group?.place, "section id zone at sold date");
     only(h.deal, "name value count channels meanArea partialPlate omitted bands");
     for (const row of h.deal?.bands || []) only(row, "band count value channels meanArea");
     only(h.guide, "street values page");
@@ -54,7 +56,7 @@ function assertPublicFields(doc) {
     only(h.recent, "30 90");
     for (const slice of Object.values(h.recent || {})) only(slice, "ask rent one two three four");
     for (const view of offerViews(h)) {
-      const ask = "value count min max at since first last id medianArea fang kfang source desktop example";
+      const ask = "value count min max at since first last id medianArea fang kfang agency source desktop example";
       only(view.ask, "singleBand bands " + ask);
       for (const b of view.ask?.bands || []) only(b, "band " + ask);
       for (const q of [view.ask, ...(view.ask?.bands || [])]) only(q?.example, "area rooms amount date total");
@@ -96,7 +98,6 @@ function verifyHomeMarkets(root, json, osm) {
   const codes = HomeMarket.codes;
   const dir = path.join(root, "data", "home-markets");
   assert.deepEqual(fs.readdirSync(dir).sort(), codes.map(c => c + ".json").sort(), "小区数据分片和发布清单不符");
-  const uses = json("scripts/lib/shenzhen-uses.json");
   const programs = json("scripts/lib/shenzhen-programs.json");
   const aliases = json("scripts/lib/shenzhen-aliases.json");
   const cities = new Map(), docs = new Map();
@@ -111,6 +112,7 @@ function verifyHomeMarkets(root, json, osm) {
     if (doc.period) assert.ok(doc.period.end <= now, "未来的成交记录");
     const records = new Map();
     const addresses = agencyAddresses(code);
+    const uses = usageRecords(code);
     for (const h of doc.homes) {
       const district = h.sk.split("|")[1];
       const key = keyFor(district, h.name, code);
@@ -123,10 +125,10 @@ function verifyHomeMarkets(root, json, osm) {
           (a.source === source || (h.deal?.name === source && a.salesName === source && a.also?.length))),
         "未确认的别名 " + h.name);
       }
-      const linked = new Set();
+      const linked = new Set(h.ids.map(id => "osm/" + id));
       if (h.usage) {
         const entry = uses.find(t => t.district === district && Object.hasOwn(t.sites, h.name));
-        assert.ok(entry && code === "sz" && h.ids.length === 1 && h.ids[0] === entry.sites[h.name], "用途资料与地块不符");
+        assert.ok(entry && h.ids.length === 1 && h.ids[0] === entry.sites[h.name], "用途资料与地块不符");
         assert.deepEqual(entry.reference, h.usage);
         assert.deepEqual(h.partSales?.map(t => t.name), entry.parts, "分期来源名称变化");
       }
@@ -143,6 +145,9 @@ function verifyHomeMarkets(root, json, osm) {
       if (h.trend) {
         assert.ok(h.trend.at <= now, "月度参考核对日期异常");
         linked.add("monthly/" + code + "/" + h.trend.id);
+      }
+      for (const group of [h.ijSale, ...h.ijSale?.bands || []]) if (group?.place) {
+        assert.ok(group.place.at <= now, "成交位置核对日异常");
       }
       for (const item of [h.ijSale, ...h.ijRents || []].filter(Boolean)) {
         assert.ok(item.at <= now, "我爱我家核对日异常");
@@ -170,9 +175,9 @@ function verifyHomeMarkets(root, json, osm) {
       }
     }
     const empty = new Map();
+    assert.equal(doc.homes.filter(h => h.usage).length, uses.reduce((n, u) => n + Object.keys(u.sites).length, 0),
+      city + " 用途资料未全部定位");
     if (code === "sz") {
-      assert.equal(doc.homes.filter(h => h.usage).length, uses.reduce((n, u) => n + Object.keys(u.sites).length, 0),
-        "用途资料未全部定位");
       assert.equal(doc.homes.filter(h => h.program).length, programs.length, "政策住房项目未全部定位");
       for (const section of aliases.filter(a => a.base)) {
         assert.deepEqual(records.get(keyFor(section.district, section.name))?.ids, [section.id],
@@ -182,6 +187,7 @@ function verifyHomeMarkets(root, json, osm) {
     for (const { name, sk, id, issues } of doc.notices || []) {
       const key = keyFor(sk.split("|")[1], name, code);
       const h = records.get(key);
+      if (issues.datedRent) assert.ok(h?.rent && !h.rent.last && !issues.rent, "有日期整租价差提示必须对应独立的无日期参考");
       if (h) {
         assert.ok(h.name === name && h.ids.length === 1 && h.ids[0] === id, "价差提示与小区不符 " + name);
         assert.ok(!(h.ask && issues.ask || h.rent && issues.rent || h.centanet && issues.centanet ||

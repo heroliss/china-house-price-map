@@ -83,7 +83,9 @@ function previewViewportLink() {
   const r = containingRegion(position.x, position.y);
   const place = r ? [...new Set([cityNameFor(r), r.name])].filter(Boolean).join(" · ") : "地图中心";
   scoutNode("viewShareCenter").textContent = place + " · " + lon.toFixed(5) + ", " + lat.toFixed(5);
+  const nearby = sharedScout();
   scoutNode("viewShareRules").textContent = [
+    nearby?.label,
     coverageOn() ? (coveragePairs ? "买租覆盖" : "地图取值") : "",
     coverageOn() && coverageFocus ? "突出" + scoutNode("coverageRatio").textContent : "",
     METRIC_CONFIGS[metricMode].short,
@@ -102,6 +104,7 @@ function previewViewportLink() {
   check.checked = !lock.hidden && !missing;
   const url = publicMapUrl(!lock.hidden);
   setLinkPosition(url, lon, lat, z);
+  if (nearby) url.searchParams.set("nearby", nearby.key);
   if (coverageOn()) {
     url.searchParams.set("coverage", coveragePairs ? "pairs" : "price");
     if (coverageFocus) url.searchParams.set("highlight", coverageFocus);
@@ -195,6 +198,7 @@ async function openSharedView() {
   if (!q.has("region")) {
     if (validLocation && z >= osmThreshold() && !q.has("osm") && !q.has("sample") && !q.has("plate")) {
       openSharedCoverage(q.get("coverage"), q.get("highlight"));
+      if (!coverageOn()) openSharedScout(q.get("nearby"));
     }
     return;
   }
@@ -279,6 +283,7 @@ function exportParcelCsv() {
     "平台签约中位数(元/㎡)", "平台签约笔数", "签约日期范围", "签约平均面积(㎡)", "签约小区原名", "签约核对日", "签约来源", "签约页面",
     "中原成交折合中位数(元/㎡)", "中原成交笔数", "中原成交日期", "中原成交平均面积(㎡)", "中原小区原名", "中原片区", "中原核对日", "中原来源", "中原成交示例页",
     "我爱我家成交中位数(元/㎡)", "我爱我家成交笔数", "我爱我家成交日期", "我爱我家成交平均面积(㎡)", "我爱我家小区原名", "我爱我家成交核对日", "我爱我家成交列表",
+    "成交区位复核日", "成交区位核对小区页", "成交区位核对已售页",
     "我爱我家租赁签约中位数（未区分整租与合租）", "租赁签约核对日", "租赁签约列表",
     "在售挂牌中位数(元/㎡)", "在售挂牌条数", "在售核对日", "在售挂牌来源", "挂牌日期范围", "示例挂牌链接", "示例挂牌日期核对页",
     "示例挂牌平台", "示例挂牌日期", "示例挂牌日期类型", "示例挂牌室数", "示例挂牌面积(㎡)", "示例挂牌单价(元/㎡)", "示例挂牌总价(万)", "挂牌面积中位数(㎡)", "在售最低单价(元/㎡)", "在售最高单价(元/㎡)", "成交和挂牌单价高低比≥1.5",
@@ -290,10 +295,10 @@ function exportParcelCsv() {
     "附近整租样本小区数", "其中可比租售小区数", "最近整租小区约距(米)", "其中未标日期的整租小区数", "估租采用的区级月报单价(元/㎡·月)",
     "整套挂牌月租面积档", ...HomeMarket.layoutKeys.flatMap(key =>
       ["整租月租中位数(元)", "整租条数", "最低月租(元)", "最高月租(元)", "标注面积条数", "最小面积(㎡)", "面积中位数(㎡)", "最大面积(㎡)", "挂牌来源", "核对日期", "房源日期范围", "示例链接", "示例房源日期", "示例日期类型", "最低月租房源", "最低月租面积(㎡)", "最低月租示例日期", "最低月租日期类型"].map(label => RENT_LAYOUTS[key].short + label)),
-    "小区历史参考来源", "参考价页码", "历史参考所在街镇", "2022年小区租金参考(元/㎡·月)", "2025年广州参考租金(元/㎡·月)", "2024年中山参考租金(元/㎡·月)", "2022年城中村各户型参考(元/月)",
+    "小区历史参考来源", "参考价页码", "历史参考所在街镇", "2022年小区租金参考(元/㎡·月)", "2025年广州参考租金(元/㎡·月)", "2024年中山参考租金(元/㎡·月)", "2025年江门参考租金(元/㎡·月)", "2022年城中村各户型参考(元/月)",
     "专项住房类型", "专项住房披露日", "适用范围（非市场价）", "专项住房来源",
     "专项住房报告季度", "专项住房均价口径", "专项住房均价（元/㎡·月）",
-    "项目用途提示", "项目适用范围", "用途资料来源", "用途资料链接", "相关分期的成交中位数（不合并）", "分期统计期间", "分期成交来源",
+    "项目用途提示", "项目适用范围", "用途资料来源", "用途资料链接", "项目地址核对链接", "相关分期的成交中位数（不合并）", "分期统计期间", "分期成交来源", "待核分期挂牌明细（不计价）",
     "暂未采纳的价格记录", ...reportColumns,
     ...[...distanceRules].map(([k, m]) => m < 0 ? ruleText(k, m) + "（不排除漏标）" : ruleLabel(k) + "最近直线距离(米)")]];
   const dateKind = HomeMarket.dateBasis;
@@ -331,6 +336,7 @@ function exportParcelCsv() {
       centanet?.value, centanet?.count, salePeriod(centanet), centanet?.meanArea, centanet?.name, centanet?.zone, centanet?.at,
       centanet ? "深圳中原（含其他渠道，按总价和面积折合，可能与其他来源重合）" : "", centanetLink(h),
       ijSale?.value, ijSale?.count, salePeriod(ijSale), ijSale?.meanArea, ijSale?.name, ijSale?.at, HomeMarket.agencyLink(h, ijSale),
+      ijSale?.place?.at, HomeMarket.agencyPlaceLink(h?.code, ijSale?.place), HomeMarket.agencySoldLink(h?.code, ijSale?.place?.sold),
       ijRents?.map(signedRentText).join("；"), ijRents?.map(g => g.at).join("；"), ijRents?.map(g => HomeMarket.agencyLink(h, g)).join(" "),
       ask?.value, ask?.count, rentObservation(ask), askSources(ask), salePeriod(ask), askLink(h), askDetailLink(h),
       ask ? askExampleLabel(ask) : "", ask?.example?.date, ask?.example ? askDateBasis(ask) : "", ask?.example?.rooms,
@@ -352,12 +358,12 @@ function exportParcelCsv() {
           low ? leaseLink(h, low) : "", low?.area, low ? low.date || "未标日期" : "", dateKind(low)];
       }),
       history?.url || (h?.village ? villageLink : ""), h?.guide?.page || h?.village?.page, h?.guide?.street || h?.village?.street,
-      history?.year === 2022 ? history.summary : "", history?.year === 2025 ? history.summary : "", history?.year === 2024 ? history.summary : "",
+      ...["sz", "gz", "zs", "jm"].map(code => history && h.code === code ? history.summary : ""),
       h?.village?.values.map((x, i) => x && villageTypes[i] + x).filter(Boolean).join(" · "),
       h?.program?.kind, h?.program?.date, h?.program?.note, h?.program?.url,
       h?.program?.operation?.period, h?.program?.operation?.basis, h?.program?.operation?.rate,
-      h?.usage?.kind, h?.usage?.note, h?.usage?.source, h?.usage?.url,
-      partSalesText(h?.partSales), h?.partSales ? h.period.start + " 至 " + h.period.last : "", h?.partSales ? openSalesLink : "",
+      h?.usage?.kind, h?.usage?.note, h?.usage?.source, h?.usage?.url, h?.usage?.location,
+      partSalesText(h?.partSales), h?.partSales ? h.period.start + " 至 " + h.period.last : "", h?.partSales ? openSalesLink : "", unphasedCsv(h),
       priceCheckNotes(rec).join("。"), ...rentReportFields(region),
       ...row.nearby.map(m => m == null ? "范围内未见标记" : m),
     ]);
@@ -391,95 +397,4 @@ function exportCsv() {
   ]);
   downloadCsv(data, "区域价格-" + label);
   showToast("已导出 " + list.length + " 个区域");
-}
-
-async function exportMapPng() {
-  const button = document.getElementById("exportPng");
-  button.disabled = true;
-  let url;
-  try {
-    const clone = svg.cloneNode(true);
-    const bounds = svg.getBoundingClientRect();
-    const w = Math.round(bounds.width), h = Math.round(bounds.height);
-    const date = document.querySelector(".brandMeta").textContent;
-    const coverage = coverageOn();
-    // Snapshot the key at the same time as the SVG. The user may move or
-    // change the map while the standalone image is being decoded.
-    const cfg = activeColorConfig();
-    const title = coverage ? "住宅数据覆盖" : legendTitleEl.textContent;
-    const coverageKey = coverage ? [...document.querySelectorAll(".coverageGrid span:not([hidden])")].map(el => ({
-      name: el.innerText.trim(), fill: getComputedStyle(el, "::before").backgroundColor,
-      stroke: getComputedStyle(el, "::before").borderColor,
-    })) : [];
-    const note = coverage ? document.getElementById("coverageStatus").textContent :
-      date + (estateMarkers.childElementCount ? "   紫色为当地公开记录，单独计价" : "   市场参考与推算仅供比较");
-    const root = document.documentElement;
-    const palette = getComputedStyle(root);
-    const color = name => palette.getPropertyValue(name).trim();
-    clone.setAttribute("width", w);
-    clone.setAttribute("height", h);
-    clone.setAttribute("data-theme", root.dataset.theme);
-    clone.setAttribute("class", mapShell.className);
-    clone.style.cssText = root.style.cssText;
-    Object.assign(clone.style, { display: "block", height: h + "px", width: w + "px", fontFamily: getComputedStyle(svg).fontFamily });
-    clone.querySelectorAll("image, .detailDataset.hidden, #siteMarkerLayer, #hoverHighlight, #hoverSubHighlightGroup").forEach(el => el.remove());
-    const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
-    style.textContent = document.querySelector("head style").textContent + "\n* { transition:none !important; animation:none !important }";
-    clone.prepend(style);
-    const xml = new XMLSerializer().serializeToString(clone);
-    url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }));
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(2.5, 8192 / Math.max(w, h + 136), Math.sqrt(18000000 / (w * (h + 136))));
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round((h + 136) * scale);
-    const ctx = canvas.getContext("2d");
-    ctx.scale(scale, scale);
-    ctx.fillStyle = color("--bg-panel");
-    ctx.fillRect(0, 0, w, h + 136);
-    ctx.fillStyle = color("--bg-ocean");
-    ctx.fillRect(0, 44, w, h);
-    ctx.drawImage(img, 0, 44, w, h);
-    ctx.fillStyle = color("--ink");
-    ctx.font = '600 15px "Microsoft YaHei", sans-serif';
-    ctx.fillText("中国房价地图   " + title, 15, 28, w - 30);
-    ctx.textAlign = "center";
-    ctx.font = '12px "Microsoft YaHei", sans-serif';
-    if (coverage) {
-      const bw = (w - 30) / coverageKey.length;
-      for (const [i, key] of coverageKey.entries()) {
-        const x = 15 + i * bw;
-        ctx.fillStyle = key.fill;
-        ctx.fillRect(x, h + 57, bw - 4, 11);
-        ctx.strokeStyle = key.stroke;
-        ctx.strokeRect(x, h + 57, bw - 4, 11);
-        ctx.fillStyle = color("--ink");
-        ctx.fillText(key.name, x + bw / 2 - 2, h + 86, bw - 4);
-      }
-    } else {
-      const bw = (w - 30) / 8;
-      for (let i = 0; i < 8; i++) {
-        ctx.fillStyle = cfg.colors[i];
-        ctx.fillRect(15 + i * bw, h + 57, bw - 1, 11);
-      }
-      ctx.fillStyle = color("--ink-secondary");
-      cfg.breaks.slice(1, 8).forEach((v, i) => ctx.fillText(metricTick(v), 15 + (i + 1) * bw, h + 86, bw - 2));
-    }
-    ctx.textAlign = "left";
-    ctx.font = '11px "Microsoft YaHei", sans-serif';
-    ctx.fillText(note + (tilesVisible ? " · 已省略道路底图" : ""), 15, h + 106, w - 30);
-    ctx.fillText("© OpenStreetMap contributors · openstreetmap.org/copyright", 15, h + 123, w - 30);
-    const result = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-    if (!result) throw new Error("PNG");
-    downloadFile(result, "中国房价地图-" + (coverage ? title : cfg.short) + ".png");
-    showToast(tilesVisible ? "已导出 PNG，未包含外部道路底图" : "已导出高清地图 PNG");
-  } catch (err) {
-    console.warn("PNG 导出失败", err);
-    showToast("导出失败，请缩小窗口或减少显示的图层后重试");
-  } finally {
-    if (url) URL.revokeObjectURL(url);
-    button.disabled = false;
-  }
 }

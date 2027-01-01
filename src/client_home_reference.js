@@ -94,17 +94,22 @@ function showParcelTally(view) {
 
 // Official reference rents are dated by publication, never mixed into
 // listing statistics, estimates, rental budgets or the current map scale.
+const publishedRentNotes = {
+  gz: ["广州市住建局", "依据 2025 年成交情况评定，按建筑面积。"],
+  zs: ["中山市住建局", "2024 年 7 月 1 日基准，按普通装修和建筑面积评估。"],
+  jm: ["江门市住建局", "基准日为 2025 年 7 月 1 日。按普通装修、配有家私电器的住宅建筑面积计，含增值税及附加，不含物业管理费及其他税费。"],
+};
+
 function rentalGuide(h) {
   if (!h?.guide) return null;
-  const gz = h.code === "gz";
-  const zs = h.code === "zs";
-  const labels = gz || zs ? ["楼梯楼", "电梯楼", "集体住宅"] : ["多层", "高层", "低密度"];
+  const edition = HomeMarket.rentPublication(h.code);
+  const labels = edition ? [h.code === "jm" ? "步梯楼" : "楼梯楼", "电梯楼", "集体住宅"] : ["多层", "高层", "低密度"];
   const rates = h.guide.values.flatMap((value, i) => value ? [{ label: labels[i], value }] : []);
+  const [publisher, note] = publishedRentNotes[h.code] || ["深圳市住建局", ""];
   return {
     year: HomeMarket.guideYear(h.code), rates, summary: rates.map(t => t.label + " " + t.value).join(" · "),
-    url: gz || zs ? (gz ? HomeMarket.gzRentPdf : HomeMarket.zsRentPdf) + "#page=" + h.guide.page : szHomeRentLink,
-    publisher: gz ? "广州市住建局" : zs ? "中山市住建局" : "深圳市住建局",
-    note: zs ? "2024 年 7 月 1 日基准，按普通装修和建筑面积评估，页码为 PDF 页码。" : gz ? "依据 2025 年成交情况评定，按建筑面积。页码为 PDF 页码。" : "",
+    url: edition ? edition.source + "#page=" + h.guide.page : szHomeRentLink,
+    publisher, note: edition ? note + "页码为 PDF 页码。" : "",
   };
 }
 

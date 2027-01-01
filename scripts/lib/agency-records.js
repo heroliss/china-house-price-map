@@ -3,6 +3,7 @@
 // A signed rent does not say whether it covered the whole dwelling.
 const assert = require("node:assert/strict");
 const { noteSpread } = require("./price-notices");
+const { saleLocations } = require("./agency-locations");
 const { withSaleBands } = require("./sale-bands");
 const { day, noEstimate, agencyArea, agencyRoute, validAgency } = require("../../src/market_math");
 const { keyFor } = require("./home-samples");
@@ -22,12 +23,17 @@ function aggregate(rows, code, district, rooms, checks, key) {
     noteSpread(checks, key, rooms ? "ijRent" : "ijSale", at);
     return;
   }
+  const proof = rows => {
+    const entry = rows.find(t => t.place?.sold) || rows.find(t => t.place);
+    return entry ? { place: entry.place } : {};
+  };
   const { name, slug, option, date: last } = current[0];
   const meanArea = Math.round(current.reduce((sum, r) => sum + r.area, 0) * 10 / count) / 10;
   const g = { name, slug, option, value, count, meanArea, first: current.at(-1).date, last, at };
   if (rooms) g.rooms = rooms;
+  else Object.assign(g, proof(current));
   assert.ok(validAgency(g, code, district, !!rooms), "我爱我家成交汇总异常");
-  return rooms ? g : withSaleBands(g, current, ([t]) => ({ slug: t.slug, option: t.option }));
+  return rooms ? g : withSaleBands(g, current, rows => ({ slug: rows[0].slug, option: rows[0].option, ...proof(rows) }));
 }
 
 // Some district price tables add a street prefix to a particular home.
@@ -50,7 +56,8 @@ function agencyAddresses(code, excluded = new Set(), checks = require("./agency-
   return index;
 }
 
-function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = false) {
+function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = false, context = {}) {
+  const location = saleLocations(pages, code, context);
   const groups = new Map(), rejected = new Set(excluded), visited = new Set();
   for (const page of pages) {
     const { district, slug, option, rent, at, rows } = page;
@@ -83,6 +90,12 @@ function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = f
         if (total < 15 || unit < 3500 || unit > 290000) continue;
       }
       const key = keyFor(district, name, code);
+      if (excluded.has(key)) continue;
+      const position = rent || areaReview ? {} : location(page, row);
+      if (!position) {
+        if (Date.parse(at) - Date.parse(date) <= 365 * 86400000) noteSpread(checks, key, "ijPlace", at);
+        continue;
+      }
       if (!groups.has(key)) groups.set(key, { district, parent, board: "", records: new Map() });
       const home = groups.get(key);
       if (parent !== home.parent || (local && home.board && home.board !== slug)) rejected.add(key);
@@ -97,7 +110,7 @@ function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = f
         home.records.set(id, null);
         continue;
       }
-      if (!prev || at > prev.at) home.records.set(id, { date, at, rooms, area, name, slug, option, rent, value: rent ? total : unit });
+      if (!prev || at > prev.at) home.records.set(id, { date, at, rooms, area, name, slug, option, rent, ...position, value: rent ? total : unit });
     }
   }
   const result = new Map();

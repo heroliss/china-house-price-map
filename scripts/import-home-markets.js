@@ -9,9 +9,11 @@ const { MAP_BOX } = require("../generate_china_map");
 const { parseSvgPathRings } = require("../src/map_geometry");
 const { normalizeCommName } = require("../src/community_math");
 const HomeMarket = require("../src/market_math");
+const { usageRecords, districtCheck } = require("./lib/market-areas");
 const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { collectOffers, boardPrices, trendPrices, historicGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
+const { refreshFang } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
@@ -43,7 +45,7 @@ function collisions(pages, code) {
   return excluded;
 }
 
-function inputs(folder, code, city, osm, stationRows) {
+function inputs(folder, code, city, osm, stationRows, saleHomes = []) {
   const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
   const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
   if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
@@ -78,7 +80,8 @@ function inputs(folder, code, city, osm, stationRows) {
   const celine = path.join(folder, "celine.json");
   const catalogue = code === "sz" && fs.existsSync(celine) ? readJson(celine) : null;
   const sheets = code === "sz" ? files(path.join(folder, "zjj"), /^p\d{3}\.json$/) : [];
-  const reference = code === "gz" ? "gz-rents-2025.json" : code === "zs" ? "zs-rents-2024.json" : null;
+  const edition = HomeMarket.rentPublication(code);
+  const reference = edition ? `${code}-rents-${edition.year}.json` : null;
   const guides = reference && fs.existsSync(path.join(folder, reference)) ?
     publicationGuides(readJson(path.join(folder, reference)), code) :
     sheets.length ? historicGuides(sheets) : new Map();
@@ -93,23 +96,25 @@ function inputs(folder, code, city, osm, stationRows) {
       assert.ok(!programs.has(key) && item.ids?.length && item.reference, "政策住房项目重复或信息不完整");
       programs.set(key, item);
     }
-    const reserved = new Set();
-    for (const { district, sites, reference, parts } of require("./lib/shenzhen-uses.json")) {
-      if (parts) {
-        assert.ok(Object.keys(sites).length === 1 && reference.kind === "分期成交" &&
-          Array.isArray(parts) && parts.length >= 2 && parts.length <= 8, "分期范围不明");
-        for (const name of parts) {
-          const from = keyFor(district, name);
-          assert.ok(!reserved.has(from), "分期成交重复关联 " + name);
-          reserved.add(from);
-        }
-      }
-      for (const [name, id] of Object.entries(sites)) {
-        const key = keyFor(district, name);
-        assert.ok(!uses.has(key) && !programs.has(key) && Number.isSafeInteger(id) && reference, "用途资料重复或不完整");
-        uses.set(key, { name, id, reference, parts });
+  }
+  const reserved = new Set();
+  for (const { district, sites, reference, parts } of usageRecords(code)) {
+    if (parts) {
+      assert.ok(Object.keys(sites).length === 1 && reference.kind === "分期成交" &&
+        Array.isArray(parts) && parts.length >= 2 && parts.length <= 8, "分期范围不明");
+      for (const name of parts) {
+        const from = keyFor(district, name);
+        assert.ok(!reserved.has(from), "分期成交重复关联 " + name);
+        reserved.add(from);
       }
     }
+    for (const [name, id] of Object.entries(sites)) {
+      const key = keyFor(district, name);
+      assert.ok(!uses.has(key) && !programs.has(key) && Number.isSafeInteger(id) && reference, "用途资料重复或不完整");
+      uses.set(key, { name, id, reference, parts });
+    }
+  }
+  if (code === "sz") {
     const sources = new Set(reserved);
     for (const { district, name, id, source, base, evidence, also = [], salesName } of require("./lib/shenzhen-aliases.json")) {
       const key = keyFor(district, name), from = keyFor(district, source);
@@ -144,7 +149,9 @@ function inputs(folder, code, city, osm, stationRows) {
   // https://m.xflapp.com/zufang/sz-7153604578452176934.html
   const skipRents = new Set(code === "sz" ? ["7721290845340909622", "7153604578452176934"] : []);
   const reviewed = path.join(folder, "fang", code + ".json");
-  const fang = fs.existsSync(reviewed) ? readJson(reviewed) : [];
+  const updates = path.join(folder, "review", "fang", code + ".json");
+  const base = fs.existsSync(reviewed) ? readJson(reviewed) : [];
+  const fang = fs.existsSync(updates) ? refreshFang(code, base, readJson(updates)) : base;
   const kfang = path.join(folder, "kfang-sales", code + ".json");
   const units = path.join(folder, "anjuke", code + ".json");
   const anjuke = fs.existsSync(units) ? readJson(units) : [];
@@ -152,12 +159,15 @@ function inputs(folder, code, city, osm, stationRows) {
   const priorPath = path.join(folder, "previous-leases", code + ".json");
   const previous = fs.existsSync(priorPath) ?
     previousLeases(readJson(priorPath), code, city, osm, { anjuke, fang }) : new Map();
+  const salePages = path.join(folder, "agency-sales", code + ".json");
   const rentalPages = path.join(folder, "agency-rentals", code + ".json");
+  const agencySales = fs.existsSync(salePages) ? readJson(salePages) : [];
+  const agencyRentals = fs.existsSync(rentalPages) ? readJson(rentalPages) : [];
   const checks = new Map();
-  const offers = collectOffers({ code, checks, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
+  const offers = collectOffers({ code, checks, uses, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
     anjuke, previous, stationRows, wuba: fs.existsSync(wuba) ? readJson(wuba) : [],
-    agencyRentals: fs.existsSync(rentalPages) ? readJson(rentalPages) : [],
+    agencySales, agencyRentals,
     apartments: files(path.join(folder, "stay", code + "-facts")) });
   const boardPath = path.join(folder, "fang", code + "-boards.json");
   const boards = boardPrices(fs.existsSync(boardPath) ? readJson(boardPath) : [], code);
@@ -168,7 +178,10 @@ function inputs(folder, code, city, osm, stationRows) {
   const centanetPath = path.join(folder, "centanet", code + ".json");
   const centanet = code === "sz" && fs.existsSync(centanetPath) ? centanetSales(readJson(centanetPath), excluded, checks) : new Map();
   const agencyPath = path.join(folder, "agency", code + ".json");
-  const agency = fs.existsSync(agencyPath) ? agencyRecords(readJson(agencyPath), code, excluded, checks) : new Map();
+  const locationFile = path.join(folder, "agency-locations", code + ".json");
+  const { labels, details } = fs.existsSync(locationFile) ? readJson(locationFile) : {};
+  const context = { homes: saleHomes, sales: agencySales, rentals: agencyRentals, labels, details };
+  const agency = fs.existsSync(agencyPath) ? agencyRecords(readJson(agencyPath), code, excluded, checks, false, context) : new Map();
   const areaReview = path.join(folder, "review", "agency-area", code + ".json");
   if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
   const addresses = agencyAddresses(code, excluded);
@@ -197,20 +210,25 @@ function locateCities(cities, projection) {
   }
   const candidates = findCandidateHomes(ROOT, projection, allNames);
   const homes = new Map([...cities.keys()].map(city => [city, []]));
+  const areas = [];
   for (const [, province] of PROVINCES) {
     const layer = readJson(path.join(ROOT, "data", "layers", "province-" + province + ".json"));
     for (const r of layer.regions) {
       const city = r.sk?.split("|")[0];
       const keys = regions.get(city)?.get(r.sk) || cities.get(city)?.cityNames;
-      if (!keys || r.underlaySeal) continue;
+      if (r.underlaySeal || (!keys && !HomeMarket.isReviewedCity(BUILTIN_CITY_CODES.get(city)))) continue;
       const shape = parseSvgPathRings(r.d);
       if (!shape) continue;
+      areas.push({ sk: r.sk, geo: shape });
+      if (!keys) continue;
       for (const norm of keys) {
         const points = insideHomes(candidates.get(norm), shape);
         if (points.length) homes.get(city).push({ sk: r.sk, norm, points });
       }
     }
   }
+  const belongs = districtCheck(areas);
+  for (const [city, groups] of homes) homes.set(city, groups.filter(belongs));
   return homes;
 }
 
@@ -231,20 +249,27 @@ function summarize(data) {
 
 // Nearby station result pages can span several districts. Search the
 // entire city for homonyms before associating a listing with a home.
-function locateStationPages(folder, byCity, projection) {
+function locateStationPages(folder, byCity, projection, saleHomes = new Map()) {
   const pending = new Map(), records = new Map();
   for (const [city, code] of byCity) {
     const file = path.join(folder, "agency-stations", code + ".json");
-    if (!fs.existsSync(file)) continue;
-    const pages = readJson(file);
+    const pages = fs.existsSync(file) ? readJson(file) : [];
     const cityNames = new Set(pages.flatMap(p => p.rows.map(r => normalizeCommName(r[1]))));
+    // A district supplied by a sales page cannot be used to decide
+    // whether the same name occurs elsewhere in the city.
+    const trades = path.join(folder, "agency", code + ".json");
+    if (fs.existsSync(trades)) for (const page of readJson(trades)) {
+      if (!page.rent) for (const [name] of page.rows) cityNames.add(normalizeCommName(name));
+    }
+    if (!cityNames.size) continue;
     pending.set(city, { pages, cityNames });
   }
   if (!pending.size) return records;
   const locations = locateCities(pending, projection);
   const stops = stationIndex(ROOT, locations);
   for (const [city, { pages }] of pending) {
-    records.set(city, stationLeases(byCity.get(city), pages, locations.get(city), stops));
+    saleHomes.set(city, locations.get(city));
+    if (pages.length) records.set(city, stationLeases(byCity.get(city), pages, locations.get(city), stops));
   }
   return records;
 }
@@ -258,9 +283,10 @@ function importMarkets(folder, output, codes) {
     byCity.set(city, code);
   }
   const projection = buildProjection(loadChinaFeatures(ROOT), MAP_BOX);
-  const stationRows = locateStationPages(folder, byCity, projection);
+  const saleHomes = new Map();
+  const stationRows = locateStationPages(folder, byCity, projection, saleHomes);
   const cities = new Map();
-  for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, stationRows.get(city)));
+  for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, stationRows.get(city), saleHomes.get(city)));
   const located = locateCities(cities, projection);
   const checked = [];
   for (const [city, data] of cities) {

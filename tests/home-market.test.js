@@ -178,6 +178,7 @@ test("整租详情可以核准取整面积和剔除失效房源，核对日不�
   };
   const sample = get(detail);
   assert.equal(sample.rent.value, 73.3);
+  assert.deepEqual(get(detail.replace("押二付一 ", "")), sample);
   assert.deepEqual(get(detail.replace("2室1厅1卫", "2室1卫")), sample);
   assert.deepEqual(get(detail.replace("2室1厅1卫", "2室1厅")), sample);
   assert.equal(sample.layouts.two.example.area, 70.94);
@@ -365,6 +366,22 @@ test("单价来源互斥且小样本不抢占多条成交或挂牌", () => {
   assert.equal(order(2, 5, 50000, "deals", 3), null);
 });
 
+test("有日期的整租单价冲突时另列无日期参考，保留原核对日与停用原因", () => {
+  const key = keyFor("南山", community), sk = "深圳|南山";
+  const group = { sk, norm: normalizeCommName(community), points: [{ x: 1, y: 1, lat: 22, row: [0, 0, community, 18] }] };
+  const checks = new Map([[key, { rent: "2026-12-23" }]]);
+  const note = rent => {
+    const notices = [];
+    linkMarket([group], 111.32, {
+      checks, notices, records: new Map(), guides: new Map(), offers: new Map([[key, { rent }]]),
+    });
+    return notices[0]?.issues;
+  };
+  assert.deepEqual(note({ count: 1, istay: 0, value: 80 }), { datedRent: "2026-12-23" });
+  assert.deepEqual(note(undefined), { rent: "2026-12-23" });
+  assert.equal(note({ count: 1, istay: 1, value: 80, first: "2026-11-20", last: "2026-11-20" }), undefined);
+});
+
 test("名称匹配要求同区且地块紧邻，分离重名、单楼和过期别名不合并", () => {
   const group = { sk: "深圳|南山", norm: normalizeCommName(community) };
   const hit = (id, x) => ({ x, y: 5, lat: 22, row: [0, 0, community, id] });
@@ -453,6 +470,44 @@ test("广州 2025 年参考租金只保留住宅表原列与同区原名，歧�
   assert.throws(() => publicationGuides(table, "gz"), /完整/);
 });
 
+test("江门 2025 租金表核对街镇、楼型、日期和页码，缺价不补数，同年不与广州混用", () => {
+  const first = [26, 34, 39, 40, 42, 43, 46, 50, 53, 55];
+  const towns = "白沙街道 环市街道 潮连街道 棠下镇 杜阮镇 荷塘镇 江南街道 外海街道 礼乐街道 会城街道".split(" ");
+  let n = 0;
+  const pages = Array.from({ length: 35 }, (_, i) => {
+    const page = i + 26, district = page < 46 ? "蓬江" : page < 55 ? "江海" : "新会";
+    const street = towns[first.findLastIndex(p => p <= page)];
+    const rows = Array.from({ length: 32 + Number(i < 20) }, () => [null, 12, n++ < 174 ? 15 : null, null]);
+    return { page, district, sections: [{ street, rows }] };
+  });
+  const table = { source: Market.jmRentPdf, year: 2025, pages };
+  const rows = pages[0].sections[0].rows;
+  rows[0] = ["雅景花园", 13, 16, null];
+  rows[1][0] = "同名苑";
+  rows[2][0] = "同名苑";
+  rows[3][0] = "示例路";
+  const guides = publicationGuides(table, "jm");
+  assert.equal(guides.size, 1);
+  const link = (name, ids) => linkMarket([{ sk: "江门|蓬江", norm: normalizeCommName(name),
+    points: ids.map(id => ({ x: 1, y: 1, lat: 23, row: [0, 0, name, id] })) }], 111,
+  { records: new Map(), offers: new Map(), guides });
+  const [h] = link("雅景花园", [685402163]);
+  assert.deepEqual(h.guide, { street: "白沙街道", page: 26, values: [13, 16, null] });
+  assert.equal(link("雅景·花园", [3]).length, 0);
+  assert.equal(link("雅景花园", [3, 7]).length, 0);
+  assert.equal(Market.choose(h), null);
+  assert.equal(Market.leaseFor(h, "two"), null);
+  assert.equal(Market.comparable(h), null);
+  assert.equal(Market.guideYear("jm"), 2025);
+  assert.equal(Market.validGuide({ ...h.guide, street: "环市街道" }, "jm", "蓬江"), false);
+  assert.equal(Market.validGuide({ ...h.guide, street: "会城街道", page: 60 }, "jm", "新会"), true);
+  assert.equal(Market.validGuide({ ...h.guide, street: "会城街道", page: 61 }, "jm", "新会"), false);
+  assert.equal(Market.validGuide(h.guide, "jm", "江海"), false);
+  assert.throws(() => publicationGuides({ ...table, source: Market.gzRentPdf }, "jm"), /版本/);
+  rows[0][1] = null;
+  assert.throws(() => publicationGuides(table, "jm"), /完整/);
+});
+
 test("中山住宅租金表核对镇街和住宅页码，排除地图、错区及其他城市", () => {
   const guide = { page: 24, street: "东区街道", values: [17, null, null] };
   assert.equal(Market.validGuide(guide, "zs", "东区"), true);
@@ -484,6 +539,22 @@ test("分期成交只作原名对照，不能当成地块价、估价依据或�
     assert.ok(valid(h));
     assert.equal(valid(h, null), false);
     assert.equal(valid({ ...h, usage: undefined }), false);
+    const fang = [0, 1].map(i => ({ reviewed: true, code: "sz", name, district, observed: end + "T04:01:25Z",
+      area: 64, rooms: 2, date: i ? "2026-09-25" : end, id: "8_112233445" + i, kind: "esf",
+      use: "二手住宅", amount: i ? 62500 : 78125, total: i ? 400 : 500, dateBasis: "发布" }));
+    const offers = collectOffers({ code: "sz", listings: [], apartments: [], uses, fang });
+    const [conditional] = linkMarket([group(name, id)], 111, { records, uses, offers, guides: new Map() });
+    assert.ok(valid(conditional));
+    assert.equal(conditional.ask, undefined);
+    assert.equal(conditional.recent?.[30]?.ask, undefined);
+    assert.deepEqual(conditional.unphased.map(q => q.value), [78125, 62500]);
+    assert.equal(Market.choose(conditional, null), null);
+    assert.equal(Market.canLocate(conditional), false);
+    const [q, older] = conditional.unphased;
+    assert.equal(valid({ ...conditional, ask: q }), false);
+    for (const invalid of [[], [q, q], [older, q], [{ ...q, count: 2 }]]) {
+      assert.equal(valid({ ...conditional, unphased: invalid }), false);
+    }
     const first = h.partSales[0];
     for (const partSales of [undefined, null, [], [first], [first, first], [first, { ...first, name: "其他", channels: 99 }]]) {
       assert.equal(valid({ ...h, partSales }), false);

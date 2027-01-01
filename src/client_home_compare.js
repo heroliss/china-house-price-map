@@ -23,7 +23,7 @@ function comparisonCandidate(r) {
     date: comp && !comp.unitPrice ? "" : saleDate(comp) || (record ? sampleDay(record.at) : detail?.sampleDate || r.period || r.priceDate),
     sk: comp?.market?.sk, ijRents: comp?.market?.ijRents,
     windowLabel: comp?.market?.windowLabel, windowEnd: comp?.market?.windowEnd,
-    trend: comp?.market?.trend, guide: comp?.market?.guide, partSales: comp?.market?.partSales, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
+    trend: comp?.market?.trend, guide: comp?.market?.guide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
     usage: comp?.market?.usage, program: comp?.market?.program, village: comp?.market?.village,
     wide: HomeMarket.wideSpread(comp?.market, comp?.fangQuote?.p ?? comp?.fangQuote?.price),
     url: priceLink(comp, item) || boardUrl(slug), channel: comp ? priceChannel(comp) : "房天下",
@@ -39,7 +39,7 @@ function homeCompareActions(r) {
   const saved = homeComparisons.get(candidate.key);
   if (saved && (saved.price !== candidate.price || saved.basis !== candidate.basis || saved.date !== candidate.date ||
       saved.windowLabel !== candidate.windowLabel || saved.windowEnd !== candidate.windowEnd ||
-      saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.partSales !== candidate.partSales || saved.listing !== candidate.listing ||
+      saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.partSales !== candidate.partSales || saved.unphased !== candidate.unphased || saved.listing !== candidate.listing ||
       saved.wide?.multiple !== candidate.wide?.multiple || saved.usage !== candidate.usage ||
       saved.program !== candidate.program || saved.village !== candidate.village || saved.bands !== candidate.bands || saved.offers !== candidate.offers || saved.rentEstimate !== candidate.rentEstimate || saved.layouts !== candidate.layouts || saved.yieldRate !== candidate.yieldRate)) {
     Object.assign(saved, candidate);
@@ -175,6 +175,8 @@ function comparedHomeRows() {
     h.ijRents ? [h.ijRents.map(signedRentText).join("；"), "签约中位数 · 未区分整租与合租"] : ["—"]]);
   if (homes.some(h => h.partSales)) rows.push(["分期成交中位数", h =>
     h.partSales ? [partSalesText(h.partSales), h.period.start + " 至 " + h.period.last + " · 不合并"] : ["—"], "partSales"]);
+  if (homes.some(h => h.unphased)) rows.push(["待核分期的挂牌", h =>
+    h.unphased ? [h.unphased.length + " 条示例", "见小区详情，不计入地块价"] : ["—"]]);
   if (homes.some(h => h.usage)) rows.push(["用途及比较限制", h =>
     h.usage ? [h.usage.kind + " · " + h.usage.source, h.usage.note] : ["—"], "usage"]);
   if (homes.some(h => h.program)) rows.push(["专项住房（非市场价）", h =>
@@ -269,9 +271,11 @@ function exportHomeComparison() {
     ["二手样本来源", ...records.map(h => [h.channel, h.url || boardUrl(h.sample?.slug)].filter(Boolean).join(" "))],
     ...(records.some(h => h.trend) ? [["58 月均参考来源", ...records.map(h => HomeMarket.trendUrl(h.trend, h.code))]] : []),
     ...(records.some(h => h.ijRents) ? [["租赁签约来源", ...records.map(h => h.ijRents?.map(g => HomeMarket.agencyLink(h, g)).join(" ") || "")]] : []),
+    ...(records.some(h => h.unphased) ? [["待核分期挂牌明细（不计价）", ...records.map(unphasedCsv)]] : []),
     ...(records.some(h => h.partSales) ? [["分期成交来源", ...records.map(h => h.partSales ? openSalesLink : "")]] : []),
     ...(records.some(h => h.guide) ? [["历史参考租金来源", ...records.map(h => rentalGuide(h)?.url || "")]] : []),
     ...(records.some(h => h.usage) ? [["用途资料来源", ...records.map(h => h.usage?.url || "")]] : []),
+    ...(records.some(h => h.usage?.location) ? [["项目地址核对链接", ...records.map(h => h.usage?.location || "")]] : []),
     ...(records.some(h => h.program || h.village) ? [["专项住房或历史租金来源", ...records.map(h =>
       h.program?.url || (h.village ? villageLink : ""))]] : []),
     ["整租样本来源", ...records.map(h => {

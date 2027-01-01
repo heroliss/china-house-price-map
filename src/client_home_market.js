@@ -303,7 +303,7 @@ function outlineCoverage(view) {
   return `<div class="outlineStats">
     <b>视野住宅轮廓 · ${outlines} 处</b>
     <p>${samples} 处有样本（${ratio}%），${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${why}</p>
-    <p>上方列表合并同一小区的重复样本，也可包含只有坐标的样本。此处按地块代表点计数。</p>
+    <p>轮廓按地块代表点计数。价格列表略去暂无价格的地块、合并同一小区的重复样本，也可能包含仅有坐标的样本。</p>
   </div>`;
 }
 
@@ -326,7 +326,31 @@ function sampleMix(c, rent) {
       `<span class="sw-${key}">${label} <b>${count}</b></span>`).join("")}</div></div>`;
 }
 
-function paintSampleBreakdown(c, view) {
+// The portal review day, the broker series and the regional price
+// snapshot are independent. Only describe evidence used in this list.
+function listingDateLines(items) {
+  if (timelineActive || !sampleMetric()) return [];
+  const rent = rentMap();
+  let first = "", last = "", broker = "";
+  for (const s of items) {
+    if (s.estimated || !s.market) continue;
+    if (!rent && s.priceSource === "deal") {
+      const end = s.market.period?.last;
+      if (end > broker) broker = end;
+    }
+    const q = rent ? rentalOffer(s.market) : s.priceSource === "ask" ? s.market.ask : null;
+    if (!q?.at) continue;
+    const start = q.since || q.at;
+    if (!first || start < first) first = start;
+    if (q.at > last) last = q.at;
+  }
+  const lines = [];
+  if (last) lines.push((rent ? "整租" : "逐套出售") + "挂牌核对日 · " + (first === last ? last : first + " 至 " + last));
+  if (broker) lines.push("经纪统计收录的最晚成交日 · " + broker);
+  return lines;
+}
+
+function paintSampleBreakdown(c, view, items) {
   const box = document.getElementById("sampleBreakdown");
   const raw = listedRent(), rent = rentMap(), layout = RENT_LAYOUTS[rentLayout].short;
   const byRoom = [[layout + "挂牌", c.layout], [layout + " ≥3 条", c.robustLayout], [layout + "有日期", c.datedLayout]];
@@ -356,9 +380,9 @@ function paintSampleBreakdown(c, view) {
       "同一小区有成交或逐套出售挂牌，也有标注日期和面积的整租挂牌。两组房源可能不同，单价分别取中位数。" :
       activeSampleScope().startsWith("observed") ?
       "只看成交或逐套挂牌，不含小区参考价、月均价与榜单。成交和挂牌分别判断是否达到 3 条。" :
-      "报价含逐套挂牌和平台参考价。综合模式优先采用至少 3 笔成交，其次是至少 3 条核对过的挂牌，再参考平台价或个案。") +
+      "上方按地图当前取值计数，每个小区只计一次。综合模式优先采用至少 3 笔成交，其次是至少 3 条逐套挂牌，再参考平台价或个案。") +
     (c.contracts || c.centanet || c.ijSales ? "各渠道成交可能重合，按单个来源判断笔数，不累加。" : "");
-  const basis = !rent ? "成交与报价覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
+  const basis = !rent ? "各来源覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
   const dates = rent && c.quoted ? `<p>当前采用 ${fmt(c.quoted)} 条整租报价，${c.unmarked ?
     `其中 ${fmt(c.unmarked)} 条未标发布日期，可能已过时。` : "房源均标有日期。"}</p>` : "";
   const priceType = rent ? "采用的整租报价" : "不同来源的单价或逐套挂牌单价";
@@ -366,7 +390,8 @@ function paintSampleBreakdown(c, view) {
   const pair = c.paired && sampleMetric() === "resale" && ["auto", "direct", "observed"].includes(activeSampleScope()) ?
     `<button type="button" class="pairedShortcut" data-paired-samples>买租同看 · ${c.paired} 个小区<span>整租含日期和面积 ›</span></button>` : "";
   const html = `<b>当前列表 · ${c.total} 个小区</b>${sampleMix(c, rent)}${pair}
-    <p>${method}</p>${dates}${offerDays() ? `<p>本次按小区最后核对日回看 ${offerDays()} 天，重新计算样本数和价格。${rent ? "更新不等于首次发布。" : "挂牌不等于已成交。"}</p>` : ""}
+    <p>${method}</p>${dates}${listingDateLines(items).map(line => `<p>${escapeHtml(line)}</p>`).join("")}
+    ${offerDays() ? `<p>本次按小区最后核对日回看 ${offerDays()} 天，重新计算样本数和价格。${rent ? "更新不等于首次发布。" : "挂牌不等于已成交。"}</p>` : ""}
     <div class="sampleBasis">${basis} · 按小区计
       <button class="linkBtn" type="button" data-market-index aria-haspopup="dialog">各城样本 ›</button>
     </div>
@@ -464,13 +489,15 @@ function refreshSampleChoices(items) {
     rentMap() ? "按 " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡ 折算" :
     pairedView() ? "成交或挂牌 ＋ 整租" :
     scope === "verified" ? "逐套核对" : scope.startsWith("deals") ? "成交" :
-      `成交 ${c.paintedDeals} · 报价 ${c.direct - c.paintedDeals}`;
+      [c.paintedDeals && `成交 ${c.paintedDeals}`, c.paintedOffers && `挂牌 ${c.paintedOffers}`,
+        c.direct > c.paintedDeals + c.paintedOffers && `参考 ${c.direct - c.paintedDeals - c.paintedOffers}`]
+        .filter(Boolean).join(" · ") || "暂无小区样本";
   const allSamples = sampleFilterOn() || !layerPrefs.estimates;
   const tally = !c.total ? (footprints?.unpriced ? "当前视野暂无统一价格，展开上方列表核对。" : "当前筛选没有可用样本") :
     allSamples ? `${c.direct} 个小区 · ${saleBandText() ? saleBandText() + " " : ""}${method}${c.small ? " · " + c.small + (pairedView() ? " 个仅 1–2 条买卖记录" : " 个仅 1–2 条") : ""}` :
-    `列表样本 ${c.direct}/${c.total} · ${method}`;
+    `列表样本 ${c.direct}/${c.total}${rentMap() ? " · " : "\n"}${method}`;
   summary.textContent = busy ? "正在核对小区成交与整租报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
-  if (!blocked && !document.getElementById("sampleBreakdown").hidden) paintSampleBreakdown(c, footprints);
+  if (!blocked && !document.getElementById("sampleBreakdown").hidden) paintSampleBreakdown(c, footprints, items);
 }
 
 document.getElementById("sampleChoices").onclick = event => setSampleScope(event.target.closest("button")?.dataset.homeScope);

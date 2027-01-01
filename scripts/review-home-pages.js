@@ -7,12 +7,12 @@ const assert = require("node:assert/strict");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { agencySource, agencyPage, reviewAgencySales } = require("./lib/agency-pages");
 const { agencyRecords } = require("./lib/agency-records");
-const { rentalSource, rentalPage } = require("./lib/agency-rentals");
+const { listingSource, listingPage, soldLocation } = require("./lib/agency-listings");
 const { stationSource, stationPage } = require("./lib/station-leases");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, apartmentOffer, anjukeOffer, celineOffers, saleProof, rentProof } = require("./lib/home-offers");
 const { wubaOffer } = require("./lib/wuba-rentals");
-const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases } = require("./lib/home-samples");
+const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
 const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
 const { listingCode, wubaCity, wubaLink, kfangSaleLink } = require("../src/market_math");
 
@@ -44,6 +44,17 @@ function reviewPages(rows, readPage, prices) {
     const reference = desktop ? url + "#ask" : url;
     assert.ok(!seen.has(reference), "重复的页面编号");
     seen.add(reference);
+    if (row.kind === "agency-place") {
+      const file = "agency-locations/" + code + ".json";
+      if (!out.has(file)) out.set(file, { labels: [], details: [] });
+      const proof = out.get(file);
+      if (url.includes("/sold/")) proof.details.push(soldLocation(row, readPage));
+      else {
+        const source = listingSource(row);
+        proof.labels.push(listingPage(readPage(source.file), source, true));
+      }
+      continue;
+    }
     if (url === "https://www.shenzhenhome.com/zh/listings/" && code === "sz") {
       out.set("celine.json", { at, rows: celineOffers(readPage("celine.html")) });
       continue;
@@ -56,11 +67,12 @@ function reviewPages(rows, readPage, prices) {
       out.get(file).push(info);
       continue;
     }
-    if (/^https:\/\/[a-z]+\.5i5j\.com\/zufang\//.test(url)) {
-      const source = rentalSource(row);
-      const info = rentalPage(readPage(source.file), source);
-      assert.ok(agencyLeases([info], code).length, "小区用途不符合整租挂牌要求");
-      const file = "agency-rentals/" + code + ".json";
+    if (/^https:\/\/[a-z]+\.5i5j\.com\/(?:zufang|ershoufang)\//.test(url)) {
+      const source = listingSource(row);
+      const info = listingPage(readPage(source.file), source);
+      const check = source.sale ? agencyAsks : agencyLeases;
+      assert.ok(check([info], code).length, "小区用途不符合挂牌要求");
+      const file = (source.sale ? "agency-sales/" : "agency-rentals/") + code + ".json";
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
       continue;

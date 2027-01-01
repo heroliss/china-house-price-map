@@ -15,21 +15,31 @@ function offerLink(h) {
 }
 function askSources(q, xfl = "幸福里") {
   if (!q) return "";
-  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网"].filter(Boolean).join("、");
+  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家"].filter(Boolean).join("、");
 }
 function askExampleLabel(q) {
+  if (q?.source === "agency") return "我爱我家";
   return q?.source === "fang" ? "房天下" : q?.source === "kfang" ? "看房网" : "幸福里";
 }
 function askDateBasis(q) {
+  if (q?.source === "agency") return "页面标注";
   return q?.source === "fang" && !q.desktop ? "发布" : "挂牌";
 }
 function askDetailLink(h) {
   return HomeMarket.kfangSaleLink(h?.code, h?.ask, true);
 }
 function askLink(h) {
+  if (h?.ask?.source === "agency") return HomeMarket.agencySaleLink(h.code, h.ask);
   if (h?.ask?.source === "kfang") return HomeMarket.kfangSaleLink(h.code, h.ask);
   if (h?.ask?.source === "fang") return HomeMarket.fangSaleLink(h.code, h.ask);
   return h?.ask ? `https://m.xflapp.com/ershoufang/${HomeMarket.listingCode(h.code)}-${h.ask.id}.html` : "";
+}
+function unphasedText(q) {
+  const e = q.example;
+  return `${e.rooms}室 ${e.area}㎡ · ${fmt(e.amount)} 元/㎡ · ${askExampleLabel(q)}${askDateBasis(q)} ${e.date} · ${q.at} 核对`;
+}
+function unphasedCsv(h) {
+  return h?.unphased?.map(q => unphasedText(q) + " " + askLink({ code: h.code, ask: q })).join(" / ") || "";
 }
 function centanetLink(h) {
   const q = h?.centanet;
@@ -176,7 +186,7 @@ function askUnitCard(home, group, links) {
   const h = { code: home.code, ask: group };
   const detail = askDetailLink(h);
   const total = unit.total ? `<b>${unit.total} 万</b>` : "";
-  const caption = askExampleLabel(group) + "挂牌示例";
+  const caption = askExampleLabel(group) + (group.source === "agency" ? "小区在售列表" : "挂牌示例");
   return `<div class="askUnit">
     <div>${links(askLink(h), caption)}<span>${unit.date} ${askDateBasis(group)}</span></div>
     <div><strong>${unit.rooms} 室 · ${unit.area}㎡</strong><span>${total}${fmt(unit.amount)} 元/㎡</span></div>
@@ -190,10 +200,12 @@ function priceCheckNotes(c) {
   const reasons = {
     ask: "出售挂牌单价相差过大",
     rent: "整租挂牌折合单价相差过大",
+    datedRent: "带日期的整租挂牌折合单价相差过大，另有未标日期的房源",
     centanet: "中原成交单价相差过大",
     ijSale: "我爱我家成交单价相差过大",
     ijRent: "我爱我家有同室数签约月租相差过大",
     ijArea: "我爱我家成交中有单价明显偏离区内水平的记录",
+    ijPlace: "我爱我家部分成交的区县或板块归属未核清",
   };
   return Object.entries(note.issues).map(([kind, date]) => reasons[kind] + "（" + date + " 核对）");
 }
@@ -241,6 +253,12 @@ function homeEvidence(c) {
     const local = HomeMarket.agencyArea(h.code, h.sk.split("|")[1], ijSale.slug);
     if (rentMap() || c.priceSource !== "ijSale") quotes.push(row(`我爱我家成交 ${countText(ijSale.count, "笔")}`, fmt(ijSale.value) + " 元/㎡"));
     notes.push(`${links(HomeMarket.agencyLink(h, ijSale), "我爱我家 · 二手成交")}${local ? "（" + escapeHtml(local.zone) + "板块）" : ""} · ${escapeHtml(ijSale.name)}，${salePeriod(ijSale)} 共 ${ijSale.count} 笔，平均 ${ijSale.meanArea}㎡。仅取检索时总价、单价、面积和日期均公开的记录。${ijSale.at} 核对，示例列表与价格展示可能变化。`);
+    const x = ijSale.place;
+    if (x) {
+      const page = links(HomeMarket.agencyPlaceLink(h.code, x), escapeHtml(x.zone) + " · 小区页");
+      const sold = x.sold ? "和" + links(HomeMarket.agencySoldLink(h.code, x.sold), x.date + " 已售详情") : "";
+      notes.push(`区位复核 · ${page}${sold}仅用于确认位置。成交价格取自有完整报价的成交列表，重复交易只计一次。${x.at} 核对。`);
+    }
   }
   if (HomeMarket.saleChannels.filter(k => h[k]).length > 1) {
     notes.push("各来源可能包含同一笔成交，分别展示。笔数和价格均不合并。");
@@ -274,7 +292,9 @@ function homeEvidence(c) {
       }
     }
     const ref = ask.example ? "" : " · " + links(askLink(h), askExampleLabel(ask) + "挂牌示例");
-    notes.push(`${sources}${ref} · ${salePeriod(ask)} 挂牌，${rentObservation(ask)} 核对，面积中位数 ${ask.medianArea}㎡${ask.min === ask.max ? "" : "，范围 " + fmt(ask.min) + "–" + fmt(ask.max) + " 元/㎡"}。`);
+    const period = ask.agency ? "挂牌标注日期 " + salePeriod(ask) : salePeriod(ask) + " 挂牌";
+    if (ask.agency) notes.push(`我爱我家 ${ask.agency} 条取自小区在售列表。日期按页面标注，未确认首次上架时间。列表会更新，示例可能已撤下。`);
+    notes.push(`${sources}${ref} · ${period}，${rentObservation(ask)} 核对，面积中位数 ${ask.medianArea}㎡${ask.min === ask.max ? "" : "，范围 " + fmt(ask.min) + "–" + fmt(ask.max) + " 元/㎡"}。`);
   }
   let gap = "";
   const spread = HomeMarket.wideSpread(h, c.fangQuote?.p ?? c.fangQuote?.price);
@@ -404,10 +424,18 @@ function homeEvidence(c) {
     special += `<div class="restrictedOffer partSales"><strong>分期成交 · 单价中位数</strong>
       <p>${escapeHtml(u.note)} ${links(u.url, escapeHtml(u.source))}</p>${figures}
       <p>${links(openSalesLink, "open深楼市（星房谈）")} · ${h.period.start} 至 ${h.period.last}。按来源原名分列，少于 3 笔仅供个案参考。记录未必对应当前轮廓内的楼栋，不合并为小区均价。</p></div>`;
+    if (h.unphased) {
+      const examples = h.unphased.map(q => `<p>${escapeHtml(unphasedText(q))}
+        ${links(askLink({ code: h.code, ask: q }), "查原挂牌")}</p>`).join("");
+      special += `<details class="restrictedOffer unphased">
+        <summary>待核分期的出售挂牌 · ${h.unphased.length} 条示例</summary>
+        <p>平台使用项目总名，未逐套确认分期和登记用途。以下挂牌仅供核实，不计入地块售价、估价或买租对照。</p>
+        ${examples}</details>`;
+    }
   } else if (h.usage) {
     const u = h.usage;
     special += `<div class="restrictedOffer usageNote"><strong>${escapeHtml(u.kind)} · ${links(u.url, escapeHtml(u.source))}</strong>
-      <p>${escapeHtml(u.note)}</p><p>仅展示已核到的价格，不按普通住宅推算月供或补齐缺失报价。</p></div>`;
+      <p>${escapeHtml(u.note)}${u.location ? " " + links(u.location, "园区门牌核对") : ""}</p><p>仅展示已核到的价格，不按普通住宅推算月供或补齐缺失报价。</p></div>`;
   }
   if (h.village) {
     const v = h.village;

@@ -1,7 +1,7 @@
-"""Read the fixed Guangzhou and Zhongshan rent publications with PyMuPDF.
+"""用 PyMuPDF 核验广州、江门和中山的住宅租金参考表。
 
-Usage: python scripts/extract-official-references.py <PDF> <private input directory>
-This optional offline refresh step is independent of the map build.
+使用 python -X utf8 scripts/extract-official-references.py 本地PDF 输入目录
+仅用于手动更新本地数据，地图构建与浏览器均不依赖 PyMuPDF。
 """
 import argparse
 import hashlib
@@ -122,6 +122,81 @@ def guangzhou(pdf):
     return {"source": GZ_SOURCE, "year": 2025, "pages": pages}
 
 
+JM_SOURCE = "https://www.jiangmen.gov.cn/attachment/0/366/366103/3439399.pdf"
+JM_DIGEST = "fb78d158de4e738ec6a66b2e6cb6a2e7fa581a93a18cfe7eb7ad74ec1c2b7406"
+JM_STREETS = {
+    26: ("蓬江", "白沙街道"), 34: ("蓬江", "环市街道"), 39: ("蓬江", "潮连街道"),
+    40: ("蓬江", "棠下镇"), 42: ("蓬江", "杜阮镇"), 43: ("蓬江", "荷塘镇"),
+    46: ("江海", "江南街道"), 50: ("江海", "外海街道"), 53: ("江海", "礼乐街道"),
+    55: ("新会", "会城街道"),
+}
+JM_COLUMNS = ("步梯楼", "电梯楼", "集体住宅")
+JM_MISSING = {(41, "棠下镇其他区域"), (42, "春景豪园"), (56, "华苑花园")}
+
+
+def jm_text(value):
+    return "".join((value or "").split())
+
+
+def numeric_cells(words, rect):
+    """按字符块中心再读一次，检查表格抽取时有无吞列、错列。"""
+    if not rect:
+        return []
+    x0, y0, x1, y1 = rect
+    return [word for left, top, right, bottom, word, *_ in words
+            if x0 < (left + right) / 2 < x1 and y0 < (top + bottom) / 2 < y1 and word.isdigit()]
+
+
+def jm_rows(page, table, words):
+    data = [[jm_text(cell) for cell in row] for row in table.extract()]
+    header = 1 if page == 26 else 2
+    if (len(data) <= header or any(len(row) != 10 for row in data) or
+            any(data[header - 1][k] != "2025年" or tuple(data[header][k:k + 3]) != JM_COLUMNS
+                for k in (2, 7))):
+        raise ValueError(f"住宅租金表第 {page} 页表头变化")
+    rows = []
+    for offset in (0, 5):
+        for index in range(header + 1, len(data)):
+            name = data[index][offset + 1]
+            if not any(data[index][offset + 1:offset + 5]):  # 跨行合并的空白延续格
+                continue
+            rates = []
+            for col in range(offset + 2, offset + 5):
+                cell = data[index][col]
+                location = f"第 {page} 页 {name} 第 {col + 1} 列"
+                if not re.fullmatch(r"(?:[1-9][0-9]?|——)", cell):
+                    # 原表仅此格留白，其余缺价用双破折号标记。
+                    if (page, name, col, cell) != (48, "合景领峰花园", 9, ""):
+                        raise ValueError(location + " 无法识别")
+                if numeric_cells(words, table.rows[index].cells[col]) != ([cell] if cell.isdigit() else []):
+                    raise ValueError(location + " 数字与原文不符")
+                rates.append(int(cell) if cell.isdigit() else None)
+            if not any(rates) and ((page, name) in JM_MISSING or name == "——"):
+                continue
+            if not name or name == "——" or not any(rates):
+                raise ValueError(f"第 {page} 页缺名称或价格 {name}")
+            rows.append([name, *rates])
+    return rows
+
+
+def jiangmen(doc):
+    pages = []
+    if len(doc) != 113:
+        raise ValueError("PDF 页数变化")
+    for number in range(26, 61):
+        page = doc[number - 1]
+        district, street = JM_STREETS[max(start for start in JM_STREETS if start <= number)]
+        text = jm_text(page.get_text())
+        if (number in JM_STREETS) != (district + "区——" + street in text):
+            raise ValueError(f"第 {number} 页区或街镇不符")
+        table, = page.find_tables().tables
+        rows = jm_rows(number, table, page.get_text("words"))
+        pages.append({"page": number, "district": district, "sections": [{"street": street, "rows": rows}]})
+    entries = [row for page in pages for row in page["sections"][0]["rows"]]
+    check(len(entries) == 1140 and sum(x is not None for row in entries for x in row[1:]) == 1314, "江门行数和价格数")
+    return {"source": JM_SOURCE, "year": 2025, "pages": pages}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
@@ -129,6 +204,7 @@ def main():
     args = parser.parse_args()
     editions = {
         GZ_DIGEST: ("gz-rents-2025.json", guangzhou),
+        JM_DIGEST: ("jm-rents-2025.json", jiangmen),
         ZS_DIGEST: ("zs-rents-2024.json", zhongshan),
     }
     digest = hashlib.sha256(args.pdf.read_bytes()).hexdigest()

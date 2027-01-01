@@ -2,9 +2,10 @@ const assert = require("node:assert/strict");
 const { normalizeCommName, homeAnchor } = require("../../src/community_math");
 const { spellingSubset } = require("./sz-deals");
 const { szRentalZones } = require("../../src/municipal_math");
+const { listingDistrict } = require("./market-areas");
 const { noteSpread } = require("./price-notices");
 const { validKfangUnit } = require("./kfang-sales");
-const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, validGuide, gzRentPdf, zsRentPdf, guideYear, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, isReviewedCity } = require("../../src/market_math");
+const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
 
 const label = x => typeof x === "string" && x === x.trim() && x.length > 0 && x.length <= 64 && !/[|\p{Cc}]/u.test(x);
 
@@ -184,7 +185,7 @@ function summaryOf(clean, rental, split = true) {
     Object.assign(result, datesOf(clean));
     result.medianArea = tenth(median(clean.map(t => t.area).sort((a, b) => a - b)));
     const example = clean[Math.floor((clean.length - 1) / 2)];
-    for (const key of ["fang", "kfang"]) {
+    for (const key of ["fang", "kfang", "agency"]) {
       const count = clean.filter(t => t.source === key).length;
       if (count) result[key] = count;
       if (example.source === key) result.source = key;
@@ -270,15 +271,16 @@ function historicGuides(pages, village = false) {
 // districts. Only a unique, exact, same-district project may be linked.
 // Unreadable (wrapped) labels remain null and count for integrity checks.
 function publicationGuides(doc, code) {
-  const gz = code === "gz";
-  assert.ok((gz || code === "zs") && doc?.year === guideYear(code) &&
-    doc.source === (gz ? gzRentPdf : zsRentPdf) && doc.pages?.length === 69, "住宅租金表版本不符");
+  const edition = rentPublication(code);
+  assert.ok(edition && doc?.year === edition.year && doc.source === edition.source &&
+    Array.isArray(doc.pages) && doc.pages.length === edition.pages, "住宅租金表版本不符");
   let prev = 0;
   const index = new Map();
-  let headers = 0, count = 0;
+  let headers = 0, count = 0, facts = 0;
   for (const [i, item] of doc.pages.entries()) {
     const { page, district, sections } = item;
-    assert.ok(page > prev && (!gz || page === i + 7) && sections?.length, "租金表页码不连续");
+    assert.ok(page > prev && (code !== "gz" || page === i + 7) && (code !== "jm" || page === i + 26) &&
+      Array.isArray(sections) && sections.length, "租金表页码不连续");
     prev = page;
     headers += sections.length;
     for (const { street, rows } of sections) {
@@ -287,6 +289,7 @@ function publicationGuides(doc, code) {
         const guide = { street, page, values };
         assert.ok(validGuide(guide, code, district), "居住用房参考价列错位，第 " + page + " 页");
         count++;
+        facts += values.filter(x => x !== null).length;
         if (!label(name) || name.length < 3 || noEstimate(name) || !values.slice(0, 2).some(Boolean) ||
             /[：，、]|(?:路|街|大道|社区|巷|镇|路段|区域|片区|一带|居委会|街道)$/.test(name) ||
             (name.endsWith("村") && !name.endsWith("新村"))) continue;
@@ -295,7 +298,8 @@ function publicationGuides(doc, code) {
       }
     }
   }
-  assert.ok(gz ? count === 5344 && headers === 222 : count === 1442 && headers === 69, "租金表不完整");
+  assert.ok(count === edition.rows && headers === edition.sections &&
+    (code !== "jm" || facts === 1314), "租金表不完整");
   return new Map([...index].filter(([, entry]) => entry));
 }
 
@@ -431,34 +435,53 @@ const wubaListing = (raw, code) => portalLease(raw, code, "wuba");
 // may show overlapping flats. Reject inconsistent identities in either
 // direction before deduplicating the numeric quotes across all publishers.
 function agencyLeases(pages, code, excluded = new Set(), stationRows = []) {
+  return agencyQuotes({ pages, code, excluded, stationRows });
+}
+
+function agencyAsks(pages, code, excluded = new Set(), rentalPages = []) {
+  return agencyQuotes({ pages, code, excluded, rentalPages, sale: true });
+}
+
+// The same portal uses numeric community ids in both sections. Reject
+// ambiguous matches before counting quotes found on multiple result pages.
+function agencyQuotes({ pages, code, excluded, stationRows = [], sale = false, rentalPages = [] }) {
   const ineligible = name => noEstimate(name) || /商铺|商厦|商住|写字楼|宿舍|厂房|酒店|底商|仓库|学校|商业|工业|园区$|车位|地下|大厦$|办公|别墅|公寓|商务|公司|中心$|人才住房|城中村|服务式/.test(name);
   const names = new Map(), communities = new Map(), ambiguous = new Set(excluded);
   const urls = new Set(), quotes = [];
+  const link = sale ? agencySaleLink : agencyRentalLink;
+  function register({ id, district, name, zone }) {
+    const key = keyFor(district, name, code);
+    const signature = [id, zone, name].join("|");
+    if (names.has(key) && names.get(key) !== signature) ambiguous.add(key);
+    if (communities.has(id) && communities.get(id) !== key) {
+      ambiguous.add(key);
+      ambiguous.add(communities.get(id));
+    }
+    names.set(key, signature);
+    communities.set(id, key);
+    return key;
+  }
+  for (const page of rentalPages) register(page);
   for (const page of pages) {
     const { name, district, zone, id, option, rows } = page;
     const linkId = option ? id + "/" + option : id;
     assert.ok(page.code === code && [name, district, zone].every(label) && name.length >= 3 &&
       typeof id === "string" && /^[1-9]\d{2,17}$/.test(id) && typeof option === "string" &&
-      agencyRentalZone(code, district) && agencyRentalLink(code, { id: linkId }) &&
+      agencyRentalZone(code, district) && link(code, { source: "agency", id: linkId }) &&
       Array.isArray(rows) && rows.length > 0 && rows.length <= 40 && !urls.has(linkId),
-    "我爱我家小区出租页的编号、区划或记录数无效，或页面重复");
+    "我爱我家小区挂牌页的编号、区划或记录数无效，或页面重复");
     urls.add(linkId);
-    const at = observedDate(page.at), key = keyFor(district, name, code);
-    const signature = [id, zone, name].join("|");
-    if (communities.has(id) && communities.get(id) !== key) {
-      ambiguous.add(key);
-      ambiguous.add(communities.get(id));
-    }
-    if (names.has(key) && names.get(key) !== signature) ambiguous.add(key);
-    communities.set(id, key);
-    names.set(key, signature);
+    const at = observedDate(page.at), key = register(page);
     if (ineligible(name)) continue;
     for (const row of rows) {
-      assert.ok(Array.isArray(row) && row.length === 4, "整租挂牌仅接收发布日期、室数、面积、月租");
-      const [date, rooms, area, amount] = row;
+      assert.ok(Array.isArray(row) && row.length === (sale ? 5 : 4),
+        sale ? "出售挂牌仅接收标注日期、室数、面积、单价和总价" : "整租挂牌仅接收发布日期、室数、面积、月租");
+      const [date, rooms, area, amount, total] = row;
       const item = { source: "agency", at, id: linkId, date, rooms, area, amount };
-      assert.ok(agencyRentalQuote(item) && date <= at, "我爱我家整租挂牌的室数、报价、面积或日期不符");
-      if (Date.parse(at) - Date.parse(date) <= 183 * 86400000) quotes.push({ key, item });
+      if (sale) item.total = total;
+      assert.ok((sale ? agencySaleQuote(item) : agencyRentalQuote(item)) && date <= at,
+        "我爱我家挂牌的室数、报价、面积或日期不符");
+      if (Date.parse(at) - Date.parse(date) <= (sale ? 365 : 183) * 86400000) quotes.push({ key, item });
     }
   }
   // Numeric community pages fix the identity. A station search can only
@@ -531,7 +554,7 @@ function addKfangSales(rows, code, excluded, reserve, asks) {
   }
 }
 
-function collectOffers({ code, checks, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencyRentals = [], stationRows = [],
+function collectOffers({ code, checks, uses, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -542,8 +565,8 @@ function collectOffers({ code, checks, listings, apartments, catalogue, fang = [
   };
   for (const info of listings) {
     assert.ok(info?.n && info.district && validId(info.id) && Array.isArray(info.sale) && Array.isArray(info.rent));
-    const key = keyFor(info.district, info.n, code);
-    if (excluded.has(key)) continue;
+    const key = keyFor(listingDistrict(code, info), info.n, code);
+    if (excluded.has(key) || (code === "dg" && excluded.has(keyFor(info.district, info.n, code)))) continue;
     reserve("house/" + info.id);
     for (const t of [...info.sale, ...info.rent]) {
       assert.ok(validId(t.id), "房源编号无效");
@@ -598,6 +621,10 @@ function collectOffers({ code, checks, listings, apartments, catalogue, fang = [
   for (const { key, item } of agencyLeases(agencyRentals, code, excluded, stationRows)) {
     if (!rentals.has(key)) rentals.set(key, []);
     rentals.get(key).push(item);
+  }
+  for (const { key, item } of agencyAsks(agencySales, code, excluded, agencyRentals)) {
+    if (!asks.has(key)) asks.set(key, []);
+    asks.get(key).push(item);
   }
   addKfangSales(kfang, code, excluded, reserve, asks);
   const fangGroups = new Map(), uncertain = new Set(excluded);
@@ -656,17 +683,29 @@ function collectOffers({ code, checks, listings, apartments, catalogue, fang = [
     const notice = kind => checks && keys.length === 1 ?
       at => noteSpread(checks, keys[0], kind, at) : undefined;
     const sales = cleanOffers(recentRows(offers, 365).sort((a, b) => b.date.localeCompare(a.date)), false, notice("ask"));
-    const ask = summaryOf(sales, false);
-    if (ask) {
-      row.ask = ask;
-      kept.set(ask, sales);
+    if (sales.length && keys.some(k => uses?.get(k)?.parts)) {
+      // A shared portal name need not cover the same buildings or uses
+      // as the map outline. Preserve examples, never pool the phases.
+      const recent = [...sales].sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+      const seen = new Set();
+      row.unphased = [];
+      for (const t of recent) {
+        const key = (t.source || "xfl") + "/" + t.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        row.unphased.push(summaryOf([t], false));
+        if (row.unphased.length === 5) break;
+      }
+    } else if (sales.length) {
+      row.ask = summaryOf(sales, false);
+      kept.set(row.ask, sales);
     }
     const { rent: r, layouts } = selectLeases(recentRows(rent, 183), kept, notice("rent"));
     if (r) row.rent = r;
     if (Object.keys(layouts).length) row.layouts = layouts;
     windowTotals(row, kept);
-    if (xflSaleCount(ask) || [r, ...Object.values(layouts)].some(q => q && !hasDates(q))) row.xfl = item.id;
-    return r || row.layouts || row.ask ? row : null;
+    if (xflSaleCount(row.ask) || row.unphased?.some(xflSaleCount) || [r, ...Object.values(layouts)].some(q => q && !hasDates(q))) row.xfl = item.id;
+    return r || row.layouts || row.ask || row.unphased ? row : null;
   }
   for (const key of new Set([...xfl.keys(), ...rentals.keys(), ...asks.keys()])) {
     const row = group(xfl.get(key), key);
@@ -746,7 +785,7 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
     const contract = original(contracts), trade = original(centanet);
     const historical = guides.get(k);
     const guide = !historical?.name ? historical :
-      points.every(p => p.row[2] === historical.name) ?
+      (sk.split("|")[0] !== "江门" || ids.length === 1) && points.every(p => p.row[2] === historical.name) ?
         { street: historical.street, page: historical.page, values: historical.values } : null;
     const other = alias && (combined.get(k) || (!offers.has(k) && offers.get(alias)));
     const offer = other || offers.get(k);
@@ -783,7 +822,12 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
       if (independent?.ijSale) { delete issues.ijSale; delete issues.ijArea; }
       if (trade) delete issues.centanet;
       if (offer?.ask) delete issues.ask;
-      if (offer?.rent) delete issues.rent;
+      if (offer?.rent && issues.rent) {
+        // When the dated cohort fails, the map can still show a separately
+        // labelled undated card. Do not hide the reason for the fallback.
+        if (!hasDates(offer.rent)) issues.datedRent = issues.rent;
+        delete issues.rent;
+      }
       if (Object.keys(issues).length) notices.push({ id: ids[0], sk, name, issues });
     }
     if (!deal && !contract && !trade && !independent && !guide && !offer && !board && !trend && !village && !program && !special) continue;
@@ -793,6 +837,8 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
       ...(village ? { village } : {}), ...(program ? { program } : {}),
       ...(special ? { usage: special.reference } : {}) };
     if (special?.parts) {
+      assert.ok(!h.ask && !h.deal && !h.contract && !h.centanet && !h.ijSale && !h.board,
+        name + " 的分期用途不同，需重新核对分期后再计入售价");
       // Context only. Even adjacent phases can have different property uses.
       // Fail a refresh if a phase now has a separate polygon or source name.
       h.partSales = special.parts.map(part => {
@@ -809,4 +855,4 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
   return result.sort((a, b) => a.ids[0] - b.ids[0]);
 }
 
-module.exports = { observedDate, agencyLeases, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, publicationGuides, districtKey, keyFor, linkMarket, summarize, summarizeLeases };
+module.exports = { observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, publicationGuides, districtKey, keyFor, linkMarket, summarize, summarizeLeases };

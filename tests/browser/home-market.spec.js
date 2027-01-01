@@ -1,7 +1,7 @@
 /* globals currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
    osmSearchHits, marketCache, marketPending, cityShardLoading, directoryItems, visibleParcels,
    renderedCompoundsByKey, housingSummary, selectedMicroCompound, activeSampleScope, marketOffline, rentLayout, homeComparisons,
-   comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document, getComputedStyle */
+   exportMapPng, pngCoverageKey, setCommuteMode, setCommuteAnchorLonLat, XMLSerializer, CanvasRenderingContext2D, comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document, getComputedStyle */
 const fs = require("node:fs");
 const { test, expect } = require("./fixture");
 const szReport = require("../../data/area_rents.json").cities.深圳;
@@ -53,6 +53,8 @@ test("视野样本按地块去重，成交阈值、挂牌切换及来源导出�
   const before = await p.evaluate(() => ({
     total: directoryItems.length,
     direct: directoryItems.filter(s => !s.estimated).length,
+    paintedDeals: directoryItems.filter(s => !s.estimated && HomeMarket.isDeal(s.priceSource)).length,
+    paintedOffers: directoryItems.filter(s => !s.estimated && s.priceSource === "ask").length,
     deals: directoryItems.filter(s => s.market?.deal || s.market?.contract || s.market?.centanet).length,
     robust: directoryItems.filter(s => s.market?.deal?.count >= 3 || s.market?.contract?.count >= 3 || s.market?.centanet?.count >= 3).length,
     verified: directoryItems.filter(s => s.market?.ask).length,
@@ -68,7 +70,14 @@ test("视野样本按地块去重，成交阈值、挂牌切换及来源导出�
   await expect(tally).toContainText("地块样本 " + before.covered + "/" + before.outlines);
   await expect(tally).toContainText("待核对 " + before.missing);
   await expect(p.locator("#sampleSummary")).toContainText("列表样本 " + before.direct + "/" + before.total);
+  const refs = before.direct - before.paintedDeals - before.paintedOffers;
+  await expect(p.locator("#sampleSummary")).toContainText(
+    `成交 ${before.paintedDeals} · 挂牌 ${before.paintedOffers} · 参考 ${refs}`);
+  await expect(p.locator(".brandMeta")).toContainText("区域行情");
   await p.locator("#sampleStats").click();
+  await expect(breakdown).toContainText("逐套出售挂牌核对日");
+  await expect(breakdown).toContainText("经纪统计收录的最晚成交日");
+  await expect(breakdown).toContainText("略去暂无价格的地块");
   await expect(breakdown).toBeVisible();
   const mix = () => breakdown.locator(".sampleLegend b").evaluateAll(nodes =>
     nodes.reduce((n, el) => n + Number(el.textContent), 0));
@@ -521,6 +530,12 @@ test("未定价轮廓可用键盘查看，分期明细独立显示和比较，�
   await expect(parts).toContainText("佳兆业前海广场一期");
   await expect(parts).toContainText("佳兆业前海广场二期");
   await expect(parts.locator(".offerRow")).toHaveCount(2);
+  const listings = card.locator(".unphased");
+  await listings.locator("summary").click();
+  await expect(listings).toContainText("不计入地块售价");
+  await expect(listings.getByRole("link", { name: "查原挂牌" }).first()).toHaveAttribute("href", /^https:\/\/m\.fang\.com\/esf\/sz\//);
+  const tainted = await p.evaluate(() => directoryItems.some(s => s.market?.unphased));
+  expect(tainted).toBe(false);
   await expect(card.locator(".localBudget")).toHaveCount(0);
   await expect(card.locator(".parcelPrice")).toContainText("2 组");
   await card.locator("#toggleHomeCompare").click();
@@ -531,6 +546,86 @@ test("未定价轮廓可用键盘查看，分期明细独立显示和比较，�
   expect(result[0]).toBeNull();
   expect(result[1]).toContain("一期");
   expect(result[1]).toContain("二期");
+  await p.locator("#toggleCompareSheet").click();
+  const table = await exportList(p, '[data-home-action="csv"]');
+  const row = table.find(t => t["比较项目"] === "待核分期挂牌明细（不计价）");
+  expect(row["佳兆业·前海广场"]).toMatch(/㎡.*核对 https:\/\/m\.fang\.com\/esf\/sz\//);
+});
+
+test("小区出售列表的标注日、示例价格和链接在地图与 CSV 一致", async ({ app: p }) => {
+  const view = "/?lng=116.405338&lat=39.867962&z=1180&metric=resale";
+  await p.goto(view);
+  await p.waitForFunction(() => marketCache.has("bj") && !marketBusy() && !osmLoading &&
+    directoryItems.some(t => t.name === "望坛新苑" && t.market?.ask?.source === "agency"));
+  const row = (await exportList(p)).find(t => t["小区"] === "望坛新苑");
+  expect(row["在售挂牌来源"]).toContain("我爱我家");
+  expect(row["示例挂牌日期类型"]).toBe("页面标注");
+  expect(row["示例挂牌平台"]).toBe("我爱我家");
+  expect(row["示例挂牌链接"]).toMatch(/^https:\/\/bj\.5i5j\.com\/ershoufang\/200036033\//);
+  expect(row["示例挂牌日期核对页"]).toBe("");
+  expect(Math.abs(+row["示例挂牌总价(万)"] * 10000 / +row["示例挂牌面积(㎡)"] - +row["示例挂牌单价(元/㎡)"])).toBeLessThan(1.06);
+  await p.goto(view + "&region=" + encodeURIComponent("北京|东城区") + "&osm=724202680");
+  const unit = p.locator("#focusedCommunity .askUnit").first();
+  await expect(unit.locator("a")).toHaveAttribute("href", row["示例挂牌链接"]);
+  await expect(unit).toContainText(row["示例挂牌日期"] + " 页面标注");
+  await expect(unit).toContainText(row["示例挂牌总价(万)"] + " 万");
+  await expect(p.locator("#focusedCommunity")).toContainText("未确认首次上架时间");
+});
+
+test("杭州跨区同名的已售核对页只供定位，价格来自成交列表", async ({ app: p }) => {
+  const view = "/?lng=120.281753&lat=30.163604&z=1200&metric=resale";
+  await p.goto(view);
+  await p.waitForFunction(() => marketCache.has("hz") && !marketBusy() && !osmLoading &&
+    directoryItems.some(t => t.name === "阳光华庭" && t.market?.ijSale?.place?.sold));
+  const row = (await exportList(p)).find(t => t["小区"] === "阳光华庭");
+  expect(row["成交区位核对小区页"]).toMatch(/^https:\/\/hz\.5i5j\.com\/(?:ershoufang|zufang)\/100000000000223\//);
+  expect(row["成交区位核对已售页"]).toMatch(/^https:\/\/hz\.5i5j\.com\/sold\/\d+\.html$/);
+  expect(row["我爱我家成交列表"]).toMatch(/^https:\/\/hz\.5i5j\.com\/solds\//);
+  await p.goto(view + "&region=" + encodeURIComponent("杭州市|萧山区") + "&osm=1111012280");
+  const card = p.locator("#focusedCommunity");
+  await expect(card).toContainText("区位复核");
+  await expect(card).toContainText("仅用于确认位置");
+  for (const field of ["成交区位核对小区页", "成交区位核对已售页", "我爱我家成交列表"]) {
+    await expect(card.locator(`a[href="${row[field]}"]`).first()).toBeAttached();
+  }
+  expect(await p.evaluate(() => !!marketCache.get("hz").get(1523909794)?.ijSale)).toBe(false);
+});
+
+test("松山湖重叠区只保留一个中集智荟园，挂牌与带日期整租同址，用途待核", async ({ app: p }) => {
+  await p.goto("/?lng=113.866928&lat=22.866761&z=1350&metric=resale&osm=701218779&region=" + encodeURIComponent("东莞市|松山湖园区"));
+  await p.waitForFunction(() => marketCache.has("dg") && !marketBusy() &&
+    selectedMicroCompound?.osmId === 701218779 && selectedMicroCompound.market);
+  const summary = await p.evaluate(() => {
+    const c = selectedMicroCompound, h = c.market;
+    return [c.name, c.dist.sk, h.sk, !!h.ask?.count, HomeMarket.hasDates(h.rent),
+      HomeMarket.choose(h, null, "paired"), HomeMarket.comparable(h)];
+  });
+  expect(summary).toEqual(["中集智荟园", "东莞|松山湖", "东莞|松山湖", true, true, null, null]);
+  const note = p.locator("#focusedCommunity .usageNote");
+  await expect(note).toContainText("大朗南");
+  await expect(note).toContainText("青田路 8 号");
+  await expect(note.locator('a[href*="ssl.dg.gov.cn"]')).toHaveCount(1);
+  await expect(note.locator('a[href*="nr.dg.gov.cn"]')).toHaveCount(1);
+});
+
+test("江门住宅参考按原表区分步梯和电梯，导出保留江门专列与 PDF 原页", async ({ app: p }) => {
+  await p.goto("/?lng=113.092466&lat=22.596205&z=1050&metric=estRent&layout=two");
+  await p.waitForFunction(() => marketCache.has("jm") && !marketPending.size && !cityShardLoading.size &&
+    directoryItems.some(t => t.name === "雅景花园" && t.market?.guide));
+  await p.locator("#guideHeading").click();
+  await p.locator("#guideSearch").fill("白沙街道");
+  const target = p.locator("#guideList button").filter({ hasText: "雅景花园" });
+  await expect(target).toContainText("步梯楼 13 · 电梯楼 16");
+  const row = (await exportList(p)).find(t => t["小区"] === "雅景花园");
+  expect(row["小区历史参考来源"]).toContain("www.jiangmen.gov.cn/attachment/");
+  expect(row["2025年广州参考租金(元/㎡·月)"]).toBe("");
+  expect(row["2025年江门参考租金(元/㎡·月)"]).toBe("步梯楼 13 · 电梯楼 16");
+  await target.click();
+  const guide = p.locator("#focusedCommunity .rentalGuide");
+  if (!(await guide.evaluate(el => el.open))) await guide.locator("summary").click();
+  await expect(guide).toContainText("2025 年 7 月 1 日");
+  await expect(guide).toContainText("不参与估租");
+  await expect(guide.locator("a")).toHaveAttribute("href", /3439399\.pdf#page=26$/);
 });
 
 test("广州官方参考租金可按街道查阅、导出和比较，独立于在租样本及行情", async ({ app: p }) => {
@@ -1318,9 +1413,10 @@ test("买租覆盖按地块核对两边明细，切换依据和退出不残留�
   await expect(sample).toHaveText(/^\d[\d,]*\/\d[\d,]*$/);
   const before = await list();
   const price = await sample.innerText();
+  const note = await p.locator("#coverageCriteria").innerText();
   await chip("offer").click();
   await view("pairs").click();
-  await expect(p.locator("#coverageCriteria")).toContainText("整租须有日期和面积");
+  await expect(p.locator("#coverageCriteria")).toContainText("带日期和面积的整租");
   await expect(p.locator("#coverageTitle")).toHaveText("买租都有");
   await expect(chip("offer")).toBeHidden();
   await expect(chip("offer")).toHaveAttribute("aria-pressed", "false");
@@ -1345,6 +1441,10 @@ test("买租覆盖按地块核对两边明细，切换依据和退出不残留�
     return { bins, pairedFilter, reviewed, miss, total };
   });
   expect(actual.miss).toBe(0);
+  const saleN = actual.bins.paired + actual.bins.saleOnly;
+  const rentN = actual.bins.paired + actual.bins.rentOnly;
+  await expect(p.locator("#coverageCriteria")).toHaveText(`成交或挂牌 ${saleN} · 带日期和面积的整租 ${rentN}`);
+  expect(note).toMatch(new RegExp(`共 ${saleN} 处有成交或挂牌，其中 \\d+ 处主价用平台参考`));
   expect(actual.bins.paired).toBe(actual.pairedFilter + actual.reviewed);
   expect(actual.reviewed).toBeGreaterThan(0);
   await expect(p.locator("#coverageStatus")).toContainText(actual.pairedFilter + " 处可买租同看");
@@ -1388,6 +1488,57 @@ test("买租覆盖按地块核对两边明细，切换依据和退出不残留�
   await expect(view("price")).toHaveAttribute("aria-pressed", "true");
   await expect(p.locator("#coverageOrigins [aria-pressed=true]")).toHaveCount(0);
   expect(await list()).toEqual(before);
+});
+
+test("覆盖图 PNG 使用当前可见类别、颜色、计数和突出状态，去掉自选点和通勤起点", async ({ app: p }, info) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await ready(p, url + "&coverage=pairs&highlight=rentOnly");
+  await expect(p.locator("#coverageRatio")).toHaveText("仅整租");
+  const download = p.waitForEvent("download");
+  const result = await p.evaluate(async () => {
+    const rendered = [], draw = CanvasRenderingContext2D.prototype.fillText;
+    const encode = XMLSerializer.prototype.serializeToString;
+    let focus, privateNode;
+    const key = pngCoverageKey(390);
+    setCommuteMode(true);
+    setCommuteAnchorLonLat(113.9238, 22.4937, "本机测试起点");
+    const active = document.getElementById("commuteOriginLayer").textContent;
+    try {
+      CanvasRenderingContext2D.prototype.fillText = function (label, ...args) {
+        rendered.push(label);
+        return draw.call(this, label, ...args);
+      };
+      XMLSerializer.prototype.serializeToString = function (node) {
+        focus = node.dataset.coverageFocus;
+        privateNode = !!node.querySelector("#siteMarkerLayer, #commuteRingLayer, #commuteOriginLayer");
+        return encode.call(this, node);
+      };
+      await exportMapPng();
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = draw;
+      XMLSerializer.prototype.serializeToString = encode;
+      setCommuteMode(false);
+    }
+    return { rendered, focus, privateNode, key, active };
+  });
+  const file = await download;
+  await file.saveAs(info.outputPath("coverage.png"));
+  const { key, rendered } = result;
+  expect(result.focus).toBe("rentOnly");
+  expect(result.active).toContain("本机测试起点");
+  expect(result.privateNode).toBe(false);
+  expect(file.suggestedFilename()).toContain("买租覆盖");
+  expect(key.rows).toBeGreaterThan(1);
+  expect(key.items.filter(t => t.active).map(t => t.label)).toEqual(["仅整租"]);
+  expect(key.items.slice(0, 4).map(t => t.label)).toEqual(["两者都有", "仅买卖", "仅整租", "均未覆盖"]);
+  expect(new Set(key.items.slice(0, 4).map(t => t.fill)).size).toBe(4);
+  for (const item of key.items) {
+    expect(rendered).toContain(item.label);
+    expect(rendered).toContain(item.count);
+  }
+  expect(rendered).not.toContain("逐套挂牌");
+  expect(rendered.join(" ")).toContain("未包含自选通勤圈");
+  expect(rendered.join(" ")).toContain("OpenStreetMap");
 });
 
 test("分享视野恢复对应的覆盖视图和突出类别，忽略跨图例和未知参数", async ({ app: p }) => {

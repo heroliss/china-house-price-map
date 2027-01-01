@@ -1,6 +1,7 @@
 // Offline extraction of numeric offers from public, rendered listing cards.
 // Keep enough to check the arithmetic and source link. Do not ingest embedded
 // application state, agent profiles, phone numbers, descriptions or photos.
+const { areaCorrection } = require("./market-areas");
 const { normalizeCommName } = require("../../src/community_math");
 const { day, anjukeLink } = require("../../src/market_math");
 
@@ -29,6 +30,9 @@ function offerPage(html, record, code) {
   }
   const norm = normalizeCommName(record.name);
   const result = { district: record.d, plate: record.plate, n: record.name, id: root[2], sale: [], rent: [] };
+  const correction = areaCorrection(code, result.id);
+  if (correction && title.startsWith(`${record.name},${record.name}房源,${correction.address},`) &&
+      visibleText(s).includes(` ${record.name} ${correction.address} `)) result.address = correction.address;
   const years = /建造年代\s+((?:19|20)\d\d)年(?:\s*[-–至]\s*((?:19|20)\d\d)年)?/.exec(visibleText(s));
   if (years && +years[1] <= +(years[2] || years[1])) result.years = [+years[1], +(years[2] || years[1])];
   const cards = s.matchAll(/<a\b[^>]*class="ttfe-f-house-card (type-old-house|type-rental-house)\b[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g);
@@ -76,7 +80,7 @@ function rentProof(html, name, offer) {
   if (!name || !title.startsWith(name + "租房," + expected + ",") || !title.includes("幸福里")) return null;
   if (/已下架|已出租|已失效|已过期|已租出|暂不出租/.test(text)) return { id: offer.id, discard: "unavailable" };
   if (/合租|车位出租|短租|床位|隔断|次卧|主卧出租|分租|办公|写字楼|酒店式|商住两用|商铺/.test(text)) return null;
-  const m = /(?:^|\s)([1-9]\d{2,5}) 元\/月 [^ ]{1,14} 反馈 整租·(.{2,45}?) 房源发布机构 ([1-8])室(?:\d厅(?:\d卫)?|\d卫) 户型 (\d+(?:\.\d{1,2})?)㎡ 面积(?: |$)/.exec(text);
+  const m = /(?:^|\s)([1-9]\d{2,5}) 元\/月 (?:[^ ]{1,14} )?反馈 整租·(.{2,45}?) 房源发布机构 ([1-8])室(?:\d厅(?:\d卫)?|\d卫) 户型 (\d+(?:\.\d{1,2})?)㎡ 面积(?: |$)/.exec(text);
   if (!m || m[2] !== name) return null;
   const [amount, rooms, area] = [Number(m[1]), Number(m[3]), Number(m[4])];
   if (rooms !== offer.rooms || amount !== offer.amount || !(area >= 15 && area <= 600) ||

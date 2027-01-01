@@ -1,5 +1,5 @@
 /* globals marketBusy, marketCache, lastMicroPolySig, parcelDataVersion, directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
-  distanceRules, rulesForLink, commuteAnchor, inspectedFeature, activeColorConfig, colorScaleMode, getComputedStyle, activeId, svgToLonLat, svgToContent, svgCenterPoint */
+  scoutGroup, scoutKind, labelCfg, labelsVisible, layerPrefs, distanceRules, rulesForLink, commuteAnchor, inspectedFeature, activeColorConfig, colorScaleMode, getComputedStyle, activeId, svgToLonLat, svgToContent, svgCenterPoint */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
 
@@ -226,6 +226,42 @@ test("无需选择小区即可核对并分享视野，选择性锁定分档且�
   await p.fill("#search", "查无此地的测试");
   await p.locator("[data-clear-all]").click();
   expect(await p.evaluate(() => distanceRules.size)).toBe(0);
+});
+
+test("周边图例能分享具体类别，恢复时不覆盖本机标注设置，分类和筛选独立", async ({ app: p }) => {
+  await p.goto(base + "&nearby=transit&near=market.1200&owner=private");
+  await ready(p);
+  const rail = p.locator('#scoutKey button[data-symbol="subway"]');
+  await expect(rail).toBeVisible();
+  await rail.click();
+  await expect(rail).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator("#scoutLabel")).toContainText("地铁");
+  await p.locator("#scoutToggle").click();
+  await p.locator("#shareViewport").click();
+  await expect(p.locator("#viewShareRules")).toContainText("周边 · 地铁");
+  const share = new URL(await p.locator("#viewShareUrl").inputValue());
+  expect(share.searchParams.get("nearby")).toBe("transit.subway");
+  expect(share.searchParams.get("near")).toBe("market.1200");
+  expect(share.searchParams.has("owner")).toBe(false);
+  const local = JSON.stringify({ visible: false, visPoi: false });
+  await p.evaluate(value => localStorage.setItem("atlas-label-cfg-v1", value), local);
+  await p.goto(share.href);
+  await ready(p);
+  await expect(p.locator('#microPoiLayer [data-kind="subway"]').first()).toBeVisible();
+  expect(await p.locator('#microPoiLayer [data-kind="bus"]').count()).toBe(0);
+  expect(await p.evaluate(() => [scoutGroup, scoutKind, rulesForLink(), labelsVisible, labelCfg.visPoi]))
+    .toEqual(["transit", "subway", "market.1200", true, true]);
+  expect(await p.evaluate(() => localStorage.getItem("atlas-label-cfg-v1"))).toBe(local);
+  await p.goto(base + "&nearby=transit.market");
+  await ready(p);
+  expect(await p.evaluate(() => [scoutGroup, scoutKind, labelsVisible])).toEqual(["all", "", false]);
+  await p.goto(base + "&nearby=environment.railway");
+  await ready(p);
+  expect(await p.evaluate(() => [scoutKind, layerPrefs.lines])).toEqual(["railway", true]);
+  await p.goto(base + "&nearby=transit.bus&coverage=pairs");
+  await ready(p);
+  await expect(p.locator("#coverageLegend")).toBeVisible();
+  expect(await p.evaluate(() => scoutKind)).toBe("");
 });
 
 test("稳定度可持久化，锁定分档随分享链接恢复，异常参数不能进入地图", async ({ app: p }) => {

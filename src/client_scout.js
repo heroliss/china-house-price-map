@@ -201,7 +201,6 @@ function changeCoverageView(pairs) {
   for (const b of scoutNode("coverageViews").children) {
     b.setAttribute("aria-pressed", String((b.dataset.coverageView === "pairs") === pairs));
   }
-  scoutNode("coverageCriteria").hidden = !pairs;
   const type = pairs ? "买卖和整租明细" : "地图当前取值";
   scoutNode("coverageOrigins").setAttribute("aria-label", "按" + type + "分色，选择一项突出显示，再选取消");
   updateCoverageStatus();
@@ -219,7 +218,7 @@ function updateCoverageStatus() {
   if (!coverageOn()) return;
   const vb = visibleContentBounds();
   const inside = p => p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
-  let land = 0, buildings = 0, published = 0, total = 0, reviewed = 0;
+  let land = 0, buildings = 0, published = 0, total = 0, reviewed = 0, alsoObserved = 0;
   const counts = { trade: 0, offer: 0, reference: 0, estimate: 0, regional: 0, withheld: 0,
     paired: 0, saleOnly: 0, rentOnly: 0, neither: 0 };
   const mode = rentMap() ? "rent-" + rentLayout : "sale";
@@ -242,6 +241,7 @@ function updateCoverageStatus() {
     if (c._node && c._node.hasAttribute("data-cover-review") !== review) c._node.toggleAttribute("data-cover-review", review);
     if (!inside(c.cPt) || !parcelShown(c)) continue;
     if (review) reviewed++;
+    if (kind === "reference" && !rentMap() && HomeMarket.choose(c.market, null, "observed")) alsoObserved++;
     if (kind === "public") published++;
     else { counts[kind]++; total++; }
   }
@@ -251,6 +251,13 @@ function updateCoverageStatus() {
     { trade: "成交", offer: "逐套挂牌", reference: "平台参考" };
   const busy = marketBusy() || osmLoading;
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  const criteria = scoutNode("coverageCriteria");
+  const observedSales = counts.trade + counts.offer + alsoObserved;
+  const context = coveragePairs ?
+    `成交或挂牌 ${number(counts.paired + counts.saleOnly)} · 带日期和面积的整租 ${number(counts.paired + counts.rentOnly)}` :
+    alsoObserved ? `共 ${number(observedSales)} 处有成交或挂牌，其中 ${number(alsoObserved)} 处主价用平台参考` : "";
+  write(criteria, busy ? "" : context);
+  criteria.hidden = !context || busy || !total;
   const grid = scoutNode("coverageOrigins");
   if (!busy && !counts[coverageFocus]) coverageFocus = "";
   let selected = "";
@@ -296,23 +303,50 @@ function updateCoverageStatus() {
 
 // A price request can complete after the context tiles, even when the
 // visible tile IDs did not change. Refresh the hint without recounting paths.
+function coverageProblem(print = false) {
+  if (contextView.pending || osmLoading || (estateMapKey && estateLoading) || marketBusy()) {
+    return print ? "导出时尚未加载完，计数可能偏少" : "正在更新…";
+  }
+  if (marketOffline()) return print ? "部分小区样本未加载" : "部分小区样本未加载，可在小区列表中重试";
+  if (contextView.failed || osmUnavailable) return print ? "部分数据加载失败" : "部分数据加载失败，可点上方重试";
+  if (contextView.incomplete || (estateMapKey && (!estateStats || estatePartial))) return "部分记录暂缺，计数可能偏少";
+  if (osmPartial || contextView.partial) return print ? "当前范围仅显示部分数据" : "当前范围仅显示部分数据，请放大查看";
+  return "";
+}
+
 function updateCoverageHint() {
   if (!coverageOn()) return;
-  const busy = contextView.pending || osmLoading || (estateMapKey && estateLoading) || marketBusy();
   let hint = scoutNode("coverageBreakdown").hidden ? "" :
     coveragePairNote && (!coverageFocus || coverageFocus === "paired") ? coveragePairNote :
     coverageFocus ? "再次点选或按 Esc 恢复全部，列表不变" :
     scoutNode("coverageOrigins").hidden ? "按视野内代表点计数，空白处可能漏标" : "按视野内代表点计数，点上方类别突出显示";
-  if (busy) hint = "正在更新…";
-  else if (marketOffline()) hint = "部分小区样本未加载，可在小区列表中重试";
-  else if (contextView.failed || osmUnavailable) hint = "部分数据加载失败，可点上方重试";
-  else if (contextView.incomplete || (estateMapKey && (!estateStats || estatePartial))) hint = "部分记录暂缺，计数可能偏少";
-  else if (osmPartial || contextView.partial) hint = "当前范围仅显示部分数据，请放大查看";
+  hint = coverageProblem() || hint;
   const status = scoutNode("coverageStatus");
   if (status.textContent !== hint) status.textContent = hint;
 }
 
-function setScoutFilter(group, kind = "") {
+// 只分享视野里选中的公开设施类型。距离条件走独立的 near 参数。
+function sharedScout() {
+  if (coverageOn() || !fineModeEnabled || state.scale < osmThreshold() || scoutGroup === "all") return null;
+  if (scoutGroup === "none") return { key: "none", label: "隐藏周边" };
+  if (lineKind(scoutKind) ? !layerPrefs.lines : !isLabelCatVisible("poi")) return null;
+  return { key: [scoutGroup, scoutKind].filter(Boolean).join("."),
+    label: "周边 · " + (scoutKind ? ruleLabel(scoutKind) : scoutGroups[scoutGroup][0]) };
+}
+
+function openSharedScout(value) {
+  if (!value || value.length > 48 || !/^[a-zA-Z]+(?:\.[a-zA-Z]+)?$/.test(value)) return;
+  const [group, kind = ""] = value.split(".");
+  if (!Object.hasOwn(scoutGroups, group) || group === "all") return;
+  if (kind) {
+    const line = lineKind(kind);
+    const expected = line ? lineGroup(line.family) : Object.hasOwn(osmCatalog, kind) && osmCatalog[kind]?.group;
+    if (!expected || expected !== group) return;
+  }
+  setScoutFilter(group, kind, true);
+}
+
+function setScoutFilter(group, kind = "", fromLink = false) {
   scoutGroup = group;
   scoutKind = kind;
   if (lineKind(kind) && !layerPrefs.lines) {
@@ -323,7 +357,9 @@ function setScoutFilter(group, kind = "") {
     if (!labelsVisible) for (const key of Object.values(labelVisibility)) labelCfg[key] = false;
     labelsVisible = true;
     labelCfg.visPoi = true;
-    changeLabels();
+    // 分享链接只调整当前页面，保留下一次启动时的本机标注偏好。
+    if (fromLink) syncLabelPanelDOM();
+    else changeLabels();
   }
   closeFeature();
   refreshScoutPanel();

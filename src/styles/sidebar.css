@@ -404,7 +404,7 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 }
 .sampleCaption { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; font-size: 11.5px; color: var(--ink-muted); line-height: 1.45; }
 .sampleCaption button { flex-shrink: 0; min-height: 28px; padding-inline: 3px; }
-#sampleSummary { font-variant-numeric: tabular-nums; }
+#sampleSummary { font-variant-numeric: tabular-nums; white-space: pre-line; text-wrap: pretty; }
 #sampleStats { font-size: 11.5px; color: var(--brand-ink); }
 .nearHomes { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 0 11px; }
 .nearHomes summary { padding: 10px 0; font-weight: 650; color: var(--ink); cursor: pointer; }

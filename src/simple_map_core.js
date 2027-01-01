@@ -24,6 +24,7 @@ const CLIENT_FILES = [
   "client_labels.js",
   "client_shell.js",
   "client_share.js",
+  "client_export_png.js",
   "client_trends.js",
   "client_communities.js",
   "client_home_anchors.js",
@@ -474,7 +475,7 @@ ${readSources(STYLES)}
         <svg class="brandGlyph" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/><path d="M6 12 18 5.8 30 12 18 18.3Z" fill="#fff"/><path d="m6 18 12 6.3L30 18M6 24l12 6.2L30 24" stroke="#9ef3ce" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
         <div class="wordmark">
           <h1>${esc(config.title)}</h1>
-          <div class="brandMeta">数据快照 · ${esc(config.updateLine)}</div>
+          <div class="brandMeta" title="区域行情的快照日期。小区成交、挂牌和官方参考的日期见各自详情。">区域行情 · ${esc(config.updateLine)}</div>
         </div>
         <button type="button" class="brandGuideLink" data-guide aria-haspopup="dialog" title="查看地图用法、数据来源和估算说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.4 2.4 0 1 1 3.5 2.1c-.7.4-1.1.8-1.1 1.7"/><circle cx="12" cy="16.8" r="0.9" fill="currentColor" stroke="none"/></svg><span>读图指南</span></button>
       </div>
@@ -614,7 +615,7 @@ ${readSources(STYLES)}
         <button type="button" id="openLabelPanelFromMore" class="popJumpBtn"><span>标注大小与密度</span><span>调整 ›</span></button>
         <div class="popActionsGrid">
           <button class="toolBtn active" id="toggleFineMode" title="放大时自动展开区县、街道分片、小区地块与周边配套">街区/小区</button>
-          <button class="toolBtn" id="exportPng" title="导出当前地图高清PNG图片">导出图片</button>
+          <button class="toolBtn" id="exportPng" title="导出 PNG，含当前图例，省略自选点、自选通勤圈和外部道路底图">导出图片</button>
         </div>
         <div class="popDivider"></div>
         <div class="popLinksRow">
@@ -849,7 +850,7 @@ ${readSources(STYLES)}
           <button type="button" data-cover-kind="regional"><span>区域参考</span><b id="coverageRegional"></b></button>
           <button type="button" data-cover-kind="withheld"><span>暂不估价</span><b id="coverageWithheld"></b></button>
         </div>
-        <div id="coverageCriteria" hidden>买卖含成交或逐套挂牌，整租须有日期和面积</div>
+        <div id="coverageCriteria" hidden></div>
         <div class="coverageGrid coverageExtra">
           <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
           <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
@@ -1098,7 +1099,7 @@ ${readSources(STYLES)}
   <h2 id="viewShareTitle">分享当前视野</h2>
   <p id="viewShareCenter"></p>
   <p id="viewShareRules"></p>
-  <p id="viewShareDescription">链接含地图中心坐标、缩放、指标和周边条件。预算、自填信息及通勤设置不会写入。若地图中心是私人地址，请先移到附近街区。</p>
+  <p id="viewShareDescription">链接含地图中心坐标、缩放、指标、周边类型和距离条件。预算、自填信息及通勤设置不会写入。若地图中心是私人地址，请先移到附近街区。</p>
   <label id="viewShareLock"><input type="checkbox" checked> 在链接中锁定当前分档</label>
   <p id="viewShareLockHint" hidden></p>
   <input id="viewShareUrl" type="text" readonly aria-label="视野链接">
