@@ -70,6 +70,7 @@ const CLIENT_FILES = [
   "client_directory.js",
   "client_search.js",
   "client_lookup_details.js",
+  "client_project_notices.js",
   "client_home_lookup.js",
   "client_home_history.js",
   "client_gestures.js",
@@ -796,9 +797,11 @@ ${readSources(STYLES)}
       <section id="featureInfo" class="scoutSheet hudCard" tabindex="-1" aria-label="地图要素详情" hidden>
         <div class="scoutHead" id="featureHead"><span id="featureType"></span>
           <select id="stationRadius" aria-label="按本站直线距离筛小区" title="按本站直线距离筛小区，沿线切换车站时同步更新" hidden></select>
+          <button type="button" id="stationReturn" class="linkBtn" hidden></button>
           <button type="button" id="featureClose" class="linkBtn">关闭</button></div>
         <h3 id="featureTitle"></h3>
         <div id="stationTrip" hidden></div>
+        <div id="stationExits" hidden><div id="exitList"></div></div>
         <p id="featureSummary"></p>
         <div id="featureNearby"></div>
         <div class="scoutHead"><a id="featureSource" target="_blank" rel="noopener noreferrer">OSM 原记录 ↗</a>
@@ -1027,12 +1030,12 @@ ${readSources(STYLES)}
             <select id="leaseDays" class="layoutChoice" aria-label="整租房源标注日期范围" hidden></select>
           </div>
           <div id="parcelTally" hidden>
-            <b id="parcelSampled"></b><span id="parcelEstimated"></span>
+            <b id="parcelSampled"></b><button type="button" class="linkBtn" id="parcelEstimated" aria-controls="unpricedPanel" aria-expanded="false"></button>
             <button type="button" class="linkBtn" id="unpricedToggle" aria-controls="unpricedPanel" aria-expanded="false"></button>
           </div>
           <div id="parcelEvidence" hidden>
             <button type="button" id="parcelCheck"></button>
-            <span id="parcelRest"></span>
+            <button type="button" class="linkBtn" id="parcelRest" aria-controls="unpricedPanel" aria-expanded="false"></button>
           </div>
           <div id="unpricedPanel" hidden>
             <p id="unpricedNote"></p>
@@ -1161,6 +1164,8 @@ ${readSources(STYLES)}
         <button type="button" data-book="both" aria-pressed="false">买租都有</button>
       </div>
       <div class="lookupOptions">
+        <button type="button" class="miniBtn" id="lookupInfo" hidden>项目资料</button>
+        <select id="lookupSubject" aria-label="项目类型" hidden><option value="">全部类型</option></select>
         <select id="lookupPeriod" aria-label="查价成交时段" hidden><option value="">成交不限时段</option></select>
         <select id="lookupRooms" aria-label="查价户型" hidden><option value="">不限室数</option></select>
         <select id="lookupDays" aria-label="查价挂牌时段" hidden>
@@ -1358,6 +1363,7 @@ const detailSources = ${jsonForScript(config.detailSources || [])};
 const trendsUrl = ${jsonForScript(trendsUrl)};
 const streetPlatesUrl = ${jsonForScript(streetPlatesUrl)};
 const monthlyRentReports = ${jsonForScript(require("../data/area_rents.json"))};
+const allocationRefs = ${jsonForScript(require("../scripts/lib/allocation-notices").allocationNotices())};
 const homeSections = new Map(${jsonForScript([...require("../scripts/lib/home-anchors").homeSections])});
 const specialHomeIds = new Set(${jsonForScript(require("../data/home-markets/sz.json").homes
     .filter(h => h.program || h.village || h.usage).flatMap(h => h.ids))});
@@ -1365,7 +1371,7 @@ const osmCatalog = ${jsonForScript(require("./osm-catalog.json"))};
 const metroUrl = ${jsonForScript(config.metroUrl || "data/china_metro.json")};
 const projection = ${jsonForScript({ minX: projection.minX, minY: projection.minY, maxX: projection.maxX, maxY: projection.maxY, scale: projection.scale, ox: projection.ox, oy: projection.oy })};
 const mapBounds = ${jsonForScript(projection.projectedMapBounds)};
-const minScale = 0.72, maxScale = ${Number(config.maxScale || 2400)}, maxDetailLoadsPerPass = ${Number(config.maxDetailLoadsPerPass || 4)};
+const minScale = 0.72, maxScale = ${Number(config.maxScale || 7600)}, maxDetailLoadsPerPass = ${Number(config.maxDetailLoadsPerPass || 4)};
 
 ${readSources(CLIENT_FILES)}
 </script>

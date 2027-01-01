@@ -127,16 +127,20 @@ function scoutInView(vb) {
 
 // Keep the glyph on the physical point even when its text must move or disappear.
 // Category rotation prevents one abundant class (e.g. bus stops) from consuming the whole budget.
-function renderScoutMarkers(vb, placed, factor) {
+function renderScoutMarkers(vb, placed, factor, placePrices) {
   if (!isLabelCatVisible("poi") || scoutGroup === "none" || coverageOn()) {
     if (microPoiLayer.childElementCount) microPoiLayer.replaceChildren();
+    placePrices?.();
     return;
   }
   const focused = !!scoutKind || scoutGroup !== "all";
   const points = scoutInView(vb).points;
   const sets = new Map();
   const scale = state.scale;
-  const parts = [];
+  const parts = [], captions = [];
+  // On narrow maps, label the first few stations before prices and
+  // defer less important captions. A search for a single kind keeps priority.
+  const compact = placePrices && !scoutKind && scale >= 700 && viewMetrics().rect.width <= 700;
   const cap = Math.max(8, Math.round((focused ? 74 : scale >= 600 ? 24 : scale >= 270 ? 17 : 12) * factor));
   for (const p of points) {
     if (!scoutIncludes(p.kind) || (!focused && scale < p.st.min)) continue;
@@ -153,57 +157,81 @@ function renderScoutMarkers(vb, placed, factor) {
   const pad = getLabelCollisionPad(focused ? 2 : 5.5);
   const leftEdge = state.x + vb.minX * scale, rightEdge = state.x + vb.maxX * scale;
   const namedStops = new Map();
-  for (let i = 0; i < max && parts.length < cap; i++) {
-    for (const queue of queues) {
-      const p = queue[i];
-      if (!p || parts.length >= cap) continue;
-      const st = p.st;
-      const s = getLabelSMul("poi", { kind: p.kind }) * (focused ? 1.06 : 1);
-      const x = state.x + p.pt.x * scale, y = state.y + p.pt.y * scale;
-      const r = (focused ? 9.6 : 8.5) + (p.kind === "subway" ? 1.6 : p.kind === "exit" ? -.6 : 0);
-      const box = { minX: x - r * s - pad, maxX: x + r * s + pad, minY: y - r * s - pad, maxY: y + r * s + pad };
-      // The selected kind takes precedence at its actual location. When an
-      // exit is within a few pixels of a station, hide the covered dot for
-      // this frame only. Never let optional text hide a second station.
-      const blocks = b => !b.metroDot || b.metroDot !== p.mKey;
-      if (placed.some(b => !(scoutKind && b.metroDot) && blocks(b) && intersects(b, box))) continue;
-      if (scoutKind || p.mKey) {
-        for (const b of placed) {
-          if (b.metroDot && intersects(b, box)) b.covered = true;
+  function caption({ p, i, st, s, x, y, r, box, blocks }) {
+    const name = p.anonymous || (p.kind === "exit" && p.name === st.label) ? "" :
+      formatSmartBadgeName(focused ? facilityName(p) : p.name, focused ? 26 : 18);
+    const w = name ? Math.ceil(measureSvgTextPx(name, 10.4, 700)) + 5 : 0;
+    let side = 0;
+    // Keep both directions of a bus stop on the map without duplicating
+    // a long caption a few pixels away. The accessible name stays intact.
+    const stop = p.kind === "bus" && name && (p.name || name);
+    const duplicate = stop && namedStops.get(stop)?.some(pt => Math.hypot(pt.x - x, pt.y - y) <= 125 * s);
+    if (w && !duplicate && (focused || i < 8 || scale >= 640)) {
+      for (const dir of [1, -1]) {
+        const wider = { ...box };
+        if (dir === 1) wider.maxX += w * s;
+        else wider.minX -= w * s;
+        if (wider.minX < leftEdge || wider.maxX > rightEdge) continue;
+        if (!placed.some(b => b !== box && !b.covered && blocks(b) && intersects(b, wider))) {
+          Object.assign(box, wider);
+          side = dir;
+          break;
         }
       }
-      const name = p.anonymous || (p.kind === "exit" && p.name === st.label) ? "" :
-        formatSmartBadgeName(focused ? facilityName(p) : p.name, focused ? 26 : 18);
-      const w = name ? Math.ceil(measureSvgTextPx(name, 10.4, 700)) + 5 : 0;
-      let side = 0;
-      // Keep both directions of a bus stop on the map without duplicating
-      // a long caption a few pixels away. The accessible name stays intact.
-      const stop = p.kind === "bus" && name && (p.name || name);
-      const duplicate = stop && namedStops.get(stop)?.some(pt => Math.hypot(pt.x - x, pt.y - y) <= 125 * s);
-      if (w && !duplicate && (focused || i < 8 || scale >= 640)) {
-        for (const dir of [1, -1]) {
-          const wider = { ...box };
-          if (dir === 1) wider.maxX += w * s;
-          else wider.minX -= w * s;
-          if (wider.minX < leftEdge || wider.maxX > rightEdge) continue;
-          if (!placed.some(b => !b.covered && blocks(b) && intersects(b, wider))) {
-            Object.assign(box, wider);
-            side = dir;
-            break;
+    }
+    if (stop && side) {
+      if (!namedStops.has(stop)) namedStops.set(stop, []);
+      namedStops.get(stop).push({ x, y });
+    }
+    const symbol = scoutSymbol(st, r, true);
+    const label = side ? `<text class="microPoiTxt" x="${(r + 3) * side}" y="3.6" text-anchor="${side === 1 ? "start" : "end"}">${escapeHtml(name)}</text>` : "";
+    const left = -r - (side < 0 ? w : 0);
+    parts.push(`<g class="microPoiNode" aria-label="${escapeHtml(st.label + (name ? " · " + name : ""))}" role="img" data-kind="${p.kind}" data-poikey="${escapeHtml(p.key)}" transform="translate(${p.pt.x.toFixed(5)} ${p.pt.y.toFixed(5)}) scale(${(s / scale).toFixed(7)})"><rect class="microPoiBg" x="${left}" y="${-r}" width="${r*2+(side ? w : 0)}" height="${r*2}" rx="${r}"/>${symbol}${label}</g>`);
+  }
+  // Close exits often collide with station dots. Check a few candidates
+  // per turn on wide maps without giving up nearby stations or captions.
+  const next = queues.map(() => 0);
+  let progress = true, turn = 0;
+  while (progress && parts.length + captions.length < cap) {
+    if (compact && placePrices && (turn >= 4 || parts.length + captions.length >= cap * .55)) {
+      placePrices();
+      placePrices = null;
+    }
+    turn++;
+    progress = false;
+    for (const [index, queue] of queues.entries()) {
+      if (parts.length + captions.length >= cap) break;
+      const batch = focused && queue[0].kind === "exit" && !scoutKind && window.innerWidth > 700 ? 9 : 1;
+      const stopAt = Math.min(queue.length, max, next[index] + batch);
+      while (next[index] < stopAt) {
+        progress = true;
+        const i = next[index]++;
+        const p = queue[i];
+        const st = p.st;
+        const s = getLabelSMul("poi", { kind: p.kind }) * (focused ? 1.06 : 1);
+        const x = state.x + p.pt.x * scale, y = state.y + p.pt.y * scale;
+        const r = (focused ? 9.6 : 8.5) + (p.kind === "subway" ? 1.6 : p.kind === "exit" ? -.6 : 0);
+        const box = { minX: x - r * s - pad, maxX: x + r * s + pad, minY: y - r * s - pad, maxY: y + r * s + pad };
+        // The selected kind takes precedence at its actual location. When an
+        // exit is within a few pixels of a station, hide the covered dot for
+        // this frame only. Never let optional text hide a second station.
+        const blocks = b => !b.metroDot || b.metroDot !== p.mKey;
+        if (placed.some(b => !(scoutKind && b.metroDot) && blocks(b) && intersects(b, box))) continue;
+        if (scoutKind || p.mKey) {
+          for (const b of placed) {
+            if (b.metroDot && intersects(b, box)) b.covered = true;
           }
         }
+        placed.push(box);
+        const entry = { p, i, st, s, x, y, r, box, blocks };
+        if (compact && !["subway", "rail", "busHub", "airport"].includes(p.kind)) captions.push(entry);
+        else caption(entry);
+        renderedPoisByKey.set(p.key, p);
+        break;
       }
-      placed.push(box);
-      if (stop && side) {
-        if (!namedStops.has(stop)) namedStops.set(stop, []);
-        namedStops.get(stop).push({ x, y });
-      }
-      const symbol = scoutSymbol(st, r, true);
-      const label = side ? `<text class="microPoiTxt" x="${(r + 3) * side}" y="3.6" text-anchor="${side === 1 ? "start" : "end"}">${escapeHtml(name)}</text>` : "";
-      const left = -r - (side < 0 ? w : 0);
-      parts.push(`<g class="microPoiNode" aria-label="${escapeHtml(st.label + (name ? " · " + name : ""))}" role="img" data-kind="${p.kind}" data-poikey="${escapeHtml(p.key)}" transform="translate(${p.pt.x.toFixed(5)} ${p.pt.y.toFixed(5)}) scale(${(s / scale).toFixed(7)})"><rect class="microPoiBg" x="${left}" y="${-r}" width="${r*2+(side ? w : 0)}" height="${r*2}" rx="${r}"/>${symbol}${label}</g>`);
-      renderedPoisByKey.set(p.key, p);
     }
   }
+  placePrices?.();
+  for (const entry of captions) caption(entry);
   microPoiLayer.innerHTML = parts.join("");
 }

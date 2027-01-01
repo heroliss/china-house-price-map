@@ -373,7 +373,7 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .leaseWhen { font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--ink-muted); }
 .leaseWhen a { text-underline-offset: 2px; }
 #parcelTally:not([hidden]) {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 8px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 5px; margin-top: 8px;
   border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; line-height: 1.5;
   color: var(--ink-secondary); font-variant-numeric: tabular-nums;
 }
@@ -394,13 +394,14 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 #parcelCheck:not(:disabled)::after {
   content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
 }
-#unpricedToggle { min-height: 28px; padding: 2px; font: inherit; font-weight: 600; }
-#unpricedToggle:not(:disabled)::after {
+button[aria-controls="unpricedPanel"] { min-height: 32px; padding: 2px; border-radius: 6px; font: inherit; font-weight: 600; }
+button[aria-controls="unpricedPanel"]:not(:disabled)::after {
   content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 3px 3px 6px;
   border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
-#unpricedToggle[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: 0; }
-#unpricedToggle:disabled { color: var(--ink-muted); cursor: default; }
+button[aria-controls="unpricedPanel"][aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: 0; }
+button[aria-controls="unpricedPanel"]:disabled { color: var(--ink-muted); cursor: default; }
+button[aria-controls="unpricedPanel"][aria-expanded=true] { background: var(--brand-soft); }
 #unpricedPanel { border-left: 2px solid var(--line); margin: 2px 0 8px; padding-left: 7px; }
 #unpricedNote { font-size: 12px; color: var(--ink-secondary); margin: 4px; }
 .referenceList { max-height: min(32vh, 235px); overflow-y: auto; overscroll-behavior: contain; }
@@ -431,7 +432,7 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 @media (pointer: coarse) {
   .rentReferences summary { line-height: 2.5; }
   .rentReferences input[type="search"] { font-size: 16px; min-height: 40px; }
-  #unpricedToggle { min-height: 36px; }
+  button[aria-controls="unpricedPanel"], #parcelCheck { min-height: 38px; }
   .referenceList button { min-height: 44px; }
 }
 .sampleCaption { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; font-size: 11.5px; color: var(--ink-muted); line-height: 1.45; }
@@ -667,6 +668,8 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .partSales .offerRow small:last-child { background: transparent; color: var(--ink-secondary); margin: 0; padding: 2px 0; }
 .priceTrend { min-width: 0; padding-block: 3px; }
 .priceTrend svg { display: block; width: 100%; color: var(--brand-ink); margin-block: 6px; }
+.priorTrend { margin-block: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.priorTrend p { margin-block: 4px; font-size: 12px; color: var(--ink-secondary); line-height: 1.5; }
 .priceTrend text { font-size: 11px; fill: var(--ink-secondary); }
 .priceTrend dl { margin: 4px 0; display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
 .priceTrend dl div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }

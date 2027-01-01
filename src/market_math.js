@@ -279,19 +279,25 @@ const HomeMarket = (() => {
 
   // These are published neighbourhood reference prices, not individual
   // offers or transactions. The last period must be explicit on the page.
-  function validTrend(t, code) {
+  function validMonthly(t, code, history) {
     if (!reviewedCities.has(code) || !text(t?.name) || !text(t.zone) ||
         typeof t.id !== "string" || !/^\d{5,12}$/.test(t.id) || !day(t.at) ||
         typeof t.month !== "string" || !day(t.month + "-01") || !Array.isArray(t.points) ||
         t.points.length < 3 || t.points.length > 13 || t.value !== t.points.at(-1)) return false;
     const gap = (Number(t.at.slice(0, 4)) - Number(t.month.slice(0, 4))) * 12 +
       Number(t.at.slice(5, 7)) - Number(t.month.slice(5));
-    if (gap < 0 || gap > 1 || new Set(t.points).size < 2) return false;
+    if (new Set(t.points).size < 2) return false;
+    if (history ? gap < 2 || gap > 4 || t.points.length !== 13 || !text(t.address) : gap < 0 || gap > 1) return false;
     const prices = t.points;
     return prices.every((n, i) => positive(n) && within(n, code === "sz" ? 8000 : 1000, code === "sz" ? 300000 : 400000) &&
       (!i || (n <= prices[i - 1] * 1.6 && prices[i - 1] <= n * 1.6))) &&
       Math.max(...prices) <= Math.min(...prices) * 2.5;
   }
+
+  // An older series is for comparison only. Do not widen the window for
+  // current quotes or promote an archived row to the active price.
+  const validTrend = (t, code) => validMonthly(t, code, false);
+  const validPastTrend = (t, code) => validMonthly(t, code, true);
 
   // Anchor labels to the published last month. A client in another time
   // zone or reopening an old snapshot should see exactly the same dates.
@@ -306,7 +312,7 @@ const HomeMarket = (() => {
   }
 
   function trendUrl(t, code) {
-    return validTrend(t, code) ? `https://mfang.58.com/${trendCity(code)}/xinfang/xq${t.id}/fangjia/` : "";
+    return validTrend(t, code) || validPastTrend(t, code) ? `https://mfang.58.com/${trendCity(code)}/xinfang/xq${t.id}/fangjia/` : "";
   }
 
   function validCentanet(t, code) {
@@ -915,7 +921,7 @@ const HomeMarket = (() => {
           Object.keys(row).length !== 4 || !Object.keys(row.issues).length) return false;
       seen.add(row.id);
       for (const [kind, at] of Object.entries(row.issues)) {
-        if (!day(at) || !(kind === "ask" || kind === "rent" || kind === "datedRent" || kind === "noProject" ||
+        if (!day(at) || !(kind === "ask" || kind === "rent" || kind === "datedRent" || kind === "noProject" || kind === "contract" ||
             (["centanet", "tenure", "salePlace", "saleName", "phaseMix"].includes(kind) && code === "sz") ||
             (["ijSale", "ijArea", "ijRent", "ijPlace"].includes(kind) && agencyAreas.has(code)))) return false;
       }
@@ -967,7 +973,7 @@ const HomeMarket = (() => {
 
   // Only price-dispersion notices are scoped to a single channel.
   // Conflicting uses, places or names still disqualify the whole record.
-  const holdCategories = Object.freeze({ ask: "出售挂牌", rent: "整租挂牌", centanet: "中原成交",
+  const holdCategories = Object.freeze({ ask: "出售挂牌", rent: "整租挂牌", contract: "房天下签约", centanet: "中原成交",
     ijSale: "我爱我家买卖成交", ijRent: "我爱我家租赁签约" });
   function priceHolds(value) {
     return !!value && typeof value === "object" && !Array.isArray(value) &&
@@ -999,7 +1005,7 @@ const HomeMarket = (() => {
         !eligibleLookupName(h.name) || Object.keys(h).some(k => !directoryKeys.has(k) || !h[k])) return false;
     const held = h.held;
     if (held && (!priceHolds(held) || held.ask && (h.ask || h.xfl) || held.rent && (h.rent || h.layouts) ||
-        held.centanet && h.centanet || held.ijSale && h.ijSale || held.ijRent && h.ijRents)) return false;
+        held.contract && h.contract || held.centanet && h.centanet || held.ijSale && h.ijSale || held.ijRent && h.ijRents)) return false;
     const key = directoryNorm(h.name);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -1011,13 +1017,16 @@ const HomeMarket = (() => {
     return !h.rent || hasDates(h.rent);
   }
 
+  const validPoint = p => Array.isArray(p) && p.length === 2 && p.every(Number.isSafeInteger) &&
+    within(p[0], 7200000, 13600000) && within(p[1], 1500000, 5500000);
+
   function validRows(data, seen, from, end, directory = false) {
     const { code, city } = data;
     for (let i = from; i < end; i++) {
       const h = data.homes[i];
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
           (directory ? !validNameOnly(h, seen) : !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120) ||
-          !(h.deal || h.qDeal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.village || h.program || h.usage)) return false;
+          !(h.deal || h.qDeal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.pastTrend || h.village || h.program || h.usage)) return false;
       if (h.otherNames !== undefined && (directory || !Array.isArray(h.otherNames) || !h.otherNames.length ||
           h.otherNames.length > 80 || !h.otherNames.every((n, j) => eligibleLookupName(n) &&
             n !== h.name && (!j || h.otherNames[j - 1] < n)))) return false;
@@ -1027,6 +1036,9 @@ const HomeMarket = (() => {
       }
       if (h.board !== undefined && !validBoard(h.board, code)) return false;
       if (h.trend !== undefined && (h.usage || h.program || h.village || noEstimate(h.name) || !validTrend(h.trend, code))) return false;
+      if (h.pastTrend !== undefined && (directory || h.ids.length !== 1 || h.usage || h.program || h.village || h.trend ||
+        noEstimate(h.name) || !validPastTrend(h.pastTrend, code) ||
+        h.name.replace(/[ ·]/g, "") !== h.pastTrend.name.replace(/[ ·]/g, ""))) return false;
       if (h.centanet !== undefined && !validCentanet(h.centanet, code)) return false;
       if (h.ijSale !== undefined && !validAgency(h.ijSale, code, h.sk.split("|")[1])) return false;
       if (h.ijRents !== undefined && (!Array.isArray(h.ijRents) || !h.ijRents.length || h.ijRents.length > 6 ||
@@ -1082,9 +1094,11 @@ const HomeMarket = (() => {
       if (xflSaleCount(h.ask) || h.unphased?.some(xflSaleCount) || rentalGroups.some(q => !q.kfang && !hasDates(q))) {
         if (!id(h.xfl)) return false;
       } else if (h.xfl !== undefined) return false;
-      if (h.center !== undefined && (!Array.isArray(h.center) || h.center.length !== 2 ||
-          !h.center.every(Number.isSafeInteger) || !within(h.center[0], 7200000, 13600000) ||
-          !within(h.center[1], 1500000, 5500000))) return false;
+      if (h.center !== undefined && !validPoint(h.center)) return false;
+      // A project notice can point back to one public outline without
+      // populating the nearby price index or enabling price comparisons.
+      if (h.reviewPoint !== undefined && (directory || h.center || h.ids.length !== 1 ||
+          !(h.program || h.usage || h.village) || !validPoint(h.reviewPoint))) return false;
       if (h.usage !== undefined && (h.program || h.village || h.ids.length !== 1 || !validUsage(h.usage, code, h.ids[0]))) return false;
       if (h.program !== undefined && (code !== "sz" || !validProgram(h.program))) return false;
       if (h.village !== undefined) {
@@ -1574,6 +1588,6 @@ const HomeMarket = (() => {
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { codes: [...reviewedCities], holdCategories, priceHolds, roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, leaseSizes, layoutAreas, remoteLeaseArea, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { codes: [...reviewedCities], holdCategories, priceHolds, roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validPastTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, leaseSizes, layoutAreas, remoteLeaseArea, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

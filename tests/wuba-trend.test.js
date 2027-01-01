@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { reviewPages } = require("../scripts/review-home-pages");
 const { trendPrices } = require("../scripts/lib/home-samples");
-const { trendUrl, trendSeries } = require("../src/market_math");
+const { trendUrl, trendSeries, validTrend, validPastTrend, choose, coverage } = require("../src/market_math");
 
 const row = {
   code: "sz", district: "南山", name: "示范花园", plate: "蛇口", at: "2027-01-12T04:00:00Z",
@@ -68,4 +68,31 @@ test("拒绝月份断档、末期错价、用途不明及标题或位置有冲�
     { district: "罗湖" }, { plate: "南头" }, { code: "gz" }, { url: row.url + "?from=other" },
     { url: row.url.replace("/sz/", "/sh/") }, { url: row.url.replace("/xq", "/../xq") },
   ]) assert.throws(() => parse(page, patch), JSON.stringify(patch));
+});
+
+test("历史月表只作对照，要求唯一地块、准确地址及 36 个月完整原表", () => {
+  const prefix = Array.from({ length: 33 }, (_, i) => {
+    const month = new Date(Date.UTC(2024, 1 + i, 1));
+    return month.getUTCFullYear() + "年" + (month.getUTCMonth() + 1) + "月\n52500 元/㎡\n";
+  }).join("");
+  const full = page.replace("2026年11月", prefix + "2026年11月").split("示范花园周边小区")[0];
+  const parseHistory = (text, patch = {}) => reviewPages([{
+    ...row, at: "2027-04-01T01:00:00Z", historyOsm: 798, address: "示例路", ...patch,
+  }], () => text).out.get("monthly-history/sz.json")[0];
+  const r = parseHistory(full);
+  const [{ id, series }] = trendPrices([r], "sz", new Set(), true).values();
+  assert.equal(id, 798);
+  assert.equal(series.points.length, 13);
+  assert.equal(trendUrl(series, "sz"), row.url);
+  assert.ok(!validTrend(series, "sz") && validPastTrend(series, "sz"));
+  assert.throws(() => trendPrices([r], "sz"));
+  assert.throws(() => parseHistory(page));
+  assert.throws(() => parseHistory(full.replace("2024年6月", "2024年4月")));
+  for (const patch of [{ at: row.at }, { at: "2027-06-01T00:00:00Z" }, { historyOsm: 0 }, { address: "其他路" }]) {
+    assert.throws(() => parseHistory(full, patch));
+  }
+  const h = { pastTrend: series };
+  assert.equal(choose(h, null), null);
+  assert.equal(choose(h, null, "observed"), null);
+  assert.equal(coverage([{ market: h, estimated: true }], "two", "auto").trends, 0);
 });

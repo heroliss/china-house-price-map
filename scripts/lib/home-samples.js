@@ -11,7 +11,7 @@ const { validKfangRent } = require("./kfang-rentals");
 const { validKfangUnit } = require("./kfang-sales");
 const UnitSites = require("../../src/unit_sites");
 const { confirmedProject, checkProjectOutline, fangLocalName } = require("./project-sites");
-const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, saleEdition, validSaleGuide, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
+const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, validPastTrend, saleEdition, validSaleGuide, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
 
 const label = x => typeof x === "string" && x === x.trim() && x.length > 0 && x.length <= 64 && !/[|\p{Cc}]/u.test(x);
 
@@ -935,27 +935,30 @@ function boardPrices(rows, code) {
 // The figure at the top of a portal page can be different from its dated
 // series. Require both the explicitly dated last point and the matching
 // monthly summary. A publication month is not a listing or sale date.
-function trendPrices(facts, code, excluded = new Set()) {
+function trendPrices(facts, code, excluded = new Set(), history = false) {
   const index = new Map(), blocked = new Set(excluded), seen = new Set();
   for (const fact of facts) {
     const { name, district, zone, id, month, points, summary } = fact;
     const at = observedDate(fact.at);
     const t = { name, zone, id, month, points, value: Math.round(summary), at };
     assert.ok(code === fact.code && fact.slug === trendCity(code) && label(name) && label(district) && label(zone) &&
-      fact.residential === true && fact.tenure === 70 && Number.isFinite(summary) && validTrend(t, code),
+      fact.residential === true && fact.tenure === 70 && Number.isFinite(summary) && (history ?
+        Number.isSafeInteger(fact.historyOsm) && fact.historyOsm !== 0 && label(fact.address) &&
+          validPastTrend({ ...t, address: fact.address }, code) :
+        fact.historyOsm === undefined && validTrend(t, code)),
     "月度二手参考价缺少住宅用途、月份或有效价格");
     assert.ok(!seen.has(id), "重复的月度参考页");
     seen.add(id);
     if (noEstimate(name) || /写字楼|别墅|商务公寓|办公|商住|商业|酒店|厂房|产业园|商铺|车库|城中村|自建房/.test(name)) continue;
     const key = keyFor(district, name, code);
     if (index.has(key)) blocked.add(key);
-    index.set(key, t);
+    index.set(key, history ? { id: fact.historyOsm, series: { ...t, address: fact.address } } : t);
   }
   for (const key of blocked) index.delete(key);
   return index;
 }
 
-function linkMarket(homes, scale, { checks, notices, records, quarter, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, spellings, aliases = new Map(), combined = new Map() }) {
+function linkMarket(homes, scale, { checks, notices, records, quarter, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, pastTrends, spellings, aliases = new Map(), combined = new Map() }) {
   const result = [];
   const occupied = new Set(homes.map(h => h.sk.split("|")[1] + "|" + h.norm));
   for (const { sk, norm, points } of homes) {
@@ -1021,6 +1024,10 @@ function linkMarket(homes, scale, { checks, notices, records, quarter, contracts
     const roomGroup = sharedRooms?.get(k);
     const shared = ids.length === 1 && !program && !special && roomGroup?.name === name ? roomGroup.shared : null;
     const trend = !village && !program && !special && !noEstimate(name) ? original(trends) : null;
+    const historicalSeries = pastTrends?.get(k);
+    const pastTrend = !trend && !village && !program && !special && !noEstimate(name) && ids.length === 1 &&
+      ids[0] === historicalSeries?.id && name.replace(/[ ·]/g, "") === historicalSeries.series.name.replace(/[ ·]/g, "") ?
+      historicalSeries.series : null;
     let independent = !noEstimate(name) && agency?.get(k);
     const address = addresses?.get(k);
     if (!independent && address && address.name === name && ids.length === 1 &&
@@ -1048,9 +1055,10 @@ function linkMarket(homes, scale, { checks, notices, records, quarter, contracts
       }
       if (Object.keys(issues).length) notices.push({ id: ids[0], sk, name, issues });
     }
-    if (!deal && !qDeal && !contract && !trade && !independent && !guide && !saleGuide && !offer && !shared && !board && !trend && !village && !program && !special) continue;
+    if (!deal && !qDeal && !contract && !trade && !independent && !guide && !saleGuide && !offer && !shared && !board && !trend && !pastTrend && !village && !program && !special) continue;
     const h = { sk, name, ids, ...(deal ? { deal } : {}), ...(qDeal ? { qDeal } : {}), ...(contract ? { contract } : {}),
       ...(trade ? { centanet: trade } : {}), ...independent, ...(board ? { board } : {}), ...(trend ? { trend } : {}), ...offer,
+      ...(pastTrend ? { pastTrend } : {}),
       ...(shared ? { shared } : {}), ...(other ? { offerName: a.source } : {}), ...(guide ? { guide } : {}),
       ...(saleGuide ? { saleGuide } : {}), ...(village ? { village } : {}), ...(program ? { program } : {}),
       ...(special ? { usage: special.reference } : {}) };
@@ -1068,6 +1076,7 @@ function linkMarket(homes, scale, { checks, notices, records, quarter, contracts
       });
     }
     if (needsCenter(h)) h.center = center.row.slice(0, 2);
+    else if (h.ids.length === 1 && (h.usage || h.program || h.village)) h.reviewPoint = center.row.slice(0, 2);
     result.push(h);
   }
   return result.sort((a, b) => a.ids[0] - b.ids[0]);

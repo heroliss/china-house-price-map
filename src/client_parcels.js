@@ -196,8 +196,13 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
   const parts = [];
   const usedNorms = new Set(pinNormSet);
 
-  for (let i = 0; i < cands.length && parts.length < maxLabels; i += 1) {
-    const c = cands[i].c;
+  // Reserve the normal single-line placements first. In narrow gaps a
+  // second pass can still show the name and the full value on two lines.
+  const deferred = [];
+  for (let i = 0; i < cands.length + deferred.length && parts.length < maxLabels; i += 1) {
+    const stacked = i >= cands.length;
+    const candidate = stacked ? deferred[i - cands.length] : cands[i];
+    const { c, spanPx } = candidate;
     const norm = c._norm;
     if (norm && usedNorms.has(norm)) continue;
     const cleanN = formatSmartBadgeName(c.name, 26, c.dist?.city || "");
@@ -210,31 +215,39 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     if (!fullTxt) continue;
     let badge = priceBadge(partsForBadge, c);
     let added = badge?.width || 0;
-    let w = Math.ceil(measureSvgTextPx(fullTxt, 10, 780) + 10) + added;
-    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: homeIsSample(c) }) : 1;
+    const { title, amount } = partsForBadge;
+    const width = text => Math.ceil(measureSvgTextPx(text, 10, 780) + 10);
+    const textWidth = width(stacked ? amount : fullTxt);
+    const titleWidth = stacked ? width(title) : 0;
+    const halfHeight = stacked ? 14.5 : 7.8;
+    let w = Math.max(titleWidth, textWidth + added);
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx, isMatched: homeIsSample(c) }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
-    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 7.8 * sMul - pad, maxY: sy + 7.8 * sMul + pad };
+    const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - halfHeight * sMul - pad, maxY: sy + halfHeight * sMul + pad };
     const collides = b => box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY;
     if (placedBoxes.some(collides)) {
-      // In automatic mode a badge should not displace an otherwise legible price.
-      if (!badge || labelCfg.origin !== "auto") continue;
-      w -= added;
-      box.minX += added / 2 * sMul;
-      box.maxX -= added / 2 * sMul;
-      badge = null;
-      added = 0;
-      if (placedBoxes.some(collides)) continue;
+      if (badge && labelCfg.origin === "auto") {
+        w = Math.max(titleWidth, textWidth);
+        box.minX = sx - (w / 2) * sMul - pad;
+        box.maxX = sx + (w / 2) * sMul + pad;
+        badge = null;
+        added = 0;
+      }
+      if (placedBoxes.some(collides)) {
+        if (!stacked && title && amount && !ref && state.scale >= 700 && spanPx >= 22) deferred.push(candidate);
+        continue;
+      }
     }
     placedBoxes.push(box);
     if (norm) usedNorms.add(norm);
-    const labelMarkup = badgeLabel(partsForBadge, "compLabelVal");
-    parts.push(
-      '<g class="compLabelNode' + (ref ? " reference" : homeIsSample(c) ? " matched" : homeIsRegional(c) ? " regional" : "") + '" data-compkey="' + escapeHtml(c.key) + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
-      '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-7.8" width="' + w + '" height="15.6" rx="4"></rect>' +
-      originMarkup(badge, -w / 2 + 1.5, 0) +
-      '<text class="compLabelTxt" x="' + (added / 2) + '" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
-    );
+    const text = stacked ? `${escapeHtml(title)} <tspan x="${added / 2}" y="10" class="compLabelVal">${escapeHtml(amount)}</tspan>` :
+      badgeLabel(partsForBadge, "compLabelVal");
+    const style = ref ? " reference" : homeIsSample(c) ? " matched" : homeIsRegional(c) ? " regional" : "";
+    const origin = originMarkup(badge, -(textWidth + added) / 2 + 1.5, stacked ? 6.6 : 0);
+    parts.push(`<g class="compLabelNode${style}${stacked ? " twoRow" : ""}" data-compkey="${escapeHtml(c.key)}" transform="translate(${c.cPt.x.toFixed(5)} ${c.cPt.y.toFixed(5)}) scale(${nodeScale.toFixed(7)})">
+      <rect class="compLabelBg" x="${-w / 2}" y="${-halfHeight}" width="${w}" height="${halfHeight * 2}" rx="4"></rect>
+      ${origin}<text class="compLabelTxt" x="${stacked ? 0 : added / 2}" y="${stacked ? -3 : 3.4}" text-anchor="middle">${text}</text></g>`);
   }
   compoundLabelLayer.innerHTML = parts.join("");
 }
@@ -407,7 +420,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     }
   }
   // A selected category leads the label queue. In the overview homes have priority.
-  if (scoutGroup === "all") renderCompoundParcelLabels(vb, inv, placedPoiBoxes, budgetFactor);
-  renderScoutMarkers(vb, placedPoiBoxes, budgetFactor);
-  if (scoutGroup !== "all") renderCompoundParcelLabels(vb, inv, placedPoiBoxes, budgetFactor);
+  const placePrices = () => renderCompoundParcelLabels(vb, inv, placedPoiBoxes, budgetFactor);
+  if (scoutGroup === "all") placePrices();
+  renderScoutMarkers(vb, placedPoiBoxes, budgetFactor, scoutGroup === "all" ? null : placePrices);
 }

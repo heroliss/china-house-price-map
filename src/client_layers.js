@@ -199,7 +199,8 @@ function visibleParcels(vb = visibleContentBounds()) {
   if (lastParcelView?.signature === signature) return lastParcelView;
   const compounds = [], pins = [], seen = new Set(), repeatedSamples = [];
   const saleHistory = sampleMetric() === "resale";
-  const unpricedList = [], guideList = [], signed = [], references = new Set();
+  const unpricedList = [], estimatedList = [], restList = [];
+  const guideList = [], signed = [], references = new Set();
   let outlines = 0, withheld = 0, sampledOutlines = 0, checkedOutlines = 0;
   const inside = p => p && p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
   if (enabled) {
@@ -225,7 +226,8 @@ function visibleParcels(vb = visibleContentBounds()) {
         // supplies the displayed price when both are available.
         if (saleHistory ? HomeMarket.choose(c.market, null, "observed") :
           rentMap() && HomeMarket.hasDates(rentalOffer(c.market))) checkedOutlines++;
-      }
+        else restList.push(c);
+      } else estimatedList.push(c);
       if (!c.dist || !parcelShown(c)) continue;
       // One listing may cover multiple separate OSM ways. Paint all, count once.
       const item = c.matchedItem || c.fangQuote;
@@ -244,7 +246,7 @@ function visibleParcels(vb = visibleContentBounds()) {
       if (scopeAllowsPins() && inside(pin.pt) && !seen.has(pin.key)) pins.push(pin);
     }
   }
-  lastParcelView = { signature, compounds, pins, outlines, guideList, signed, unpricedList,
+  lastParcelView = { signature, compounds, pins, outlines, guideList, signed, unpricedList, estimatedList, restList,
     unpriced: unpricedList.length, withheld, sampledOutlines, checkedOutlines, repeatedSamples };
   return lastParcelView;
 }

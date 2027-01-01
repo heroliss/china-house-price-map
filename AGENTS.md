@@ -10,7 +10,7 @@
 | 城市、区县、板块、地块和标注 | `generate_china_map.js`、`src/client_viewport.js`、`client_streets.js`、`client_parcels.js`、`client_labels.js` |
 | 色阶、估算、筛选和指标 | `src/atlas_math.js`、`client_layers.js`、`client_scale.js`、`client_filters.js` |
 | 搜索、选中与分享 | `src/client_search.js`、`client_osm.js`、`client_xiaoqu_advisor.js`、`client_share.js`、`client_export_png.js` |
-| 小区查价 | `src/client_home_lookup.js`、`src/client_lookup_details.js`、`src/unit_sites.js`、`src/styles/lookup.css`、`scripts/lib/home-lookup.js`、`scripts/lib/market-files.js` |
+| 小区查价 | `src/client_home_lookup.js`、`src/client_lookup_details.js`、`src/client_project_notices.js`、`src/unit_sites.js`、`src/styles/lookup.css`、`scripts/lib/home-lookup.js`、`scripts/lib/market-files.js` |
 | 官方历史表 | `src/home_history.js`、`src/client_home_history.js`、`src/styles/home_history.css`、`scripts/import-home-history.js`、`scripts/lib/verify-home-history.js` |
 | 小区数据接入 | [维护说明](docs/HOME_DATA.md)、`scripts/import-home-markets.js`、`scripts/lib/home-samples.js`、`scripts/lib/verify-home-markets.js` |
 | 小区取值、对比与核查 | `src/market_math.js`、`client_home_market.js`、`client_home_evidence.js`、`client_home_reference.js`、`client_nearby_homes.js`、`scripts/lib/home-coverage.js` |
@@ -25,7 +25,8 @@
 
 - 改源码后生成 `index.html`、`china.html`、城市群跳转页、海报和 `data/layers/`。不要直接修改生成文件。JS 片段最终共享一个经典脚本作用域，新增模块要登记顺序。
 - 样本、上级数据和估算分开标识。颜色、标注、筛选、列表、详情应使用同一口径。网络失败时保留有效旧值及其日期，缺值不填 0。切换选择后丢弃迟到的请求。
-- 成交、逐套挂牌、小区平台参考、专项表和估算分开。跨平台同一成交不累加。先筛真实日期和面积，再选主值并核对门槛。未标租法的签约只单列。改分片同步浏览器校验、离线检查、城市表和验收用例。
+- 整租增量先用 `scripts/merge-home-leases.js` 在新目录核对安居客和 58 同城的房源编号。该目录只含这两个来源，保留其他输入。
+- 成交、逐套挂牌、小区平台参考、历史月表、专项资料和估算分开。`pastTrend` 不参与当前价格，`reviewPoint` 只供定位核对。跨平台同一成交不累加。先筛真实日期和面积，再选主值并核对门槛。未标租法的签约只单列。改分片同步浏览器校验、离线检查、城市表和验收用例。
 - 临近筛选、对比和 CSV 共用距离依据。车站、出入口与轨道线分开。缺少分片不应判为远离风险。设施位置只能作为核查线索。自选点只保留在本页，避免把坐标或报价放入分享链接。
 - 地图投影使用 GCJ-02，OSM 分片使用 WGS84。坐标只转换一次。保留来源署名和许可。价格、行政区和公开地块分别维护。
 - 无价地块和楼栋只参与覆盖图及视觉避让。分开处理区域均价、房屋报价、公共统计和原币屋苑记录。改智能分档时核对小幅平移、关闭稳定度、锁定及分享恢复。

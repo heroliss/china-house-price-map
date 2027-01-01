@@ -60,7 +60,9 @@ node scripts/update-weekly-data.js --public-markets
 
 [小区数据维护](HOME_DATA.md)说明本地输入、复核、试导入和异常处理。`data/home-markets` 和 `data/home-lookup` 按城市成对保存，独立于周更。试导入的补充目录位于 `候选目录/lookup/`。更新前后核对各城的成交、逐套挂牌、有日期整租、合租单间和买租交集，另外检查只含年度参考或用途说明的条目。`npm run test:ui -- home-market.spec.js lookup.spec.js special.spec.js history.spec.js` 覆盖真实分片、筛选、分享、签约目录、历史对照、CSV、失败重试和跨城切换。`npm run check` 还会核对小区编号、位置索引和六份历史资料的版本与摘要。
 
-查价链接中的 `band=0…4` 按面积递增，`review=village|program|usage` 分别选择城中村、保障项目或项目核查。整租只有指定室数才能按面积查。`undated=1` 只用于未标日期的整租。官方历史资料使用独立链接，如 `?history=sz-sale-2021&entry=200`，不将查询词、个人坐标和报价放入链接。
+更新价格匹配或来源时，保留已验证的输入目录，把补充记录合并到另一份副本。先比较房源编号、项目归属和日期，再按同一视野逐项核对成交、挂牌、未标日期、估算、待核对和历史资料。新增记录不能覆盖同城的完整旧批次。重新生成前先运行 `node --test tests/wuba-trend.test.js tests/home-market.test.js`，生成后可用 `npm run test:ui -- tests/browser/home-market.spec.js tests/browser/rail.spec.js tests/browser/special.spec.js` 复测。
+
+查价链接中的 `band=0…4` 按面积递增，`kind=notice` 单列项目资料，配合 `review=village|program|usage|operation` 可选城中村、保障项目、项目核查或运营报告。整租只有指定室数才能按面积查。`undated=1` 只用于未标日期的整租。官方历史资料使用独立链接，如 `?history=sz-sale-2021&entry=200`，不将查询词、个人坐标和报价放入链接。
 
 ### 分项维护
 

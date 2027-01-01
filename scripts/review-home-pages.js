@@ -173,7 +173,7 @@ function reviewPages(rows, readPage, prices) {
     }
     if (url.startsWith("https://mfang.58.com/")) {
       const info = wubaTrend(row, readPage);
-      const file = `monthly/${code}.json`;
+      const file = `${info.historyOsm ? "monthly-history" : "monthly"}/${code}.json`;
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
       continue;

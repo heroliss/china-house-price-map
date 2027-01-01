@@ -349,7 +349,10 @@ function sampleTag(s) {
 // The list deduplicates by development and may have point-only entries.
 function outlineCoverage(view) {
   if (!view?.outlines) return "";
-  const { outlines, unpriced, withheld, sampledOutlines: samples } = view;
+  const { outlines, unpriced, withheld, sampledOutlines: samples, checkedOutlines: checked } = view;
+  const primary = rentMap() ? "有日期的挂牌" : "成交或逐套挂牌";
+  const secondary = rentMap() ? "挂牌未标日期" : "仅平台参考";
+  const sources = samples && !roomMap() ? `，${primary} ${checked} 处，${secondary} ${samples - checked} 处` : "";
   const ratio = Math.round(100 * samples / outlines);
   const estimated = outlines - samples - unpriced;
   const why = withheld ? "含 " + withheld + " 处单栋、宿舍、专项住房、混合用途或城中村等，缺少适用价格时只显示轮廓。" : "";
@@ -361,7 +364,7 @@ function outlineCoverage(view) {
   const note = duplicates.length ? `<p>同一小区跨多个地块。列表已去掉 ${duplicates.length} 处重复样本${where}，地图保留所有轮廓。</p>` : "";
   return `<div class="outlineStats">
     <b>视野住宅轮廓 · ${outlines} 处</b>
-    <p>${samples} 处有样本（${ratio}%），${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${size}${why}</p>
+    <p>${samples} 处有样本（${ratio}%）${sources}。${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${size}${why}</p>
     <p>按地块代表点统计轮廓。列表略去暂无价格的地块，按小区去重，也可能包含仅有坐标的样本。</p>${note}
   </div>`;
 }

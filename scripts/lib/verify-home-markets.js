@@ -33,12 +33,12 @@ function assertPublicFields(doc) {
   only(doc, "schema code city osm period qPeriod notices homes lookup token");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
-    only(note.issues, "ask rent datedRent tenure salePlace saleName phaseMix noProject centanet ijSale ijArea ijRent ijPlace");
+    only(note.issues, "contract ask rent datedRent tenure salePlace saleName phaseMix noProject centanet ijSale ijArea ijRent ijPlace");
   }
   only(doc.period, "start end last");
   only(doc.qPeriod, "start end last districts");
   for (const h of doc.homes) {
-    only(h, "name sk ids center xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased held otherNames");
+    only(h, "name sk ids center reviewPoint xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend pastTrend recent village program usage partSales unphased held otherNames");
     if (h.held !== undefined) {
       assert.ok(!h.ids && HomeMarket.priceHolds(h.held), "价格暂缓说明仅限查价补充目录");
       only(h.held, Object.keys(HomeMarket.holdCategories).join(" "));
@@ -46,6 +46,7 @@ function assertPublicFields(doc) {
     for (const part of h.partSales || []) only(part, "name count channels value meanArea");
     only(h.usage, "kind note source url location");
     only(h.trend, "name zone id month points value at");
+    only(h.pastTrend, "name zone id month points value at address");
     only(h.board, "value date at slug rank");
     for (const g of h.ijRents || []) only(g, "name slug option rooms value count meanArea first last at");
     for (const [source, fields] of [["centanet", "slug page option"], ["contract", "id more"], ["ijSale", "slug option place"]]) {
@@ -209,9 +210,10 @@ function verifyHomeMarkets(root, json, osm) {
         assert.ok(h.board.at <= now, "小区榜单核对日期异常");
         linked.add(["board", code, h.board.slug, h.board.date, h.board.rank].join("/"));
       }
-      if (h.trend) {
-        assert.ok(h.trend.at <= now, "月度参考核对日期异常");
-        linked.add("monthly/" + code + "/" + h.trend.id);
+      const monthly = h.trend || h.pastTrend;
+      if (monthly) {
+        assert.ok(monthly.at <= now, "月度参考核对日期异常");
+        linked.add("monthly/" + code + "/" + monthly.id);
       }
       for (const group of [h.ijSale, ...h.ijSale?.bands || [], h.ijSale?.quarter, ...h.ijSale?.quarter?.bands || []]) if (group?.place) {
         assert.ok(group.place.at <= now, "成交位置核对日异常");
@@ -285,6 +287,8 @@ function verifyHomeMarkets(root, json, osm) {
       assert.deepEqual(points.map(p => p.row[3]).sort((a, b) => a - b), h.ids, "地块编号不符 " + h.name);
       assert.deepEqual(h.center, HomeMarket.needsCenter(h) ? center.row.slice(0, 2) : undefined,
         "周边估算样本坐标有误 " + h.name);
+      const locateOnly = !h.center && h.ids.length === 1 && (h.usage || h.program || h.village);
+      assert.deepEqual(h.reviewPoint, locateOnly ? center.row.slice(0, 2) : undefined, "项目资料坐标有误 " + h.name);
       expected.delete(key);
     }
     assert.equal(expected.size, 0, "无法匹配区内地块 " + city + " " + [...expected.keys()].slice(0, 3).join(" "));

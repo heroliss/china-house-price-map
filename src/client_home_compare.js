@@ -24,7 +24,7 @@ function comparisonCandidate(r) {
     sk: comp?.market?.sk, ijRents: comp?.market?.ijRents,
     quarter: comp?.market?.quarterKey === HomeMarket.saleQuarter.key ? HomeMarket.saleQuarter.label : "",
     windowLabel: comp?.market?.windowLabel, windowEnd: comp?.market?.windowEnd,
-    trend: comp?.market?.trend, guide: comp?.market?.guide, saleGuide: comp?.market?.saleGuide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
+    trend: comp?.market?.trend, pastTrend: comp?.market?.pastTrend, guide: comp?.market?.guide, saleGuide: comp?.market?.saleGuide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
     usage: comp?.market?.usage, program: comp?.market?.program, village: comp?.market?.village,
     wide: HomeMarket.wideSpread(comp?.market, comp?.fangQuote?.p ?? comp?.fangQuote?.price),
     url: priceLink(comp, item) || boardUrl(slug), channel: comp ? priceChannel(comp) : "房天下",
@@ -172,6 +172,8 @@ function comparedHomeRows() {
     [fmt(h.wide.min) + "–" + fmt(h.wide.max) + " 元/㎡", spreadHint(h.wide)] : ["—"]]);
   if (homes.some(h => h.trend)) rows.push(["58 二手月均参考", h =>
     h.trend ? [fmt(h.trend.value) + " 元/㎡", h.trend.month + " · " + trendChange(h.trend)] : ["—"]]);
+  if (homes.some(h => h.pastTrend)) rows.push(["历史月均 · 58 同城", h =>
+    h.pastTrend ? [fmt(h.pastTrend.value) + " 元/㎡", h.pastTrend.month + " · 仅供对照"] : ["—"]]);
   if (homes.some(h => h.listing)) rows.push(["另按周边挂牌估算", h =>
     h.listing ? ["≈ " + fmt(h.listing) + " 元/㎡"] : ["—"]]);
   if (homes.some(h => h.ijRents)) rows.push(["我爱我家租赁签约", h =>

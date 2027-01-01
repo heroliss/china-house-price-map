@@ -98,6 +98,7 @@ test("视野样本按地块去重，成交阈值、挂牌切换及来源导出�
     verified: directoryItems.filter(s => s.market?.ask).length,
     observed: directoryItems.filter(s => s.market?.deal || s.market?.contract || s.market?.centanet || s.market?.ask).length,
     observed3: directoryItems.filter(s => ["deal", "contract", "centanet", "ask"].some(k => s.market?.[k]?.count >= 3)).length,
+    checked: visibleParcels().checkedOutlines,
     outlines: visibleParcels().outlines, covered: visibleParcels().sampledOutlines, missing: visibleParcels().unpriced,
   }));
   expect(before.direct).toBeGreaterThan(120);
@@ -124,6 +125,8 @@ test("视野样本按地块去重，成交阈值、挂牌切换及来源导出�
   const all = breakdown.locator(".outlineStats");
   await expect(all).toContainText(before.outlines + " 处");
   await expect(all).toContainText(before.covered + " 处有样本");
+  await expect(all).toContainText("成交或逐套挂牌 " + before.checked + " 处");
+  await expect(all).toContainText("仅平台参考 " + (before.covered - before.checked) + " 处");
   await expect(all).toContainText(before.missing + " 处暂无价格");
   expect(before.outlines).toBeGreaterThan(before.total);
   expect(before.covered).toBeGreaterThan(120);
@@ -633,6 +636,38 @@ test("样本分片损坏时保留原有房价，重试仅请求缺失的城市�
   await expect(p.locator("#retryHomes")).toBeHidden();
 });
 
+test("逐块复核估算、平台参考和未标日期的挂牌，切换名单不影响筛选或小区去重", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 680 });
+  for (const rent of [false, true]) {
+    await ready(p, url + (rent ? "&metric=estRent&layout=two" : "&metric=resale"));
+    const stats = () => p.evaluate(() => {
+      const v = visibleParcels();
+      return [v.outlines - v.sampledOutlines - v.unpriced, v.sampledOutlines - v.checkedOutlines,
+        v.unpriced, directoryItems.length];
+    });
+    const before = await stats();
+    expect(Math.min(...before)).toBeGreaterThan(0);
+    const list = p.locator("#unpricedList");
+    const keys = ["parcelEstimated", "parcelRest", "unpricedToggle"];
+    for (const [i, key] of keys.entries()) {
+      const button = p.locator("#" + key);
+      await button.press("Enter");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(list).toHaveAttribute("aria-labelledby", key);
+      await expect(list.locator("button")).toHaveCount(before[i]);
+      expect(await stats()).toEqual(before);
+      if (i === 1) await expect(p.locator("#unpricedNote")).toContainText(rent ? "未标日期" : "平台参考价");
+    }
+    await list.locator("button").first().press("Escape");
+    await expect(p.locator("#unpricedToggle")).toBeFocused();
+    await p.locator("#parcelEstimated").click();
+    const first = list.locator("button").first();
+    const name = await first.locator("span").textContent();
+    await first.click();
+    await expect(p.locator("#focusedCommunity")).toContainText(name);
+  }
+});
+
 test("未定价轮廓可用键盘查看，分期明细独立显示和比较，不冒充小区均价", async ({ app: p }) => {
   await ready(p);
   const toggle = p.locator("#unpricedToggle");
@@ -918,6 +953,37 @@ test("58 月均价格序列和单价可查、可导出，未披露的样本数�
   expect(label.join(" ")).toContain(t.month);
 });
 
+test("只有历史月均的地块保留估算口径，走势图、对比及 CSV 单独标示日期", async ({ app: p }) => {
+  await ready(p);
+  const picked = await p.evaluate(() => {
+    const c = visibleParcels().estimatedList.find(t => t.market?.pastTrend);
+    return c && { id: c.osmId, name: c.name, prior: c.market.pastTrend };
+  });
+  expect(picked).toBeTruthy();
+  const t = picked.prior;
+  const rows = await exportList(p);
+  const row = rows.find(r => r["小区"] === picked.name);
+  expect(row["历史月均(元/㎡)"]).toBe(String(t.value));
+  expect(row["历史月均截止月"]).toBe(t.month);
+  expect(row["历史月均地址"]).toBe(t.address);
+  expect(row["历史月度单价(元/㎡)"].split(" / ")).toHaveLength(13);
+  expect(row["历史月均来源"]).toBe(`https://mfang.58.com/sz/xinfang/xq${t.id}/fangjia/`);
+  expect([row["二手样本数"], row["58 二手月均(元/㎡)"], row["参考月份"]]).toEqual(["", "", ""]);
+  await choose(p, "direct");
+  expect(await p.evaluate(name => directoryItems.some(d => d.name === name), picked.name)).toBe(false);
+  await ready(p, url + "&region=" + encodeURIComponent("深圳市|南山区") + "&osm=" + picked.id);
+  const card = p.locator("#focusedCommunity");
+  const archive = card.locator(".priorTrend");
+  await expect(archive).toContainText("仅作历史对照");
+  await expect(archive).toContainText(t.address);
+  await archive.locator("summary").first().click();
+  await expect(archive.locator("circle")).toHaveCount(13);
+  await expect(archive.locator("svg")).toContainText(t.month);
+  await card.locator("#toggleHomeCompare").click();
+  const info = await p.evaluate(() => comparedHomeRows().find(t => t[0] === "历史月均 · 58 同城")?.[1]([...homeComparisons.values()][0]));
+  expect(info.join(" ")).toContain(t.month);
+});
+
 test("混合用途和企业租约地块保留实价，不用住宅月供或周边估算补缺", async ({ app: p }) => {
   const region = encodeURIComponent("深圳市|南山区");
   const toHome = (id, x, y) => `/?region=${region}&osm=${id}&lng=${x}&lat=${y}&z=1330`;
@@ -1049,6 +1115,33 @@ test("收起面板仍可按图例切换公交和地铁，恢复综合不清除�
   await expect(p.locator("#scoutLabel")).toHaveText("选房周边");
   await expect(p.locator("#scoutToggle")).toBeFocused();
   expect(await p.evaluate(() => publicMapUrl(false).searchParams.get("near"))).toContain("bus");
+});
+
+test("南山高密度站点处，价格标签可分行，保留完整价格并避开站点", async ({ app: p }) => {
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await p.setViewportSize({ width, height });
+    await ready(p, "/?lng=113.918559&lat=22.522509&z=2400&nearby=mix.exit.subway.bus.park");
+    const tags = p.locator(".compLabelNode .compLabelVal");
+    await expect.poll(() => tags.count()).toBeGreaterThan(0);
+    await expect(p.locator('.microPoiNode[data-kind="subway"] .microPoiTxt').first()).toBeVisible();
+    if (width > 700) await expect(p.locator(".compLabelNode.twoRow").first()).toBeVisible();
+    await expect.poll(() => p.evaluate(() => {
+      const boxes = css => [...document.querySelectorAll(css)].map(el => el.getBoundingClientRect())
+        .filter(b => b.width && b.height);
+      const poi = boxes(".microPoiBg,.metroStBg,.xqPinBg");
+      const labels = boxes(".compLabelBg");
+      const hits = labels.some((b, i) => [...poi, ...labels.slice(i + 1)].some(a =>
+        Math.min(a.right, b.right) > Math.max(a.left, b.left) + .5 &&
+        Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + .5));
+      return hits || [...document.querySelectorAll(".compLabelNode.twoRow")].some(el => {
+        const box = el.querySelector(".compLabelBg").getBoundingClientRect();
+        const text = el.querySelector(".compLabelTxt").getBoundingClientRect();
+        const price = el.querySelector(".compLabelVal");
+        return !price.textContent.trim() || price.getBoundingClientRect().top <= text.top + 3 ||
+          text.left < box.left - 1 || text.right > box.right + 1 || text.bottom > box.bottom + 1 || text.top < box.top - 1;
+      });
+    })).toBe(false);
+  }
 });
 
 test("地铁圆点避开小区名和站名，选中地铁时同一位置只显示一个标记", async ({ app: p }) => {

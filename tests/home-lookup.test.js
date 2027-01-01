@@ -154,7 +154,7 @@ test("无日期整租和有日期整套月租分开，回溯时段复用逐套�
 
 test("仅对明确的价格离散提示按类别暂缓，独立成交可留，跨区同名和地址争议仍整项排除", () => {
   const at = "2027-01-01";
-  for (const reason of ["ask", "rent", "ijSale", "ijRent", "centanet"]) {
+  for (const reason of ["ask", "rent", "ijSale", "ijRent", "centanet", "contract"]) {
     const data = source(), held = { [reason]: at };
     data.checks.set(key, held);
     const rows = collect(data);

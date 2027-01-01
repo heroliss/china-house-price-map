@@ -429,7 +429,7 @@ function main() {
     outlines,
     labelCenters: PROVINCE_LABEL_CENTERS,
     getRecord,
-    maxScale: 2400,
+    maxScale: 7600,
     maxDetailLoadsPerPass: 6,
     showPresetButtons: true,
     viewPresets: VIEW_PRESETS,

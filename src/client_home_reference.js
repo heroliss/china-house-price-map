@@ -1,10 +1,15 @@
-// A second list keeps incomplete footprints discoverable without inflating
-// the price directory, budget filters, CSV or the distribution of prices.
-const unpricedToggle = document.getElementById("unpricedToggle");
+// Review by outline, not by deduplicated price. Opening a group never changes
+// the current sample filter, sale/rental mode, budgets, exports or bins.
+const reviewToggles = {
+  unpricedList: document.getElementById("unpricedToggle"),
+  estimatedList: document.getElementById("parcelEstimated"),
+  restList: document.getElementById("parcelRest"),
+};
+let reviewGroup = "";
 const unpricedPanel = document.getElementById("unpricedPanel");
 const unpricedList = document.getElementById("unpricedList");
 
-function unpricedEntry(c) {
+function outlineEntry(c, group) {
   const h = c.market;
   const other = [];
   if (h?.partSales) other.push("分期成交 " + h.partSales.length + " 组");
@@ -14,18 +19,24 @@ function unpricedEntry(c) {
   if (h?.shared) other.push("有合租");
   if (h?.ijRents) other.push("有签约");
   if (rentMap() && c.isMatched) other.push("有售价");
+  if (h?.pastTrend) other.push(h.pastTrend.month + " 历史月均");
+  if (!other.length && h?.otherNames?.length) other.push("查相关项目");
   if (!other.length && h?.saleGuide) other.push("2021 年参考价");
   if (!other.length && (h?.guide || h?.village)) other.push(HomeMarket.guideYear(h.code) + " 年租金");
   const rank = h?.partSales ? 0 : h?.program || h?.usage ? 1 : other.length ? 2 : 3;
-  const detail = other.length ? other.join(" · ") : c.noEstimate || (c.publicRef ? "独立统计" : "暂无样本");
+  const fallback = group === "estimatedList" ? (homeIsRegional(c) ? "区域参考" : "查看估算依据") :
+    group === "restList" ? (rentMap() ? "未标日期" : sampleTag(c)) :
+    c.noEstimate || (c.publicRef ? "独立统计" : "暂无样本");
+  const detail = other.length ? other.join(" · ") : fallback;
   return { c, rank, detail };
 }
 
-function renderUnpriced(view) {
-  const list = view.unpricedList.map(unpricedEntry);
+function renderReviewGroup(view) {
+  const list = view[reviewGroup].map(c => outlineEntry(c, reviewGroup));
   list.sort((a, b) => a.rank - b.rank || a.c.name.localeCompare(b.c.name, "zh-CN"));
   const html = list.map(({ c, detail }, i) =>
     `<button type="button" data-reference="${i}"><span>${escapeHtml(c.name)}</span><small>${escapeHtml(detail)}</small></button>`).join("");
+  unpricedList.setAttribute("aria-labelledby", reviewToggles[reviewGroup].id);
   unpricedList._view = view;
   unpricedList._rows = list;
   if (unpricedList._html !== html) {
@@ -33,17 +44,32 @@ function renderUnpriced(view) {
     unpricedList.innerHTML = html;
     unpricedList.scrollTop = 0;
   }
-  document.getElementById("unpricedNote").textContent =
-    (rentMap() ? "暂无适用月租" : "暂无统一单价") + "。可查看分期资料、其他报价或地块信息。";
+  document.getElementById("unpricedNote").textContent = {
+    estimatedList: "仅有估算或上级区域价。点选地块可核对依据及其他价格记录。",
+    restList: rentMap() ? "所用挂牌未标日期，不计入有日期的样本。" :
+      "只有平台参考价，未收录本小区成交或逐套出售挂牌。",
+    unpricedList: (rentMap() ? "暂无适用月租" : "暂无统一单价") + "。可查看分期资料、其他报价或地块信息。",
+  }[reviewGroup];
 }
 
-function setUnpriced(open) {
-  unpricedPanel.hidden = !open;
-  unpricedToggle.setAttribute("aria-expanded", String(open));
-  if (open) renderUnpriced(visibleParcels());
+function setReviewGroup(key) {
+  reviewGroup = key;
+  unpricedPanel.hidden = !key;
+  for (const [group, button] of Object.entries(reviewToggles)) {
+    button.setAttribute("aria-expanded", String(key === group));
+  }
+  if (key) renderReviewGroup(visibleParcels());
   else { unpricedList._rows = []; unpricedList._view = null; }
 }
-unpricedToggle.onclick = () => setUnpriced(unpricedPanel.hidden);
+for (const [key, button] of Object.entries(reviewToggles)) {
+  button.onclick = () => setReviewGroup(key === reviewGroup ? "" : key);
+  button.onkeydown = event => {
+    if (event.key === "Escape" && reviewGroup === key) {
+      event.stopPropagation();
+      setReviewGroup("");
+    }
+  };
+}
 // Resolve the current footprint by key, including after a pan or late redraw.
 function bindReferenceList(node) {
   function target(e) {
@@ -65,8 +91,9 @@ bindReferenceList(unpricedList);
 unpricedPanel.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   e.stopPropagation();
-  setUnpriced(false);
-  unpricedToggle.focus();
+  const button = reviewToggles[reviewGroup];
+  setReviewGroup("");
+  button?.focus();
 });
 
 function fullSampleView() {
@@ -93,7 +120,9 @@ function showParcelTally(view) {
   node.hidden = !view?.outlines;
   const evidence = document.getElementById("parcelEvidence");
   evidence.hidden = node.hidden || !view.sampledOutlines || roomMap();
-  if (!view?.unpriced && !unpricedPanel.hidden) setUnpriced(false);
+  if (reviewGroup && (!view?.[reviewGroup]?.length || (reviewGroup === "restList" && evidence.hidden))) {
+    setReviewGroup("");
+  }
   if (node.hidden) { unpricedList._view = null; return; }
   const { outlines, sampledOutlines, checkedOutlines, unpriced } = view;
   const rate = Math.round(100 * sampledOutlines / outlines);
@@ -101,20 +130,20 @@ function showParcelTally(view) {
   const id = [sampleMetric(), outlines, sampledOutlines, checkedOutlines, unpriced].join("/");
   if (node._last !== id) {
     document.getElementById("parcelSampled").textContent = `地块样本 ${sampledOutlines}/${outlines}（${rate}%）`;
-    document.getElementById("parcelEstimated").textContent = `估算 ${estimated}`;
-    unpricedToggle.textContent = `待核对 ${unpriced}`;
-    unpricedToggle.disabled = !unpriced;
+    reviewToggles.estimatedList.textContent = `估算 ${estimated}`;
+    reviewToggles.unpricedList.textContent = `待核对 ${unpriced}`;
+    for (const [key, button] of Object.entries(reviewToggles)) button.disabled = !view[key].length;
     if (!evidence.hidden) {
       const label = rentMap() ? "有日期的挂牌" : "成交或逐套挂牌";
       parcelCheck.textContent = `${label} ${checkedOutlines}`;
       parcelCheck.disabled = !checkedOutlines;
       parcelCheck.title = checkedOutlines ? "只看" + label + "，按小区去重显示" : "此处暂无" + label;
       parcelCheck.setAttribute("aria-label", `${parcelCheck.title}。共 ${checkedOutlines} 个地块`);
-      document.getElementById("parcelRest").textContent = (rentMap() ? "* 未标日期 " : "仅平台参考 ") + (sampledOutlines - checkedOutlines);
+      reviewToggles.restList.textContent = (rentMap() ? "* 未标日期 " : "仅平台参考 ") + (sampledOutlines - checkedOutlines);
     }
     node._last = id;
   }
-  if (!unpricedPanel.hidden && unpricedList._view !== view) renderUnpriced(view);
+  if (!unpricedPanel.hidden && unpricedList._view !== view) renderReviewGroup(view);
 }
 
 // Official reference values are dated by publication, never mixed into

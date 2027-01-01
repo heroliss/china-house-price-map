@@ -38,6 +38,18 @@
 #lookupClear { background: none; border: 0; color: var(--ink-secondary); font-size: 18px; padding: 2px 4px; }
 .lookupFilters { margin-top: 11px; flex-wrap: wrap; }
 .lookupOptions { flex-shrink: 0; }
+#lookupInfo { flex: none; color: var(--brand-ink); min-height: 33px; padding-inline: 12px; }
+#homeLookup .lookupOptions:has(#lookupSubject:not([hidden])) { flex-wrap: wrap; }
+.noticeCard { margin: 14px 0; color: var(--ink); line-height: 1.65; }
+.noticeCard > b { display: block; color: var(--brand-ink); }
+#homeLookup .noticeCard > strong { font-size: 15px; margin-block: 7px; line-height: 1.5; }
+#homeLookup .noticeCard > p { font-size: 14px; line-height: 1.75; }
+.noticeCaution { font-size: 12.5px; line-height: 1.65; color: var(--ink-secondary); }
+@media (max-width: 480px) {
+  #lookupInfo { font-size: 12px; padding-inline: 8px; }
+  #homeLookup .lookupOptions:has(#lookupSubject:not([hidden])) { display: grid; grid-template-columns: auto 1fr 1fr; }
+  #homeLookup .lookupOptions:has(#lookupSubject:not([hidden])) select { width: 100%; min-width: 0; }
+}
 .lookupKinds { display: flex; background: var(--bg-subtle); padding: 3px; border-radius: 8px; gap: 3px; min-width: 0; }
 .lookupKinds button { font-size: 13px; font-weight: 750; color: var(--ink-secondary); border: 0; border-radius: 6px;
   padding: 0 12px; height: 33px; background: none; white-space: nowrap; }

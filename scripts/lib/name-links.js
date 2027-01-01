@@ -25,6 +25,14 @@ function nameLinks(homes, directory) {
     const names = groups.get(JSON.stringify([row.sk, part.stem, !part.specific]));
     if (names) links.set(row, [...names].sort());
   }
+  // The directory covers offices and apartments under the same development.
+  // Keep the apartment block and the overall project one click apart.
+  const apartment = homes.find(h => h.sk === "深圳|南山" && h.name === "南园枫叶公寓" &&
+    h.ids?.length === 1 && h.ids[0] === 1433492658 && h.usage?.kind === "公寓与商业");
+  const parent = "南园枫叶国际广场";
+  if (apartment && directory.some(h => h.sk === apartment.sk && h.name === parent && !h.ids)) {
+    links.set(apartment, [...new Set([...(links.get(apartment) || []), parent])].sort());
+  }
   return links;
 }
 

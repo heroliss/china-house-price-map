@@ -26,7 +26,11 @@ function wubaTrend(row, readPage) {
   const heading = name + "房价走势";
   const index = lines.indexOf(heading);
   const begin = lines.indexOf(name + "近36个月房价均价查询");
-  const end = lines.indexOf(name + "周边小区房价走势");
+  const historical = row.historyOsm !== undefined;
+  const endMarker = lines.indexOf(name + "周边小区房价走势");
+  // An indexed copy may end immediately after month 36. In this case
+  // require the entire series, including the last price and exact address.
+  const end = endMarker < 0 && historical ? lines.length : endMarker;
   assert.ok(index > 0 && begin === index + 2 && end > begin && lines.lastIndexOf(heading) === index &&
     lines.lastIndexOf(lines[begin]) === begin && lines.includes(name) &&
     [exact("物业类型", "住宅"), exact("土地使用年限", "70年"), exact("区县", district), exact("街镇", plate)]
@@ -56,7 +60,13 @@ function wubaTrend(row, readPage) {
     months.at(-1).value === price, "月均价末期与摘要不符");
   const points = months.slice(-13).map(point => Math.round(point.value));
   const fact = { code, slug, id, district, zone: plate, name, at, month, points, summary: price, residential: true, tenure: 70 };
-  assert.equal(trendPrices([fact], code).size, 1, "该项目不适用住宅参考价");
+  if (historical) {
+    assert.ok(months.length === 36 && row.address && addresses[0] === `地址 ${district}-${plate} ${row.address}`,
+      "历史对照需要完整的 36 个月和准确地址");
+    fact.historyOsm = row.historyOsm;
+    fact.address = row.address;
+  }
+  assert.equal(trendPrices([fact], code, new Set(), historical).size, 1, "该项目不适用住宅参考价");
   return fact;
 }
 

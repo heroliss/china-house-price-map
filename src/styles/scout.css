@@ -600,3 +600,46 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   background: transparent; margin-top: 1px; cursor: pointer; align-items: center; padding: 5px 3px; min-height: 30px;
 }
 #featureNearby button.tipRow:hover { background: var(--bg-hover); color: var(--brand-ink); }
+
+#exitToggle {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 3px 6px;
+  border: 1px solid transparent; border-radius: 7px; background: var(--brand-soft);
+  color: var(--brand-ink); font: inherit; font-weight: 650; cursor: pointer;
+}
+#exitToggle:hover { border-color: var(--brand); }
+#exitToggle b, .stationRoute .exitHint { display: none; }
+#featureInfo.exitsOpen .stationRoute :is(#exitToggle b, .exitHint) { display: inline; }
+#featureInfo.exitsOpen .stationRoute > :not(#exitToggle, .exitHint),
+#featureInfo.exitsOpen #exitToggle :is(span, i),
+#featureInfo.exitsOpen :is(.stationSteps, #featureSummary, #featureNearby, .scoutHead:last-child) { display: none; }
+.exitHint { color: var(--ink-muted); line-height: 1.45; font-size: 11px; }
+#exitList p { grid-column: 1 / -1; padding: 5px; }
+#exitList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 2px 0 0; }
+#exitList button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px;
+  min-height: 36px;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#exitList button:hover, #exitList button:focus-visible { border-color: var(--brand); color: var(--brand-ink); }
+#exitList span { color: var(--ink-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+#stationReturn { margin-left: auto; min-height: 34px; font-weight: 650; }
+@media (max-width: 700px), (max-height: 550px) {
+  #exitToggle { min-height: 31px; }
+  #featureInfo:has(#stationReturn:not([hidden])) { padding-block: 5px; }
+  #featureInfo:has(#stationReturn:not([hidden])) h3 { margin: 3px 0; font-size: 15px; }
+  #featureInfo:has(#stationReturn:not([hidden])) .scoutHead:last-child { position: static; }
+}
+@media (pointer: coarse) {
+  #exitList button { min-height: 44px; }
+}

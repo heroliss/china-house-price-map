@@ -215,8 +215,10 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const boards = boardPrices(fs.existsSync(boardPath) ? readJson(boardPath) : [], code);
   const monthly = path.join(folder, "monthly", code + ".json");
   const trends = fs.existsSync(monthly) ? trendPrices(readJson(monthly), code, excluded) : new Map();
+  const older = path.join(folder, "monthly-history", code + ".json");
+  const pastTrends = fs.existsSync(older) ? trendPrices(readJson(older), code, excluded, true) : new Map();
   const blocks = path.join(folder, "contracts", code + ".json");
-  const contracts = contractBlocks(fs.existsSync(blocks) ? readJson(blocks) : [], code, excluded);
+  const contracts = contractBlocks(fs.existsSync(blocks) ? readJson(blocks) : [], code, excluded, checks);
   const centanetPath = path.join(folder, "centanet", code + ".json");
   const centanet = code === "sz" && fs.existsSync(centanetPath) ? centanetSales(readJson(centanetPath), excluded, checks) : new Map();
   const agencyPath = path.join(folder, "agency", code + ".json");
@@ -227,7 +229,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const areaReview = path.join(folder, "review", "agency-area", code + ".json");
   if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
   const addresses = agencyAddresses(code, excluded);
-  return { ...tx, quarter, register, excluded, offerNames, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, guides, saleGuides, villages, programs, uses, aliases, combined };
+  return { ...tx, quarter, register, excluded, offerNames, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, pastTrends, guides, saleGuides, villages, programs, uses, aliases, combined };
 }
 
 function locateCities(cities, projection, lookupReview) {
@@ -238,7 +240,7 @@ function locateCities(cities, projection, lookupReview) {
     if (lookupReview) lookupReview.set(city, { names: new Set(), districts: new Set(), footprints: new Set() });
     if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
     for (const group of [data.records, data.lookup, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
-      data.programs, data.uses, data.aliases, data.boards, data.trends, data.spellings]) {
+      data.programs, data.uses, data.aliases, data.boards, data.trends, data.pastTrends, data.spellings]) {
       if (!group) continue;
       for (const k of group.keys()) {
         const [d, name] = k.split("|");

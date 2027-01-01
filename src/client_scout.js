@@ -559,6 +559,7 @@ function inspectMapFeature(item, fromList = false, via = null) {
   if (href) link.href = href;
   else link.removeAttribute("href");
   poiFocusLayer.innerHTML = '<circle r="15" fill="none" stroke="var(--bg-panel)" stroke-width="5"/><circle r="15" fill="none" stroke="var(--brand)" stroke-width="2.8"/><circle r="2.8" stroke="var(--bg-panel)" fill="var(--brand)"/>';
+  if (item.kind === "exit") poiFocusLayer.insertAdjacentHTML("beforeend", scoutSymbol(osmCatalog.exit, 10, true));
   if (shape) contextLayer.querySelector(`[data-shape="${item.osmId}"]`)?.classList.add("inspected");
   if (item.network && item.mKey) showStationTrip(item.mKey, via);
   featureInfo.hidden = false;

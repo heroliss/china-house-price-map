@@ -11,7 +11,7 @@ const bookScope = value => Object.hasOwn(bookScopes, value) ? value : "";
 function bookReview(h) {
   if (h.usage) return { ...h.usage, scope: "usage" };
   if (h.program) return { ...h.program, scope: "program",
-    source: h.program.date + " · 项目公告",
+    source: h.program.date + (h.program.operation ? " · 运营季报" : " · 项目公告"),
     note: "项目曾列入保障住房公告，平台报价不代表配租、配售价格或资格。" + h.program.note };
   if (h.village) return { scope: "village", kind: "城中村", url: villageLink, source: "深圳市住建局 · 2022 年",
     note: "原表第 " + h.village.page + " 页 · " + h.village.street + "。同村楼栋、权属及交易条件可能不同，请逐套核对。" };
@@ -38,7 +38,9 @@ function bookRecord(h, undated = false, separate = false) {
 function bookMatch(record, filter) {
   const { district, terms } = record;
   const { kind, rooms, restricted, term, area, location, days, minimum = 1, band = -1 } = filter;
-  if ((record.review?.scope || "") !== bookScope(location) || record.review && kind === "both") return null;
+  if (kind === "notice") {
+    if (!record.info || location && record.review.scope !== location) return null;
+  } else if (record.info || (record.review?.scope || "") !== bookScope(location) || record.review && kind === "both") return null;
   if (!!filter.undated !== record.undated || filter.undated && (kind !== "rent" || days)) return null;
   if (area && area !== district || location === "map" && !record.h.ids || location === "extra" && record.h.ids) return null;
   const qualified = [district + "区", district + "县", district + "镇", district + "街道"]
@@ -48,6 +50,7 @@ function bookMatch(record, filter) {
   const exact = target && terms.includes(target);
   const prefix = !target || exact || terms.some(n => n.startsWith(target));
   if (!prefix && !terms.some(n => n.includes(target)) && !district.includes(target)) return null;
+  if (kind === "notice") return noticeMatch(record, filter, exact ? 2 : prefix ? 1 : 0);
   if (days && (kind === "ask" || kind === "rent")) {
     const view = HomeMarket.forWindow(record.h, days, kind);
     if (kind === "ask" ? !view.ask : !view.rent && !view.layouts) return null;
@@ -108,6 +111,7 @@ function bookStrength(row) {
 }
 
 function bookSort(a, b, order) {
+  if (a.record.info) return noticeOrder(a, b, order);
   const difference = a.group.value - b.group.value;
   return (order === "strength" ? b.relevance - a.relevance : 0) ||
     (order === "low" ? difference : order === "high" ? -difference : order === "name" ? 0 :
@@ -118,20 +122,22 @@ function bookSort(a, b, order) {
 // Specific hyperlinks are reconstructed by the same source functions as
 // the detail panel. No network address from a data file is used as markup.
 function bookMapUrl(row) {
-  if (row.record.review) return "";
+  if (row.record.review && !row.record.info) return "";
   const { home, primary } = row;
   const q4 = primary === "deal" && row.quarterly;
   const h = q4 ? HomeMarket.forSaleQuarter(home) : home;
   const signed = primary === "signed";
-  if (!h.center || (primary === "rent" ? h.ids?.length !== 1 : !HomeMarket.canLocate(h, signed ? "signed" : "market"))) return "";
+  const point = row.record.info ? h.reviewPoint || h.center : h.center;
+  if (!point || (primary === "rent" || row.record.info ? h.ids?.length !== 1 : !HomeMarket.canLocate(h, signed ? "signed" : "market"))) return "";
   const url = new URL(location.pathname, location.origin);
-  const [lon, lat] = wgs84ToGcj02Coord(h.center[0] / 1e5, h.center[1] / 1e5);
+  const [lon, lat] = wgs84ToGcj02Coord(point[0] / 1e5, point[1] / 1e5);
   setLinkPosition(url, lon, lat, 1350);
   const q = url.searchParams;
   q.set("region", h.sk);
   const region = cityForSearch(h.sk.split("|")[0]);
   if (region?.province) q.set("province", region.province);
   q.set("osm", h.ids[0]);
+  if (row.record.info) return url.href;
   if (row.filter.days) q.set("days", row.filter.days);
   if (row.filter.band >= 0) q.set(primary === "rent" ? "rentBand" : "saleBand", row.filter.band);
   if (signed || primary === "rent") {
@@ -248,6 +254,7 @@ function bookHold(h) {
 }
 
 function bookSheet(row) {
+  if (row.record.info) return noticeSheet(row);
   const esc = escapeHtml;
   const { h, names } = row.record, map = bookMapUrl(row);
   const link = (href, label, cls = "") => href ?
@@ -299,6 +306,7 @@ function bookSheet(row) {
 }
 
 function exportBook(rows, city) {
+  if (rows[0]?.record.info) return exportNotices(rows, city);
   const data = [["城市", "区县", "小区", "位置依据", "价格类别", "中位数", "单位", "样本数", "计数单位", "报价范围",
     "日期说明", "核对日期", "来源", "示例房源来源", "示例房源", "来源链接", "口径与补充链接", "备注", "挂牌回溯天数", "最低样本数", "查价链接", "面积段（含下限，不含上限）"]];
   const separate = !!rows[0]?.record.review;

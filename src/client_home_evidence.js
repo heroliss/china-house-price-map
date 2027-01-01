@@ -210,6 +210,7 @@ function priceCheckNotes(c) {
     salePlace: "一条出售挂牌的标题与小区详情指向不同区，已排除该挂牌",
     tenure: "两条相近房源的整租与合租标注不一致，已同时排除",
     datedRent: "带日期的整租挂牌折合单价相差过大，另有未标日期的房源",
+    contract: "房天下签约记录单价相差过大",
     centanet: "中原成交单价相差过大",
     ijSale: "我爱我家成交单价相差过大",
     ijRent: "我爱我家有同室数签约月租相差过大",
@@ -554,7 +555,7 @@ function homeEvidence(c) {
       <summary>2022 年城中村参考月租</summary>${figures}
       <p>${links(villageLink, "深圳住建局")} · ${escapeHtml(v.street)}，第 ${v.page} 页。按户型统计的空房含税月租，总价仅供历史对照，不参与估价。</p></details>`;
   }
-  if (!notes.length && !special && !lease) return notice;
+  if (!notes.length && !special && !lease && !h.pastTrend) return notice;
   const current = quotes.join("");
   const section = homeSections.get(c.osmId);
   const alias = [...new Set([h.offerName, deal?.name, contract?.name, centanet?.name].filter(n => n && normalizeCommName(n) !== h.norm))].join("、");
@@ -582,11 +583,18 @@ function homeEvidence(c) {
     notes.push("按同区名称或已核实的别名匹配。多条取中位数，少于 3 条只作个案参考。" +
       (ask || rent || layouts ? "挂牌可能已撤下，实际签约价可能不同。" : ""));
   }
+  const prior = h.pastTrend;
+  const archive = !prior ? "" : `<div class="priorTrend">
+    ${row("历史月均 · " + prior.month, fmt(prior.value) + " 元/㎡")}
+    <p>${links(HomeMarket.trendUrl(prior, h.code), "58 同城爱房")} · ${escapeHtml(prior.name)} · ${escapeHtml(prior.address)}。
+    ${prior.at} 核对，月表截至 ${prior.month}，平台未披露样本量。仅作历史对照，不计入当前报价或估算。</p>
+    ${priceTrend(prior)}
+  </div>`;
   const proof = UnitSites.example(h);
   const site = proof ? `<div class="priceNotice"><b>单套归属</b> ${escapeHtml(UnitSites.describe(proof))}
     ${links(proof.url, proof.label)}</div>` : "";
   return `<section class="homeEvidence" aria-label="小区样本与来源">
     ${rentMap() ? lease + current + gap : current + gap + lease}
-    ${site}${notice}${special}${otherHomeNames(h)}
+    ${site}${notice}${special}${archive}${otherHomeNames(h)}
     ${notes.length ? `<details><summary>${!current && !lease && !special && h.rentEstimate ? "估租依据" : "样本日期与来源"}</summary>${notes.map(t => "<p>" + t + "</p>").join("")}</details>` : ""}</section>`;
 }

@@ -2,6 +2,7 @@
 // Keep one block or one set of individually linked trades per home. Their
 // samples may overlap with each other and with the broker aggregates.
 const assert = require("node:assert/strict");
+const { noteSpread } = require("./price-notices");
 const { withSaleBands } = require("./sale-bands");
 const { day, noEstimate, validContract } = require("../../src/market_math");
 const { observedDate, keyFor } = require("./home-samples");
@@ -19,7 +20,7 @@ function sameTradeAcrossAreas(trade, areas, blocks) {
   return !missing.size;
 }
 
-function contractBlocks(pages, code, excluded = new Set()) {
+function contractBlocks(pages, code, excluded = new Set(), checks) {
   const identifiers = new Map(), zones = new Map(), signatures = new Map();
   const candidates = [], ambiguous = new Set(excluded);
   const conflicting = new Set(), mobile = new Map(), facts = new Map();
@@ -103,7 +104,7 @@ function contractBlocks(pages, code, excluded = new Set()) {
     candidates.push({ key, id, name: trades[0].name, at, rows, more });
   }
 
-  const result = new Map();
+  const result = new Map(), spread = new Map();
   for (const { key, id, name, at, rows, more } of candidates) {
     if (ambiguous.has(key) ||
         (!id.startsWith("EX_") && (mixedBlocks.has(key) || zones.get(key).size > 1))) continue;
@@ -111,7 +112,10 @@ function contractBlocks(pages, code, excluded = new Set()) {
     const count = clean.length;
     if (!count) continue;
     const units = clean.map(r => r.unit).sort((a, b) => a - b);
-    if (units.at(-1) > units[0] * 1.8) continue;
+    if (units.at(-1) > units[0] * 1.8) {
+      noteSpread(spread, key, "contract", at);
+      continue;
+    }
     const dates = clean.map(r => r.date).sort();
     const value = Math.round((units[Math.floor(count / 2)] + units[Math.floor((count - 1) / 2)]) / 2);
     const meanArea = Math.round(clean.reduce((sum, r) => sum + r.area, 0) * 10 / count) / 10;
@@ -129,6 +133,10 @@ function contractBlocks(pages, code, excluded = new Set()) {
         return { id: firstId, ...(extra.length ? { more: extra } : {}) };
       }));
     }
+  }
+  // A different, independently verifiable block may still be usable.
+  for (const [key, issue] of spread) {
+    if (!result.has(key)) noteSpread(checks, key, "contract", issue.contract);
   }
   return result;
 }

@@ -85,6 +85,7 @@ function lookupRows(city, data, { districts, footprints }) {
     const held = data.checks.get(key);
     if (held?.ijRent) delete channels.ijRents;
     if (held?.ijSale) delete channels.ijSale;
+    if (held?.contract) delete channels.contract;
     if (held?.centanet) delete channels.centanet;
     const labels = new Set(Object.values(channels).flat().filter(Boolean).map(t => t.name));
     const literal = offerNames.get(key);

@@ -1,4 +1,4 @@
-/* globals directoryItems, directoryRecord, selectedRail, rulesForLink, stopTarget, osmLoading,
+/* globals state, inspectedFeature, queryNearbyLivingCircle, directoryItems, directoryRecord, selectedRail, rulesForLink, stopTarget, osmLoading,
   lastTileSet, loadingDetailSources, stationFacilities, renderedMetroStationsByKey, activeId, placeById */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
@@ -104,4 +104,60 @@ test("只能按所选车站筛小区，沿线切换刷新距离、导出与分�
   await p.goto("/?lng=113.98&lat=22.53&z=860&near=stop.800.11300000.2200000");
   await settled(p);
   expect(await p.evaluate(() => rulesForLink())).toBe("");
+});
+
+test("窄屏从车站查看附近地铁口，往返保留线路、站旁筛选和焦点", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 600 });
+  await choose(p, "深圳海上世界");
+  const toggle = p.locator("#exitToggle");
+  await expect(toggle).toBeVisible();
+  await p.selectOption("#stationLine", { index: 1 });
+  await p.selectOption("#stationRadius", "800");
+  const from = () => p.evaluate(() => [selectedRail.node.key, selectedRail.entry.route.line.n, state.scale, rulesForLink()]);
+  const before = await from();
+  const expected = await p.evaluate(() => {
+    const { lon, lat } = selectedRail.node;
+    return queryNearbyLivingCircle(lon, lat, .3).exit.map(({ lon, lat, distM }) => [lon, lat, distM]);
+  });
+  expect(expected.length).toBeGreaterThan(1);
+  const exposed = el => {
+    const b = el.getBoundingClientRect();
+    return el.contains(el.ownerDocument.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+  };
+  expect(await toggle.evaluate(exposed)).toBe(true);
+  await toggle.click();
+  const items = p.locator("#exitList button");
+  await expect(items).toHaveCount(expected.length);
+  await expect(p.locator(".exitHint")).toContainText("可能含邻站");
+  expect(await items.locator("span").allTextContents().then(list => list.map(t => Number(t.match(/\d+/)[0]))))
+    .toEqual(expected.map(([, , m]) => m));
+  const picked = items.nth(1);
+  await picked.click();
+  await expect(p.locator("#featureType")).toContainText("地铁出入口");
+  await expect(p.locator("#featureSource")).toHaveAttribute("href", /^https:\/\/www\.openstreetmap\.org\//);
+  expect(await p.evaluate(() => [inspectedFeature.lon, inspectedFeature.lat, stopTarget.key, rulesForLink()]))
+    .toEqual([expected[1][0], expected[1][1], before[0], before[3]]);
+  expect(await p.evaluate(() => state.scale)).toBeGreaterThan(2400);
+  const back = p.locator("#stationReturn");
+  expect(await back.evaluate(exposed)).toBe(true);
+  await back.click();
+  await expect(picked).toBeFocused();
+  expect(await from()).toEqual(before);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.click();
+  await p.locator('[data-route-step="1"]').click();
+  await expect(p.locator("#featureTitle")).not.toHaveText("海上世界站");
+  await expect(back).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("缺少周边分片时仍可切换轨道站点，地铁口只提示未收录", async ({ app: p }) => {
+  await p.route("**/data/osm/tile-*.json", route => route.abort());
+  await choose(p, "深圳海上世界");
+  await p.locator("#exitToggle").click();
+  await expect(p.locator("#exitList")).toContainText("未收录");
+  await expect(p.locator("#exitList button")).toHaveCount(0);
+  await p.locator("#exitToggle").click();
+  await p.locator('[data-route-step="1"]').click();
+  await expect(p.locator("#featureTitle")).not.toHaveText("海上世界站");
 });

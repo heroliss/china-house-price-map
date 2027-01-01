@@ -1,8 +1,13 @@
 // Explore the published stop order. No timetable or journey time is inferred.
 const stationTrip = scoutNode("stationTrip"), stationRadius = scoutNode("stationRadius");
-let selectedRail = null;
+const stationExits = scoutNode("stationExits"), exitList = scoutNode("exitList"), stationReturn = scoutNode("stationReturn");
+let selectedRail = null, exitOrigin = null;
 
 function clearStationTrip() {
+  exitOrigin = null;
+  stationReturn.hidden = stationExits.hidden = true;
+  featureInfo.classList.remove("exitsOpen");
+  exitList.replaceChildren();
   if (!selectedRail) return;
   selectedRail = null;
   featureInfo.classList.remove("railOpen");
@@ -128,9 +133,12 @@ function showStationTrip(key, via) {
   stationTrip.innerHTML = `<div class="stationRoute">
     ${metroLineChip(route.line, route.line.b)}
     <select aria-label="切换轨道线路或支线" id="stationLine">${routes}</select>
+    <button type="button" id="exitToggle" aria-controls="stationExits" aria-expanded="false" hidden></button>
+    <span class="exitHint">直线 300 米内，可能含邻站出口。<br>以现场开放情况为准。</span>
     </div><div class="stationSteps">${edgeButton(-1, "上一站")}
     <label>全线 ${route.keys.length} 站<select aria-label="沿线选择车站" id="stationJump">${options}</select></label>
     ${edgeButton(1, "下一站")}</div>`;
+  refreshStationExits();
   highlightStationRoute();
 }
 
@@ -149,6 +157,10 @@ stationTrip.addEventListener("change", event => {
 });
 
 stationTrip.addEventListener("click", event => {
+  if (event.target.closest("#exitToggle")) {
+    expandStationExits(stationExits.hidden);
+    return;
+  }
   const step = Number(event.target.closest("[data-route-step]")?.dataset.routeStep);
   if (!selectedRail || Math.abs(step) !== 1) return;
   const key = AtlasRail.adjacent(selectedRail.entry, step);
@@ -158,8 +170,84 @@ stationTrip.addEventListener("click", event => {
   (next?.disabled ? scoutNode("stationJump") : next)?.focus({ preventScroll: true });
 });
 
+function exitDirection(node, point) {
+  if (point.distM < 10) return "";
+  const dx = (point.lon - node.lon) * Math.cos(node.lat * Math.PI / 180);
+  const octant = Math.round(Math.atan2(dx, point.lat - node.lat) * 4 / Math.PI);
+  return ["北", "东北", "东", "东南", "南", "西南", "西", "西北"][(octant + 8) % 8];
+}
+
+// Match by proximity only. An interchange may have entrances of another station nearby.
+function refreshStationExits() {
+  const node = selectedRail?.node;
+  const toggle = scoutNode("exitToggle");
+  if (!toggle || node?.place.kind !== "subway") return;
+  const reading = osmLoading || microCellLoading.size > 0;
+  const stamp = node.key + "/" + microDataVersion + "/" + reading;
+  if (toggle.dataset.stamp === stamp) return;
+  const rows = queryNearbyLivingCircle(node.lon, node.lat, .3).exit;
+  const note = rows.length ? rows.length + " 处" : reading ? "读取中" : "暂无记录";
+  toggle.title = "直线 300 米内已收录的地铁口 · " + note;
+  toggle.setAttribute("aria-label", toggle.title);
+  toggle.innerHTML = scoutBadge("exit") + `<span>地铁口 ${rows.length || (reading ? "…" : "—")}</span><b>‹ 收起</b>`;
+  toggle.hidden = false;
+  toggle.dataset.stamp = stamp;
+  const focusedKey = document.activeElement?.dataset.stationExit;
+  const buttons = rows.map(point => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.stationExit = livingSiteKey(point);
+    const dir = exitDirection(node, point);
+    const name = point.anonymous ? "未编号" : point.name.trim().replace(/^([a-z0-9]+)(?:出口)?$/i, "$1口");
+    button.innerHTML = `<b>${escapeHtml(name)}</b><span>${dir} ${point.distM} 米</span>`;
+    button.onclick = () => inspectExit(node, point);
+    return button;
+  });
+  exitList.replaceChildren(...buttons);
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.textContent = reading ? "正在读取地铁口…" : "当前数据未收录附近地铁口，请核对车站指示。";
+    exitList.appendChild(empty);
+  }
+  if (focusedKey) (buttons.find(b => b.dataset.stationExit === focusedKey) || toggle).focus({ preventScroll: true });
+}
+
+function expandStationExits(open) {
+  scoutNode("exitToggle").setAttribute("aria-expanded", String(open));
+  stationExits.hidden = !open;
+  featureInfo.classList.toggle("exitsOpen", open);
+  featureInfo.scrollTop = 0;
+}
+
+function inspectExit(node, point) {
+  if (selectedRail?.node !== node || pickingSite) return;
+  const origin = { node, route: selectedRail.entry.route, scale: state.scale, key: livingSiteKey(point) };
+  navigationRequest++;
+  cancelMoveAnimation();
+  focusLonLat(point.lon, point.lat, Math.max(state.scale, window.innerWidth > 700 ? 4400 : 6200), false);
+  inspectMapFeature(point, true);
+  exitOrigin = origin;
+  stationReturn.textContent = "‹ 返回车站";
+  stationReturn.title = "返回" + node.name + (node.name.endsWith("站") ? "" : "站");
+  stationReturn.hidden = false;
+}
+
+stationReturn.onclick = () => {
+  if (!exitOrigin || pickingSite) return;
+  const { node, route, scale, key } = exitOrigin;
+  navigationRequest++;
+  cancelMoveAnimation();
+  focusLonLat(node.lon, node.lat, scale, false);
+  inspectMapFeature(node.place, true, route);
+  expandStationExits(true);
+  const button = [...exitList.children].find(b => b.dataset.stationExit === key);
+  (button || scoutNode("exitToggle")).focus({ preventScroll: true });
+  if (button) button.scrollIntoView({ block: "nearest" });
+};
+
 function refreshFeatureHomes() {
   if (!inspectedFeature || featureInfo.hidden) return;
+  refreshStationExits();
   const { lon, lat } = inspectedFeature;
   const host = scoutNode("featureNearby");
   const content = nearbyHomesHtml(lon, lat, visibleParcels(), true) || (osmLoading || microCellLoading.size ?

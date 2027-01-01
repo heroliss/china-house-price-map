@@ -461,7 +461,7 @@ test("城中村整套参考月租只匹配单一同名地块，同名或残缺�
   assert.throws(() => historicGuides(pages.slice(1), true), /完整/);
   const villages = historicGuides(pages, true);
   const group = { sk: "深圳|南山", norm: name };
-  const point = id => ({ x: 1, y: 1, lat: 22, row: [0, 0, name, id] });
+  const point = id => ({ x: 1, y: 1, lat: 22, row: [11392000, 2251000, name, id] });
   const link = points => linkMarket([{ ...group, points }], 111, {
     records: new Map(), offers: new Map(), guides: new Map(), villages,
   });
@@ -572,7 +572,7 @@ test("分期成交只作原名对照，不能当成地块价、估价依据或�
   for (const entry of require("../scripts/lib/shenzhen-uses.json").filter(t => t.parts)) {
     const [[name, id]] = Object.entries(entry.sites);
     const group = (n, i) => ({ sk: "深圳|南山", norm: normalizeCommName(n),
-      points: [{ x: 1, y: 1, lat: 22, row: [0, 0, n, i] }] });
+      points: [{ x: 1, y: 1, lat: 22, row: [11392000, 2251000, n, i] }] });
     const uses = new Map([[keyFor(district, name), { ...entry, name, id }]]);
     const records = new Map(entry.parts.map((part, i) => [keyFor(district, part),
       { name: part, value: 40000 + i * 20000, count: i + 2, meanArea: 88, channels: 1 }]));
@@ -702,16 +702,23 @@ test("专项配租和配售仅限已核实的名称、地块与政府公告，�
   const { name, ids, district, reference } = require("../scripts/lib/shenzhen-programs.json")[0];
   const key = keyFor(district, name), sk = "深圳|" + district;
   const fit = other => linkMarket([{ sk, norm: normalizeCommName(name), points: [
-    { x: 1, y: 1, lat: 22, row: [0, 0, name, other] },
+    { x: 1, y: 1, lat: 22, row: [11392000, 2251000, name, other] },
   ] }], 111, { records: new Map(), offers: new Map(), guides: new Map(), programs: new Map([[key, { name, ids, reference }]]) });
   assert.throws(() => fit(0), /项目范围/);
   const [hit] = fit(ids[0]);
   assert.equal(hit.program, reference);
+  assert.deepEqual(hit.reviewPoint, [11392000, 2251000]);
+  assert.equal(hit.center, undefined);
+  assert.equal(Market.needsCenter(hit), false);
   assert.equal(Market.choose(hit, null), null);
   assert.equal(Market.comparable(hit), null);
   assert.equal(Market.leaseFor(hit, "two"), null);
   const doc = { schema: 1, city: "深圳", code: "sz", osm: start, homes: [hit] };
   assert.ok(Market.valid(doc, "sz", "深圳"));
+  for (const patch of [{ reviewPoint: [0, 0] }, { center: hit.reviewPoint }, { ids: [ids[0], 99999] },
+    { reviewPoint: [11392000.5, 2251000] }, { program: undefined, guide: { page: 2, street: "测试街道", values: [123, null, null] } }]) {
+    assert.ok(!Market.valid({ ...doc, homes: [{ ...hit, ...patch }] }, "sz", "深圳"));
+  }
   hit.program = { ...reference, url: "https://zjj.sz.gov.cn.example.org/info.html" };
   assert.ok(!Market.valid(doc, "sz", "深圳"));
 });
@@ -1616,7 +1623,15 @@ test("同组签约只取一个网页，同名跨片区及不同分期重复的�
   assert.equal(contractBlocks([block, { ...page, name: "示例花园" }], "sz").size, 0);
   assert.equal(contractBlocks([block, { ...page, name: "示例花园", prices: [signature] }], "sz").size, 0);
   assert.equal(contractBlocks([block], "sz", new Set([name])).size, 0);
-  assert.equal(contractBlocks([{ ...block, prices: [signature, { ...signature, unit: 100000, total: 800 }] }], "sz").size, 0);
+  const disputed = { ...block, id: "3_123456780", prices: [signature, { ...signature, unit: 100000, total: 800 }] };
+  const checks = new Map();
+  assert.equal(contractBlocks([disputed], "sz", new Set(), checks).size, 0);
+  assert.deepEqual(checks.get(name), { contract: "2026-12-31" });
+  for (const records of [[block, disputed], [disputed, block]]) {
+    const separate = new Map();
+    assert.equal(contractBlocks(records, "sz", new Set(), separate).get(name).id, block.id);
+    assert.equal(separate.size, 0);
+  }
   assert.equal(contractBlocks([{ ...block, prices: [signature, signature] }], "sz").get(name).count, 1);
   assert.equal(contractBlocks([page, block], "sz").get(name).id, t.id);
   const doc = { schema: 1, code: "sz", city: "深圳", osm: "2026-12-15",
@@ -2075,4 +2090,33 @@ test("汇总服务限流时保留安全的等待提示，不复述响应内容",
   assert.match(message("Sat, 02 Jan 2027 12:00:00 GMT"), /2027-01-02T12:00:00/);
   assert.doesNotMatch(message("bad-value"), /bad-value/);
   assert.match(httpFailure({ status: 502 }).message, /停止本轮，不自动重试/);
+});
+
+test("配租公告的发布部门、金额、口径和原名必须可核对，空缺的费用保持为空", () => {
+  const { allocationNotices } = require("../scripts/lib/allocation-notices");
+  const all = allocationNotices();
+  const byName = name => all.find(item => item.name === name);
+  const plan = byName("创智云城4栋AB座");
+  assert.equal(plan.allocation.fee, null);
+  assert.equal(plan.allocation.rate, 48.6);
+  assert.equal(plan.program.date, "2026-11-21");
+  for (const h of all) {
+    assert.equal(h.center, undefined);
+    assert.equal(h.ids, undefined);
+    assert.equal(Market.choose(h, null), null);
+    assert.equal(Market.leaseFor(h, "two"), null);
+    assert.equal(Market.comparable(h), null);
+    assert.equal(Market.needsCenter(h), false);
+  }
+  const batch = require("../scripts/lib/allocation-notices.json")[0];
+  const apply = (change = {}) => allocationNotices([{ ...batch, ...change }], []);
+  const invalid = patch => assert.throws(() => apply(patch), /项目|来源|费用|公告/);
+  invalid({ date: "2026-11-31" });
+  invalid({ url: batch.url.replace(".gov.cn/", ".gov.cn.example.org/") });
+  invalid({ agency: "其他机构" });
+  invalid({ rows: [batch.rows[0], batch.rows[0]] });
+  const [district, name, rate, fee, note] = batch.rows[0];
+  invalid({ rows: [[district, name, 0, fee, note]] });
+  invalid({ rows: [[district, name, rate, -1, note]] });
+  assert.throws(() => allocationNotices([batch], [{ name, sk: "深圳|" + district, program: {} }]), /冲突/);
 });
