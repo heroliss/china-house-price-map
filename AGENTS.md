@@ -10,7 +10,8 @@
 | 城市、区县、板块、地块和标注 | `generate_china_map.js`、`src/client_viewport.js`、`client_streets.js`、`client_parcels.js`、`client_labels.js` |
 | 色阶、估算、筛选和指标 | `src/atlas_math.js`、`client_layers.js`、`client_scale.js`、`client_filters.js` |
 | 搜索、选中与分享 | `src/client_search.js`、`client_osm.js`、`client_xiaoqu_advisor.js`、`client_share.js`、`client_export_png.js` |
-| 小区查价 | `src/client_home_lookup.js`、`src/client_lookup_details.js`、`src/styles/lookup.css`、`scripts/lib/home-lookup.js`、`scripts/lib/market-files.js` |
+| 小区查价 | `src/client_home_lookup.js`、`src/client_lookup_details.js`、`src/unit_sites.js`、`src/styles/lookup.css`、`scripts/lib/home-lookup.js`、`scripts/lib/market-files.js` |
+| 官方历史表 | `src/home_history.js`、`src/client_home_history.js`、`src/styles/home_history.css`、`scripts/import-home-history.js`、`scripts/lib/verify-home-history.js` |
 | 小区数据接入 | [维护说明](docs/HOME_DATA.md)、`scripts/import-home-markets.js`、`scripts/lib/home-samples.js`、`scripts/lib/verify-home-markets.js` |
 | 小区取值、对比与核查 | `src/market_math.js`、`client_home_market.js`、`client_home_evidence.js`、`client_home_reference.js`、`client_nearby_homes.js`、`scripts/lib/home-coverage.js` |
 | 住房与设施几何 | `scripts/build-osm.py`、`scripts/lib/osm_*.py`、`src/osm-catalog.json`、`src/micro_geo.js` |

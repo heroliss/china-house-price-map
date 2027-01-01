@@ -38,20 +38,64 @@ test("板块成交需有明确上级区划，不跨区和租售套用", () => {
   assert.throws(() => agencyPage(ad.replace("海淀", "朝阳"), agencySource(page)), /区划/);
   assert.throws(() => agencyPage(ad.replace("西二旗二手房成交价格", "定慧寺二手房成交价格"), agencySource(page)), /标题/);
   assert.throws(() => agencySource({ ...page, district: "朝阳" }), /区划/);
-  assert.throws(() => agencySource({ ...page, url: url.replace("solds", "leaseds") }), /区划/);
+  assert.throws(() => agencyPage(ad, agencySource({ ...page, url: url.replace("solds", "leaseds") })), /区划|标题/);
   assert.throws(() => agencySource({ ...page, url: url.replace("xierqi", "xierqiqu") }), /区划/);
 });
 
 test("已复核的板块目录没有重名路径或父级环路", () => {
   const seen = new Set();
-  for (const [code, district, parentSlug, zone, slug] of areas) {
+  for (const [code, district, parentSlug, zone, slug, leases] of areas) {
     assert.match(zone, /^[\u3400-\u9fff]{2,10}$/);
     assert.equal(market.agencyArea(code, district, parentSlug), null);
     assert.ok(market.agencyRoute(code, district, parentSlug, ""));
     assert.ok(market.agencyRoute(code, district, slug, ""));
-    assert.ok(!market.agencyRoute(code, district, slug, "", true));
+    assert.ok(leases === undefined || leases === "leaseds");
+    assert.equal(market.agencyRoute(code, district, slug, "", true), leases === "leaseds");
     const key = code + "/" + slug;
     assert.ok(!seen.has(key), key);
     seen.add(key);
   }
+});
+
+const leaseLink = "https://sh.5i5j.com/leaseds/lujiazui/p4/";
+const leaseSource = { ...page, code: "sh", district: "浦东新", url: leaseLink };
+const leased = `<title>上海陆家嘴3500-5000元租房价格-上海陆家嘴租房成交价格-上海我爱我家官网</title>
+  <p>我爱我家上海 &gt; 上海租房成交 &gt; 浦东租房成交 &gt; 陆家嘴租房成交</p>
+  <p>海畔花园 2室1厅1卫 2室1厅 · 80平米 · 东南 签约日期：2026-11-08 4800元/月</p>`;
+const districtLease = { code: "sh", district: "浦东新", slug: "pudongxinqu", option: "", rent: true, at,
+  rows: [["海畔花园", "2026-10-12", 2, 77, 4600]] };
+const exampleKey = keyFor("浦东新", "海畔花园", "sh");
+
+test("板块租赁签约核对标题、租赁导航和区县，不能套用销售路径", () => {
+  const source = agencySource(leaseSource);
+  assert.throws(() => agencyPage(leased.replace("浦东租房", "浦西租房"), source), /区划/);
+  assert.throws(() => agencyPage(leased.replaceAll("租房成交 &gt;", "二手房成交 &gt;"), source), /区划/);
+  assert.throws(() => agencyPage(leased.replace("上海陆家嘴租房成交", "上海张江租房成交"), source), /标题/);
+  assert.throws(() => agencySource({ ...leaseSource, district: "杨浦" }), /区划/);
+  const local = agencyPage(leased, source);
+  assert.equal(agencyRecords([local], "sh").size, 0);
+  const context = { homes: [{ sk: "上海|浦东新", norm: "海畔花园" }] };
+  const entry = agencyRecords([local], "sh", new Set(), null, false, context).get(exampleKey);
+  assert.equal(entry.ijRents[0].value, 4800);
+  assert.equal(market.agencyLink({ code: "sh", sk: "上海|浦东新" }, entry.ijRents[0]), leaseLink);
+  context.homes.push({ sk: "上海|杨浦", norm: "海畔花园" });
+  assert.equal(agencyRecords([local], "sh", new Set(), null, false, context).size, 0);
+  assert.equal(market.agencyLink({ code: "sh", sk: "上海|杨浦" }, entry.ijRents[0]), "");
+});
+
+test("同笔区级与板块租赁不重复，跨板块记录不改变独立成交或区级签约", () => {
+  const local = agencyPage(leased, agencySource(leaseSource));
+  const other = { ...local, slug: "zhangjiang" };
+  const sale = { ...parent, code: "sh", district: "浦东新", slug: "lujiazui" };
+  const mixed = { ...local, rows: [...local.rows, ...districtLease.rows] };
+  for (const pages of [[mixed, districtLease], [districtLease, mixed]]) {
+    const group = agencyRecords(pages, "sh").get(exampleKey).ijRents[0];
+    assert.equal(group.count, 2);
+    assert.equal(group.value, 4700);
+  }
+  const sample = agencyRecords([local, other, sale, districtLease], "sh").get(exampleKey);
+  assert.equal(sample.ijSale.value, 49000);
+  assert.equal(sample.ijRents[0].count, 1);
+  assert.equal(sample.ijRents[0].value, 4600);
+  assert.equal(sample.ijRents[0].slug, "pudongxinqu");
 });

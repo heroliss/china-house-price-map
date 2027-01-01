@@ -1,4 +1,4 @@
-/* global book, bookDialog, bookEvidence, bookLinks, bookMapUrl, bookReaders, document, marketCache, selectedMicroCompound, HomeMarket, lookup, innerWidth, activeSampleScope, saleDays, leaseDays */
+/* global book, bookDialog, bookEvidence, bookLinks, bookMapUrl, bookReaders, document, marketCache, selectedMicroCompound, HomeMarket, lookup, innerWidth, activeSampleScope, activeHomeBand, saleDays, leaseDays */
 const fs = require("node:fs");
 const { test, expect } = require("./fixture");
 
@@ -119,9 +119,16 @@ test("查价不把整套月租混入每平方米月租，挂牌时段有独立�
   }
   await p.locator('[data-book="both"]').click();
   await expect(p.locator("#lookupDays")).toBeHidden();
-  await expect(p.locator("#lookupMinimum")).toBeHidden();
+  await expect(p.locator("#lookupMinimum")).toHaveText("各 ≥3");
   expect(await p.evaluate(() => book.hits.length > 0 && book.hits.every(t => !t.filter.days && t.both &&
     (t.home.ask || t.source) && (t.record.rent || t.record.layouts.length)))).toBe(true);
+  await p.locator("#lookupMinimum").click();
+  expect(await p.evaluate(() => book.hits.length > 0 && book.hits.every(t => {
+    const chosen = HomeMarket.choose(t.home, null, "paired3"), rows = bookEvidence(t, false);
+    return t.record.rent?.count >= 3 && t.group === t.home[chosen] && t.group.count >= 3 &&
+      rows.some(q => q.group === t.group) && rows.some(q => q.group === t.record.rent) &&
+      rows.every(q => q.group.count >= 3) && bookLinks(t).includes("min=3");
+  }))).toBe(true);
   await p.locator("#lookupQuery").fill("<script>无记录</script>");
   await expect(p.locator("#lookupExport")).toBeDisabled();
   await expect(p.locator("#lookupDetail")).toBeEmpty();
@@ -310,4 +317,132 @@ test("买租都有逐行显示整租价格与单位，键盘可跨页对比并�
   await expect(p.locator('[data-book-open="0"]')).toBeFocused();
   await p.locator('[data-book="deal"]').click();
   await expect(p.locator(".bookRent")).toHaveCount(0);
+});
+
+test("未标日期的整租需单独选择，保留来源链接、核对日和月租单位，不能混入近期或买租两栏", async ({ app: p }) => {
+  await results(p, "lookup=sz&district=南山&kind=rent");
+  await p.locator("#lookupLocation").selectOption("extra");
+  await p.locator("#lookupDays").selectOption("undated");
+  await expect(p.locator("#lookupLocation")).toBeDisabled();
+  await expect(p.locator("#lookupLocation")).toHaveValue("map");
+  await expect(p.locator("#lookupCaption")).toContainText("未标日期");
+  await expect(p.locator(".bookCard.chosen")).toContainText("未标发布日期");
+  await expect(p.locator(".bookCard.chosen")).not.toContainText("undefined");
+  await expect(p.locator(".bookCard.chosen a").first()).toHaveAttribute("href", /^https:\/\/m\.(?:xflapp|kfang)\.com\//);
+  const n = await p.evaluate(() => book.hits.every(t => !t.both && t.home.ids && !t.group.first && t.group.at &&
+    t.unit === "元/㎡·月" && !t.filter.days && t.group === t.home.rent) ? book.hits.length : 0);
+  expect(n).toBeGreaterThan(15);
+  const csv = await csvRows(p);
+  expect(csv).toHaveLength(n + 1);
+  expect(csv.slice(1).every(t => t.includes("未标发布日期") && t.includes("undated=1") &&
+    !t.includes("days=") && !t.includes("undefined"))).toBe(true);
+  await p.locator("#lookupRooms").selectOption("2");
+  const shared = await p.evaluate(() => {
+    const t = book.hits.find(r => bookMapUrl(r));
+    return { href: bookLinks(t), map: bookMapUrl(t), value: t.group.value, name: t.home.name };
+  });
+  expect(new URL(shared.map).searchParams.has("dated")).toBe(false);
+  await p.locator("#lookupDays").selectOption("30");
+  await expect(p.locator("#lookupLocation")).toHaveValue("extra");
+  await expect(p.locator("#lookupLocation")).toBeEnabled();
+  expect(await p.evaluate(() => book.hits.every(t => t.group.last && !t.record.undated))).toBe(true);
+  await p.goto(shared.href);
+  await waitForCity(p);
+  await expect(p.locator("#lookupDays")).toHaveValue("undated");
+  await expect(p.locator("#lookupRooms")).toHaveValue("2");
+  await expect(p.locator("#lookupDetail h3")).toHaveText(shared.name);
+  expect(await p.evaluate(() => book.hits[book.focus].group.value)).toBe(shared.value);
+  await p.locator('[data-book="ask"]').click();
+  await expect(p.locator("#lookupDays")).toHaveValue("");
+  await expect(p.locator('#lookupDays option[value="undated"]')).toHaveCount(0);
+  await p.locator('[data-book="both"]').click();
+  expect(await p.evaluate(() => book.hits.every(t => t.both && !t.record.undated))).toBe(true);
+  await p.goto(shared.href + "&days=30");
+  await waitForCity(p);
+  await expect(p.locator("#lookupDetail h3")).toHaveCount(0);
+  await expect(p.locator(".lookupWarn")).toBeVisible();
+});
+
+test("查价保留以城市名开头的小区全称，并把买租各三条条件带回地图", async ({ app: p }) => {
+  await results(p, "lookup=sz&district=南山&kind=both&min=3");
+  const paired = await p.evaluate(() => {
+    const row = book.hits.find(t => !t.quarterly && bookMapUrl(t));
+    return { name: row.home.name, url: bookMapUrl(row), price: row.group.value, id: row.home.ids[0] };
+  });
+  expect(new URL(paired.url).searchParams.get("evidence")).toBe("paired3");
+  await p.goto(paired.url);
+  await p.waitForFunction(id => selectedMicroCompound?.osmId === id && !!selectedMicroCompound.market, paired.id);
+  expect(await p.evaluate(() => [activeSampleScope(), selectedMicroCompound.market[selectedMicroCompound.priceSource].value]))
+    .toEqual(["paired3", paired.price]);
+  await p.locator("#openHomeLookup").click();
+  await waitForCity(p);
+  await p.locator("#lookupQuery").fill("深圳湾花园");
+  await expect(p.locator(".bookRow").first().locator("b").first()).toHaveText("深圳湾花园");
+  expect(await p.evaluate(() => book.hits.every(t => t.record.names.some(n => n.includes("深圳湾花园"))))).toBe(true);
+  const link = await p.evaluate(() => bookLinks(book.hits[0]));
+  await p.goto(link);
+  await waitForCity(p);
+  await expect(p.locator("#lookupDetail h3")).toHaveText("深圳湾花园");
+});
+
+test("查价先选时段再按面积分组，成交、出售和两居月租跳转地图后仍取同一档", async ({ app: p }) => {
+  test.setTimeout(120000);
+  for (const query of ["kind=deal&quarter=2026Q4", "kind=ask&days=90", "kind=rent&rooms=2&days=90", "kind=rent&rooms=2&undated=1"]) {
+    await results(p, "lookup=sz&district=南山&band=1&" + query);
+    await expect(p.locator("#lookupBand")).toHaveValue("1");
+    await expect(p.locator(".bookHeading")).toContainText("60–90㎡");
+    const picked = await p.evaluate(() => {
+      const rows = book.hits, r = rows.find(t => bookMapUrl(t));
+      return { id: r.home.ids[0], url: bookMapUrl(r), link: bookLinks(r), price: r.group.value, count: r.group.count,
+        key: r.record.key, kind: r.primary, n: rows.length,
+        sizes: rows.every(t => bookEvidence(t).every(x => {
+          const g = x.group, area = x.key === "deal" ? g.meanArea : g.example.area;
+          return x.key === t.primary && area >= 60 && area < 90;
+        })) };
+    });
+    expect(picked.n).toBeGreaterThan(15);
+    expect(picked.sizes).toBe(true);
+    expect(new URL(picked.url).searchParams.get(picked.kind === "rent" ? "rentBand" : "saleBand")).toBe("1");
+    expect(new URL(picked.link).searchParams.get("band")).toBe("1");
+    const csv = await csvRows(p);
+    expect(csv[0]).toContain("面积段");
+    expect(csv.slice(1).every(x => x.includes("60–90㎡") && x.includes("band=1"))).toBe(true);
+    await p.goto(picked.link);
+    await waitForCity(p);
+    expect(await p.evaluate(() => {
+      const t = book.hits[book.focus];
+      return [t.record.key, t.group.value, t.group.count, t.filter.band];
+    })).toEqual([picked.key, picked.price, picked.count, 1]);
+    await p.goto(picked.url);
+    await p.waitForFunction(id => selectedMicroCompound?.osmId === id && !!selectedMicroCompound.market, picked.id);
+    expect(await p.evaluate(k => {
+      const h = selectedMicroCompound.market;
+      const g = k === "rent" ? HomeMarket.layoutBand(h.layouts.two, activeHomeBand()) :
+        k === "ask" ? h.ask : h[HomeMarket.dealKey(h)];
+      return [activeHomeBand(), g.value, g.count];
+    }, picked.kind)).toEqual([1, picked.price, picked.count]);
+  }
+});
+
+test("查价允许第一档面积，切回每平方米租金会清除面积限制，失效分档不能替换分享结果", async ({ app: p }) => {
+  await results(p, "lookup=sz&kind=ask&band=0&days=90");
+  await expect(p.locator("#lookupBand")).toHaveValue("0");
+  expect(await p.evaluate(() => book.hits.length > 10 && book.hits.every(r =>
+    r.group.example.area < 60 && bookLinks(r).includes("band=0")))).toBe(true);
+  await p.locator('[data-book="rent"]').click();
+  await expect(p.locator("#lookupBand")).toBeHidden();
+  await p.selectOption("#lookupRooms", "2");
+  await expect(p.locator("#lookupBand")).toHaveValue("");
+  await p.selectOption("#lookupBand", "1");
+  await p.locator("#lookupMinimum").click();
+  expect(await p.evaluate(() => book.hits.length > 1 && book.hits.every(t =>
+    t.group.count >= 3 && t.group.example.area >= 60 && t.group.example.area < 90))).toBe(true);
+  const link = await p.evaluate(() => bookLinks(book.hits[0]));
+  await p.selectOption("#lookupRooms", "");
+  await expect(p.locator("#lookupBand")).toBeHidden();
+  expect(await p.evaluate(() => book.hits.every(r => r.unit === "元/㎡·月" && !bookLinks(r).includes("band=")))).toBe(true);
+  await p.goto(link.replace("band=1", "band=7"));
+  await waitForCity(p);
+  await expect(p.locator(".lookupWarn")).toContainText("已变动");
+  await expect(p.locator(".bookCard.chosen")).toHaveCount(0);
 });

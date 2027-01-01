@@ -36,7 +36,8 @@
 #homeLookup #lookupQuery { width: 100%; min-width: 0; border: 0; padding: 0; outline: none; height: 36px; font-size: 14px; background: transparent; color: var(--ink); }
 #lookupQuery::-webkit-search-cancel-button { display: none; }
 #lookupClear { background: none; border: 0; color: var(--ink-secondary); font-size: 18px; padding: 2px 4px; }
-.lookupFilters { margin-top: 11px; }
+.lookupFilters { margin-top: 11px; flex-wrap: wrap; }
+.lookupOptions { flex-shrink: 0; }
 .lookupKinds { display: flex; background: var(--bg-subtle); padding: 3px; border-radius: 8px; gap: 3px; min-width: 0; }
 .lookupKinds button { font-size: 13px; font-weight: 750; color: var(--ink-secondary); border: 0; border-radius: 6px;
   padding: 0 12px; height: 33px; background: none; white-space: nowrap; }
@@ -75,6 +76,11 @@
 #lookupDetail:empty { padding: 0; }
 #homeLookup #lookupBack { display: none; align-self: flex-start; margin-left: 10px; }
 .bookHeading { padding: 0 1px; }
+.bookReview { margin: 8px 0; border-left: 3px solid var(--accent); padding: 9px 11px;
+  background: var(--bg-subtle); font-size: 13px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.bookReview p { margin: 4px 0; }
+.bookReview a { font-size: 12px; color: var(--brand-ink); text-underline-offset: 3px; }
+#homeLookup .lookupKinds button:disabled { opacity: .46; cursor: default; }
 .bookHeading > div:first-child { display: flex; gap: 9px; align-items: center; font-size: 13px; color: var(--ink-secondary); }
 .bookPill, .bookAmount { border-radius: 5px; font-size: 12px; color: var(--ink-secondary);
   font-weight: 700; background: var(--bg-panel); padding: 2px 7px; border: 1px solid var(--line-strong); }
@@ -176,6 +182,11 @@
   #homeLookup:not(.reading) .lookupBody { min-height: 197px; }
   #homeLookup:not(.reading) { overflow-y: auto; overscroll-behavior: contain; }
   #lookupDetail { padding-block: 10px; }
+}
+@media (max-width: 410px) {
+  .lookupOptions:has(#lookupRooms:not([hidden])):has(#lookupBand:not([hidden])) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  }
 }
 @media (min-width: 560px) and (max-width: 700px) and (max-height: 580px) {
   .lookupFields { grid-template-columns: minmax(90px, 19%) minmax(112px, 23%) minmax(0, 1fr); }

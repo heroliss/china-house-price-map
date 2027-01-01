@@ -3,7 +3,7 @@ const path = require("path");
 const { buildTopologicalLayerPaths } = require("./topo_simplify");
 
 const { BUILTIN_CITY_CODES, PREWARM_CITIES } = require("../scripts/lib/cities");
-const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout", "lookup"]
+const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout", "lookup", "home_history"]
   .map(name => "styles/" + name + ".css");
 // One classic script. Keep initialization in dependency order and boot last.
 const CLIENT_FILES = [
@@ -15,6 +15,7 @@ const CLIENT_FILES = [
   "atlas_math.js",
   "community_math.js",
   "agency_submarkets.js",
+  "unit_sites.js",
   "market_math.js",
   "estate_math.js",
   "metro_math.js",
@@ -53,6 +54,7 @@ const CLIENT_FILES = [
   "client_filters.js",
   "client_official.js",
   "municipal_math.js",
+  "home_history.js",
   "client_local_reports.js",
   "client_rent_guides.js",
   "client_estates.js",
@@ -68,6 +70,7 @@ const CLIENT_FILES = [
   "client_search.js",
   "client_lookup_details.js",
   "client_home_lookup.js",
+  "client_home_history.js",
   "client_gestures.js",
   "client_map_app.js",
 ];
@@ -1108,7 +1111,10 @@ ${readSources(STYLES)}
       <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19V5a2 2 0 0 1 2-2h10v5M6.5 7H8m3 0h.2m-4.7 4H8m-1.5 4H8M2 19h7"/><circle cx="15.5" cy="15" r="4.5"/><path d="m19 18 3 3"/></svg>
       <h2 id="lookupTitle">小区查价</h2><span id="lookupCaption"></span>
     </div>
-    <button class="miniBtn" type="button" id="lookupClose" aria-label="关闭小区查价">关闭</button>
+    <div class="lookupTopActions">
+      <button class="miniBtn" type="button" id="openHistoryBook" aria-haspopup="dialog" title="查深圳、广州、江门和中山的政府历史参考表">官方历史表</button>
+      <button class="miniBtn" type="button" id="lookupClose" aria-label="关闭小区查价">关闭</button>
+    </div>
   </div>
   <div class="lookupForm">
     <div class="lookupFields">
@@ -1135,7 +1141,8 @@ ${readSources(STYLES)}
         <select id="lookupDays" aria-label="查价挂牌时段" hidden>
           <option value="">全部日期</option><option value="30">近 30 天</option><option value="90">近 90 天</option>
         </select>
-        <select id="lookupLocation" aria-label="位置依据">
+        <select id="lookupBand" aria-label="查价面积段" title="含下限，不含上限。只看面积可核实的样本" hidden><option value="">不限面积</option></select>
+        <select id="lookupLocation" aria-label="查价范围" title="常规目录可按位置筛选，特殊项目单独查询">
           <option value="">全部位置</option><option value="map">有地图轮廓</option><option value="extra">仅有名称</option>
         </select>
       </div>
@@ -1163,6 +1170,42 @@ ${readSources(STYLES)}
     </section>
   </div>
   <div class="lookupHelp" id="lookupHelp">只列成交、租赁签约和有日期的逐套报价。仅有名称的条目不参与地图填色和估算。</div>
+</dialog>
+<dialog id="historyBook" aria-labelledby="historyHeading" aria-describedby="historyPurpose">
+  <header>
+    <div>
+      <h2 id="historyHeading">官方历史参考表</h2>
+      <span id="historyPurpose">仅供历史对照，不计入当前行情。</span>
+    </div>
+    <button class="miniBtn" type="button" id="historyClose" autofocus>关闭</button>
+  </header>
+  <div class="historyTools">
+    <select id="historyEdition" aria-label="资料版本"></select>
+    <select id="historyDistrict" aria-label="历史资料区域"></select>
+    <input type="search" id="historyQuery" aria-label="查历史表中的地名或街道" placeholder="搜楼盘、村名或街道" maxlength="64" autocomplete="off">
+  </div>
+  <div class="historyContext">
+    <span id="historyPublisher"></span>
+    <details><summary>口径说明</summary><div id="historyBasis"></div></details>
+  </div>
+  <div class="historyControls">
+    <b id="historyCount" role="status" aria-live="polite"></b>
+    <select id="historyType" aria-label="历史资料的房屋类别"></select>
+    <select id="historyOrder" aria-label="历史资料排序">
+      <option value="">原表顺序</option><option value="low">价格从低到高</option><option value="high">价格从高到低</option>
+    </select>
+  </div>
+  <div id="historyMessage" role="status" hidden>
+    <span></span>
+    <button id="historyReset" type="button" class="linkBtn">清除条件</button>
+  </div>
+  <ul id="historyRows" aria-label="官方历史资料" tabindex="0"></ul>
+  <footer>
+    <button id="historyExport" class="linkBtn" type="button">导出 CSV</button>
+    <button id="historyPrev" class="miniBtn" type="button">上页</button>
+    <span id="historyRange"></span>
+    <button id="historyNext" class="miniBtn" type="button">下页</button>
+  </footer>
 </dialog>
 <dialog id="estateCatalog" aria-labelledby="estateTitle">
   <div class="estateHeader">

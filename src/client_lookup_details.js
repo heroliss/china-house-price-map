@@ -1,13 +1,29 @@
-// Only actual, dated observations enter this reader. The map, price model
-// and search index never receive name-only records from the reader.
+// Keep undated whole-home listings in a separate, opt-in view. The map,
+// price model and search index never receive name-only records from the reader.
 const bookTags = { deal: "成交", ask: "出售挂牌", rent: "整租", signed: "租赁签约" };
 const bookKinds = ["all", ...Object.keys(bookTags), "both"];
 const bookLocation = h => h.ids ? "有地图轮廓" : "仅有名称";
 const bookKey = h => h.sk + "|" + h.name;
-function bookRecord(h) {
-  if (!h || h.usage || h.village || h.program || HomeMarket.noEstimate(h.name)) return null;
-  const rent = HomeMarket.hasDates(h.rent) ? h.rent : null;
-  const layouts = Object.values(h.layouts || {}).filter(g => HomeMarket.hasDates(g));
+// These are project-specific notices. Never use a whole development's
+// listing to infer the eligibility, tenure or use of an individual unit.
+const bookScopes = { village: "城中村", program: "保障项目", usage: "项目核查" };
+const bookScope = value => Object.hasOwn(bookScopes, value) ? value : "";
+function bookReview(h) {
+  if (h.usage) return { ...h.usage, scope: "usage" };
+  if (h.program) return { ...h.program, scope: "program",
+    source: h.program.date + " · 项目公告",
+    note: "项目曾列入保障住房公告，平台报价不代表配租、配售价格或资格。" + h.program.note };
+  if (h.village) return { scope: "village", kind: "城中村", url: villageLink, source: "深圳市住建局 · 2022 年",
+    note: "原表第 " + h.village.page + " 页 · " + h.village.street + "。同村楼栋、权属及交易条件可能不同，请逐套核对。" };
+  return null;
+}
+
+function bookRecord(h, undated = false, separate = false) {
+  if (!h || HomeMarket.noEstimate(h.name) || !!(h.usage || h.village || h.program) !== separate) return null;
+  const usable = g => !!g && (undated ? !HomeMarket.hasDates(g) && ["xfl", "kfang"].includes(g.example?.source) : HomeMarket.hasDates(g));
+  const rent = usable(h.rent) ? h.rent : null;
+  const layouts = Object.values(h.layouts || {}).filter(usable);
+  if (undated && (!h.ids || !rent && !layouts.length)) return null;
   const signed = h.ijRents || [];
   const source = HomeMarket.dealKey(h);
   if (!source && !h.qDeal && !h.ask && !rent && !layouts.length && !signed.length) return null;
@@ -15,12 +31,15 @@ function bookRecord(h) {
     h.centanet?.name, h.ijSale?.name, ...signed.map(t => t.name)].filter(Boolean))];
   const district = h.sk.split("|")[1];
   const terms = names.map(n => normalizeCommName(n));
-  return { h, source, district, rent, layouts, signed, names, terms, key: bookKey(h) };
+  return { h, source, district, rent, layouts, undated, signed, names, terms, key: bookKey(h),
+    review: separate ? bookReview(h) : null };
 }
 
 function bookMatch(record, filter) {
   const { district, terms } = record;
-  const { kind, rooms, restricted, term, area, location, days, minimum = 1 } = filter;
+  const { kind, rooms, restricted, term, area, location, days, minimum = 1, band = -1 } = filter;
+  if ((record.review?.scope || "") !== bookScope(location) || record.review && kind === "both") return null;
+  if (!!filter.undated !== record.undated || filter.undated && (kind !== "rent" || days)) return null;
   if (area && area !== district || location === "map" && !record.h.ids || location === "extra" && record.h.ids) return null;
   const qualified = [district + "区", district + "县", district + "镇", district + "街道"]
     .find(prefix => term.startsWith(prefix));
@@ -34,46 +53,72 @@ function bookMatch(record, filter) {
     if (kind === "ask" ? !view.ask : !view.rent && !view.layouts) return null;
     record = { ...record, h: view, rent: view.rent, layouts: Object.values(view.layouts || {}).filter(HomeMarket.hasDates) };
   }
+  // First choose the time window, then the area group, then the
+  // minimum sample count. Never infer a band from a group's mean area.
+  if (band !== -1) {
+    if (!Number.isInteger(band) || !HomeMarket.saleAreas[band]) return null;
+    if (kind === "rent" && rooms) {
+      const layout = HomeMarket.layoutBand(record.layouts.find(g => g.example.rooms === rooms), band);
+      if (!layout) return null;
+      record = { ...record, layouts: [layout] };
+    } else if (kind === "ask") {
+      const { ask } = HomeMarket.forSaleBand(record.h, band);
+      if (!ask) return null;
+      record = { ...record, h: { ...record.h, ask } };
+    } else if (kind !== "deal") return null;
+  }
   const { h, rent, layouts, signed } = record;
   // A later quarterly release may contain the only known sale. Label it
   // explicitly instead of hiding it under “成交不限时段”.
   const quarterly = restricted || !record.source && !!h.qDeal;
-  const home = quarterly ? HomeMarket.forSaleQuarter(h) : h;
-  const source = quarterly ? HomeMarket.dealKey(home) : record.source;
+  const period = quarterly ? HomeMarket.forSaleQuarter(h) : h;
+  const home = kind === "deal" && band >= 0 ? HomeMarket.forSaleBand(period, band) : period;
+  const source = quarterly || home !== h ? HomeMarket.dealKey(home) : record.source;
   const deal = home[source];
   const whole = rooms && kind === "rent" ? layouts.find(g => g.example.rooms === rooms) : rent;
   const contracts = kind === "signed" ? signed.filter(g => (!rooms || g.rooms === rooms) && g.count >= minimum) : signed;
   // Comparing a monthly total with a square-metre rate gives a meaningless
   // ranking. In the rent tab the selector always fixes one unit and layout.
   const lease = whole || (kind !== "rent" && layouts[0]);
-  const both = !!(deal || h.ask) && !!lease;
+  const both = !record.review && !record.undated && !!(deal || h.ask) && !!lease;
   if (kind === "deal" && !deal || kind === "ask" && !h.ask || kind === "rent" && !lease ||
       kind === "signed" && !contracts.length || kind === "both" && !both) return null;
-  const primary = kind === "all" || kind === "both" ?
-    (deal ? "deal" : h.ask ? "ask" : lease ? "rent" : "signed") : kind;
+  // Use the map's observed-price preference, including the switch to a
+  // well-sampled asking group when there are only one or two transactions.
+  const combined = kind === "all" || kind === "both";
+  const purchase = combined && (deal || h.ask) && HomeMarket.choose(home, null, "observed", minimum);
+  if (kind === "both" && (!purchase || minimum > 1 && !(rent?.count >= minimum))) return null;
+  const primary = combined ? (purchase === "ask" ? "ask" : purchase ? "deal" : lease ? "rent" : "signed") : kind;
   const group = primary === "deal" ? deal : primary === "ask" ? h.ask : primary === "signed" ?
     contracts.reduce((a, b) => b.count > a.count ? b : a) : lease;
   if (group.count < minimum) return null;
   const monthly = primary === "rent" && group !== rent || primary === "signed";
   const unit = monthly ? "元/月" : primary === "rent" ? "元/㎡·月" : "元/㎡";
-  const label = primary === "deal" && quarterly ? HomeMarket.saleQuarter.label + "成交" :
+  const label = record.undated ? (monthly ? group.example.rooms + " 室" : "整租") + " · 未标日" :
+    primary === "deal" && quarterly ? HomeMarket.saleQuarter.label + "成交" :
     primary === "signed" ? group.rooms + " 室签约" :
     monthly ? group.example.rooms + " 室整租" : bookTags[primary];
   return { record, home, source, primary, group, unit, label, both, contracts, filter, quarterly,
     relevance: exact ? 2 : prefix ? 1 : 0 };
 }
 
+function bookStrength(row) {
+  if (row.filter.kind !== "both") return row.group.count;
+  return Math.min(row.group.count, (row.record.rent || row.record.layouts[0]).count);
+}
+
 function bookSort(a, b, order) {
   const difference = a.group.value - b.group.value;
   return (order === "strength" ? b.relevance - a.relevance : 0) ||
     (order === "low" ? difference : order === "high" ? -difference : order === "name" ? 0 :
-      (a.filter.kind === "all" ? Number(b.both) - Number(a.both) : 0) || b.group.count - a.group.count) ||
+      (a.filter.kind === "all" ? Number(b.both) - Number(a.both) : 0) || bookStrength(b) - bookStrength(a) || b.group.count - a.group.count) ||
     a.record.h.name.localeCompare(b.record.h.name, "zh-CN") || a.record.key.localeCompare(b.record.key);
 }
 
 // Specific hyperlinks are reconstructed by the same source functions as
 // the detail panel. No network address from a data file is used as markup.
 function bookMapUrl(row) {
+  if (row.record.review) return "";
   const { home, primary } = row;
   const q4 = primary === "deal" && row.quarterly;
   const h = q4 ? HomeMarket.forSaleQuarter(home) : home;
@@ -88,22 +133,26 @@ function bookMapUrl(row) {
   if (region?.province) q.set("province", region.province);
   q.set("osm", h.ids[0]);
   if (row.filter.days) q.set("days", row.filter.days);
+  if (row.filter.band >= 0) q.set(primary === "rent" ? "rentBand" : "saleBand", row.filter.band);
   if (signed || primary === "rent") {
     q.set("metric", "estRent");
     if (signed) {
       q.set("signed", "1");
       q.set("signedRooms", row.group.rooms);
     } else {
-      q.set("dated", "1");
-      if (row.group === row.record.rent) q.set("evidence", "direct");
+      if (!row.record.undated) q.set("dated", "1");
+      if (row.group === row.record.rent) q.set("evidence", row.filter.minimum === 3 ? "multi" : "direct");
       else {
-        q.set("evidence", "layout");
+        q.set("evidence", row.filter.minimum === 3 ? "layout3" : "layout");
         q.set("layout", HomeMarket.layoutKeys[row.group.example.rooms - 1]);
       }
     }
   } else {
     q.set("metric", "resale");
-    q.set("evidence", primary === "ask" ? "verified" : "deals");
+    const strict = row.filter.minimum === 3;
+    const paired = row.filter.kind === "both" && !q4 && row.record.rent;
+    const mode = paired ? "paired" : primary === "ask" ? "verified" : "deals";
+    q.set("evidence", mode + (strict ? "3" : ""));
     if (q4) q.set("quarter", HomeMarket.saleQuarter.key);
   }
   return url.href;
@@ -120,6 +169,9 @@ function bookLinks(row) {
   if (row.filter.restricted) q.set("quarter", HomeMarket.saleQuarter.key);
   if (row.filter.rooms) q.set("rooms", row.filter.rooms);
   if (row.filter.days) q.set("days", row.filter.days);
+  if (row.record.review) q.set("review", row.record.review.scope);
+  if (row.record.undated) q.set("undated", "1");
+  if (row.filter.band >= 0) q.set("band", row.filter.band);
   if (row.filter.minimum === 3) q.set("min", 3);
   return url.href;
 }
@@ -127,8 +179,8 @@ function bookLinks(row) {
 function bookEvidence(row, full = true) {
   const items = [];
   const { home, record, source, filter } = row, { h } = record;
-  const { kind, rooms } = filter;
-  const include = group => full || kind === "all" || kind === group ||
+  const { kind, rooms, band = -1 } = filter;
+  const include = group => full && band === -1 || kind === "all" || kind === group ||
     kind === "both" && group !== "signed";
   function sales(market, quarter) {
     const channels = HomeMarket.saleChannels.filter(k => market[k]);
@@ -149,16 +201,17 @@ function bookEvidence(row, full = true) {
   }
   if (include("deal")) {
     if (source) sales(home, row.quarterly);
-    if (!row.quarterly && (full || kind === "all") &&
+    if (band === -1 && !row.quarterly && (full || kind === "all") &&
         (h.qDeal && h.qPeriod || HomeMarket.saleChannels.some(k => h[k]?.quarter))) sales(HomeMarket.forSaleQuarter(h), true);
   }
   if (include("ask") && h.ask) {
-    const g = h.ask, x = g.example;
+    const g = h.ask, x = g.example, proof = UnitSites.example(h);
     const sample = x && (x.rooms + " 室 · " + x.area + "㎡ · " + fmt(x.amount) + " 元/㎡" +
       (x.total ? " · " + fmt(x.total) + " 万元" : "") + " · " + x.date + " " + askDateBasis(g));
     items.push({ key: "ask", group: g, caption: "出售挂牌", unit: "元/㎡", count: "套",
       channel: askSources(g), when: salePeriod(g), first: g.first, last: g.last, url: askLink(h),
-      example: sample, exampleName: askExampleLabel(g), note: h.offerName || "", more: g.source === "kfang" ? [askDetailLink(h)] : [] });
+      example: sample, exampleName: askExampleLabel(g), note: proof ? UnitSites.describe(proof) : h.offerName || "",
+      more: proof ? [proof.url] : g.source === "kfang" ? [askDetailLink(h)] : [] });
   }
   if (include("rent")) {
     const group = record.rent, layouts = record.layouts;
@@ -170,8 +223,8 @@ function bookEvidence(row, full = true) {
       items.push({ key: "rent", group: g, caption: g === group ? "整租单价" : x.rooms + " 室整租",
         unit: g === group ? "元/㎡·月" : "元/月", count: "套", channel: leaseSources(g),
         when: leaseDateLabel(g), first: g.first, last: g.last, url: leaseLink(h, x), exampleName: leaseBrand(x),
-        example: x.rooms + " 室" + (x.area ? " · " + x.area + "㎡" : "") + " · " + fmt(x.amount) + " 元/月 · " +
-          x.date + " " + HomeMarket.dateBasis(x), note: h.offerName || "" });
+        example: x.rooms + " 室" + (x.area ? " · " + x.area + "㎡" : "") + " · " + fmt(x.amount) + " 元/月" +
+          (x.date ? " · " + x.date + " " + HomeMarket.dateBasis(x) : ""), note: h.offerName || "" });
     }
   }
   if (include("signed")) {
@@ -188,6 +241,12 @@ function bookEvidence(row, full = true) {
   return items.filter(t => full || t.group.count >= (filter.minimum || 1)).sort((a, b) => Number(b.group === row.group) - Number(a.group === row.group));
 }
 
+function bookHold(h) {
+  if (!h.held) return "";
+  const labels = Object.entries(h.held).map(([key, date]) => HomeMarket.holdCategories[key] + "（" + date + " 核对）");
+  return "因同组价差过大，暂不展示" + labels.join("、") + "。其余样本按各自来源列出。";
+}
+
 function bookSheet(row) {
   const esc = escapeHtml;
   const { h, names } = row.record, map = bookMapUrl(row);
@@ -199,16 +258,25 @@ function bookSheet(row) {
   const divider = relevant ? groups.findIndex(t => !relevant.has(t.group)) : -1;
   const hints = groups.some(t => t.group.count <= 2) ?
     "虚线标记表示只有一两条，适合核对个案。" : "";
-  const warning = h.ids ? (map ? "" : "该小区有轮廓，但没有可直接跳转的唯一位置。") :
+  const review = row.record.review;
+  const warning = review ? "" : h.ids ? (map ? "" : "该小区有轮廓，但没有可直接跳转的唯一位置。") :
     "尚未核定地图位置。按来源原名列出，不用于填色、距离或周边估算。";
   const note = names.slice(1).join("、");
-  const range = row.filter.days ? "近 " + row.filter.days + " 天" + bookTags[row.primary] + "，按小区核对日回溯。" : "";
+  const size = HomeMarket.saleAreas[row.filter.band];
+  const areaNotice = size ? size + " · 含下限，不含上限。" : "";
+  const range = row.record.undated ? "房源未标上架日。核对日只表示查看网页的时间，房源可能已经下架。" :
+    row.filter.days ? "近 " + row.filter.days + " 天" + bookTags[row.primary] + "，按小区核对日回溯。" : "";
+  const leaseHint = map && row.primary === "rent" && row.group === row.record.rent ?
+    "地图按所选面积折算月租，详情可核对原始单价。" : "";
   return `<div class="bookHeading">
     <div><span>${esc(h.sk.replace("|", " · "))}</span><span class="bookPill ${h.ids ? "located" : ""}">${bookLocation(h)}</span></div>
     <h3 tabindex="-1">${esc(h.name)}</h3>
+    ${h.held ? `<div class="bookReview"><b>部分价格待核</b><p>${esc(bookHold(h))}</p></div>` : ""}
+    ${review ? `<div class="bookReview"><b>${esc(review.kind)} · 单列</b>
+      <p>${esc(review.note)}</p>${link(review.url, review.source)}${review.location ? " " + link(review.location, "区位核对") : ""}</div>` : ""}
     ${note ? "<p>来源原名 · " + esc(note) + "</p>" : ""}
     <div class="bookActions">${link(map, "地图查看", "bookLocate")}<button class="linkBtn" type="button" data-book-copy>分享查价</button></div>
-    ${range || warning ? "<p>" + range + warning + "</p>" : ""}
+    ${areaNotice || range || warning || leaseHint ? "<p>" + areaNotice + range + warning + leaseHint + "</p>" : ""}
     </div>
     <div class="bookCards">${groups.map((t, i) => {
       const g = t.group, chosen = g === row.group;
@@ -232,12 +300,17 @@ function bookSheet(row) {
 
 function exportBook(rows, city) {
   const data = [["城市", "区县", "小区", "位置依据", "价格类别", "中位数", "单位", "样本数", "计数单位", "报价范围",
-    "日期说明", "核对日期", "来源", "示例房源来源", "示例房源", "来源链接", "口径与补充链接", "备注", "挂牌回溯天数", "最低样本数", "查价链接"]];
+    "日期说明", "核对日期", "来源", "示例房源来源", "示例房源", "来源链接", "口径与补充链接", "备注", "挂牌回溯天数", "最低样本数", "查价链接", "面积段（含下限，不含上限）"]];
+  const separate = !!rows[0]?.record.review;
+  if (separate) data[0].push("单列项目", "项目提示", "核对依据", "项目来源", "地址核对");
   for (const row of rows) {
-    const { h, district } = row.record;
+    const { h, district, review } = row.record;
     for (const t of bookEvidence(row, false)) data.push([city, district, h.name, bookLocation(h), t.caption,
       t.group.value, t.unit, t.group.count, t.count, t.range, t.when, rentObservation(t.group), t.channel, t.exampleName,
-      t.example, t.url, [t.scope, ...t.more || []].filter(Boolean).join(" "), t.note, row.filter.days || "", row.filter.minimum || 1, bookLinks(row)]);
+      t.example, t.url, [t.scope, ...t.more || []].filter(Boolean).join(" "),
+      [t.note, bookHold(h)].filter(Boolean).join(" "), row.filter.days || "", row.filter.minimum || 1, bookLinks(row),
+      HomeMarket.saleAreas[row.filter.band] || "",
+      ...(review ? [review.kind, review.note, review.source, review.url, review.location] : [])]);
   }
-  downloadCsv(data, city + "小区查价");
+  downloadCsv(data, city + (separate ? "单列项目查价" : "小区查价"));
 }

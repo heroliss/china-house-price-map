@@ -364,6 +364,7 @@ test("小区周边沿用分类图标，保留不同类型的最近设施和键�
   const pois = [
     ...Array.from({ length: 7 }, (_, i) => [x + 20 + 20*i, y, "shop", "商店 " + (i+1), "n" + (500+i)]),
     [x+480, y, "market", "生鲜菜场", "n790"],
+    [x+90, y, "hospital", "南山示例医院海滨住院部南门", "n711"],
     [x+210, y, "bus", "中心站", "n791"], [x+160, y, "exit", "北口", "n792"],
     [x+12, y, "subway", "市民示例中心", "n793"],
   ];
@@ -382,6 +383,17 @@ test("小区周边沿用分类图标，保留不同类型的最近设施和键�
     await expect(summary.locator("b")).toHaveText(name);
     await expect(summary.locator("svg")).toBeVisible();
   }
+  const hospital = living.locator(".livingDetail").filter({ hasText: "南山示例医院海滨住院部南门" });
+  await p.setViewportSize({ width: 320, height: 720 });
+  await hospital.locator("summary").click();
+  for (const cell of ["summary span", "button span"]) {
+    const value = hospital.locator(cell).first();
+    await expect(value).toBeVisible();
+    await expect(value).toContainText("住院部南门");
+    expect(await value.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth &&
+      el.scrollHeight <= el.clientHeight && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+  }
+  await p.setViewportSize({ width: 1440, height: 900 });
   const group = living.locator('[data-section="shop"]');
   await group.locator("summary").click();
   await expect(group.locator("button")).toHaveCount(6);

@@ -6,13 +6,22 @@ function localHousingLinks(r) {
   const links = {
     北京: [["市住建委 · 2024 年整租统计说明", "https://zjw.beijing.gov.cn/bjjs/zwgk46/ywtz/qt72/743957363/index.shtml"]],
     上海: [["市住房租赁公共服务平台 · 查小区整租", "https://zfzl.fgj.sh.gov.cn/assess/assess.html"]],
+    东莞: [["市住建局 · 莞租一键查（微信小程序指引）", "https://zjj.dg.gov.cn/gkmlpt/content/4/4523/post_4523404.html"]],
     深圳: [["市住建局 · 查具体楼盘（2022 年版）", "https://zjj.sz.gov.cn/fwzljgcx/vue/main?page=2"],
       ["市住建局 · 成交量", "https://zjj.sz.gov.cn/xxgk/ztzl/pubdata/index.html"]],
     广州: [["市住建局 · 2025 年住宅租金表", guangzhouRentSource + "#page=" + (r.rentGuide?.first || 5)],
       ["市住建局 · 房屋交易", "https://zfcj.gz.gov.cn/xysj/fwxx/mindex.html"]],
   };
-  if (!Object.hasOwn(links, city)) return "";
-  return `<div class="localSources">${links[city].map(([title, url]) =>
+  const source = Object.hasOwn(links, city) ? links[city] : [];
+  const key = Object.keys(HomeHistory.editions).find(k => {
+    const spec = HomeHistory.edition(k);
+    return spec.city === city && !spec.sale && !spec.village;
+  });
+  if (!source.length && !key) return "";
+  const district = r.name === city || r.name === city + "市" ? "" : r.name;
+  const bookButton = key ? `<button type="button" class="linkBtn" aria-haspopup="dialog"
+    data-history-local="${key}" data-district="${escapeHtml(district || "")}">查楼盘 · ${HomeHistory.edition(key).year} 年历史表</button>` : "";
+  return `<div class="localSources">${bookButton}${source.map(([title, url]) =>
     `<a target="_blank" rel="noopener noreferrer" href="${url}">${title} ↗</a>`).join("")}</div>`;
 }
 

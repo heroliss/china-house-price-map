@@ -3,7 +3,7 @@
 // A signed rent does not say whether it covered the whole dwelling.
 const assert = require("node:assert/strict");
 const { noteSpread } = require("./price-notices");
-const { saleLocations } = require("./agency-locations");
+const { saleLocations, leaseLocations } = require("./agency-locations");
 const { withSaleBands } = require("./sale-bands");
 const { day, noEstimate, agencyArea, agencyRoute, validAgency } = require("../../src/market_math");
 const { keyFor } = require("./home-samples");
@@ -58,6 +58,8 @@ function agencyAddresses(code, excluded = new Set(), checks = require("./agency-
 
 function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = false, context = {}) {
   const location = saleLocations(pages, code, context);
+  const localLease = pages.some(p => p.rent && agencyArea(code, p.district, p.slug)) &&
+    leaseLocations(pages, code, context);
   const groups = new Map(), rejected = new Set(excluded), visited = new Set();
   for (const page of pages) {
     const { district, slug, option, rent, at, rows } = page;
@@ -82,6 +84,7 @@ function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = f
       if (noEstimate(name) || area / rooms < 10 || area / rooms > 105 ||
           /公寓|别墅|商铺|车位|公租|酒店|住宅楼|安置|厂房|职工|宿舍|写字楼|商住|商业|商场|工业|会所|仓库|商务|青年|学生|部队|综合楼|大厦$|中心$|小学|中学|学校|公司|大学|人才|地下|回迁|商办|车库|里弄|合租|路(?:\d+号)?$/.test(name)) continue;
       if (rent) {
+        if (local && !localLease(page, row)) continue;
         if (!Number.isInteger(total) || total < 650 || total > 40000 || total / area < 8 || total / area > 250) continue;
       } else {
         // Listed total is rounded to 万. Never reconstruct a masked price.

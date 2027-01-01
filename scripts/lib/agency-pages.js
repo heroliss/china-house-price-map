@@ -11,7 +11,7 @@ const cities = new Map([...BUILTIN_CITY_CODES].map(([city, code]) => [code, city
 function agencySource({ code, district, url, at }) {
   const match = /^https:\/\/[a-z]+\.5i5j\.com\/(solds|leaseds)\/([a-z]+)\/(?:([a-z0-9]+)\/)?$/.exec(url);
   const city = cities.get(code);
-  assert.ok(match && city && typeof district === "string", "缺少我爱我家公开区级目录");
+  assert.ok(match && city && typeof district === "string", "缺少我爱我家公开成交目录");
   const [, route, slug, option = ""] = match;
   const rent = route === "leaseds";
   const target = agencyLink({ code, sk: city + "|" + district }, { slug, option, rooms: rent });
@@ -35,7 +35,8 @@ function agencyPage(html, source) {
     "成交页标题与来源不符");
   if (local) {
     const path = visibleText(body).replace(/&gt;|&#62;/gi, ">").replace(/\s+/g, "");
-    assert.ok(path.includes(`${city}二手房成交>${label}二手房成交>${local.zone}二手房成交`),
+    const type = rent ? "租房成交" : "二手房成交";
+    assert.ok(path.includes(`${city}${type}>${label}${type}>${local.zone}${type}`),
       "我爱我家板块导航与区划不符");
   }
   const text = visibleText(body).replace(/&middot;|&#183;/gi, "·").replace(/&sup2;/gi, "²");

@@ -12,28 +12,41 @@ function rememberProject(index, key, name) {
   else index.set(key, name);
 }
 
-function evidenceOnly(offer) {
+function evidenceOnly(offer, held) {
   if (!offer) return {};
   const result = {};
-  if (offer.ask) {
+  if (offer.ask && !held?.ask) {
     result.ask = offer.ask;
     if (Market.xflSaleCount(offer.ask)) result.xfl = offer.xfl;
   }
-  if (Market.hasDates(offer.rent)) result.rent = offer.rent;
+  if (!held?.rent && Market.hasDates(offer.rent)) result.rent = offer.rent;
   // A dated whole-home offer can report its room count but omit the
   // floor area. Keep that monthly total independent of per-m² prices.
   const layouts = Object.entries(offer.layouts || {}).filter(([, g]) => Market.hasDates(g));
-  if (layouts.length) result.layouts = Object.fromEntries(layouts);
-  // The source builder computes these only for dated base groups.
-  if (offer.recent) result.recent = offer.recent;
+  if (!held?.rent && layouts.length) result.layouts = Object.fromEntries(layouts);
+  // Nested windows can also contain the rejected group. Keep exactly
+  // the same categories as in the outer record, without changing the map.
+  for (const [days, values] of Object.entries(offer.recent || {})) {
+    const kept = Object.entries(values).filter(([k]) => k === "ask" ? result.ask : k === "rent" ? result.rent : result.layouts?.[k]);
+    if (kept.length) (result.recent ||= {})[days] = Object.fromEntries(kept);
+  }
   return result;
+}
+
+// Different source labels never share a price. A new offer spelling can
+// be ignored without dropping an independently identified transaction.
+// Do not relax digits, phase words, directions or district boundaries.
+const plain = n => n.replace(/[()（）]/g, "");
+function cosmeticOfferName(base, label, norm) {
+  const stem = n => plain(n).replace(/小区$/, "");
+  return eligibleName(label) && normalizeCommName(label) === norm && stem(base) === stem(label);
 }
 
 function lookupRows(city, data, { districts, footprints }) {
   const blocked = new Set(footprints);
   const exclude = k => blocked.add(k.split("|")[1]);
   const { aliases, addresses, contracts, centanet, agency, offers, offerNames, quarter, records } = data;
-  for (const group of [aliases, addresses, data.programs, data.uses, data.villages, data.excluded, data.checks]) {
+  for (const group of [aliases, addresses, data.programs, data.uses, data.villages, data.excluded]) {
     for (const key of group.keys()) exclude(key);
   }
   for (const project of [...aliases.values(), ...addresses.values()]) {
@@ -45,6 +58,12 @@ function lookupRows(city, data, { districts, footprints }) {
   }
 
   const districtByName = new Map();
+  for (const [key, issues] of data.checks) {
+    if (!Market.priceHolds(issues)) { exclude(key); continue; }
+    const [district, norm] = key.split("|");
+    if (districtByName.has(norm) && districtByName.get(norm) !== district) blocked.add(norm);
+    districtByName.set(norm, district);
+  }
   const seen = new Set();
   for (const group of [records, contracts, centanet, agency, offers, quarter?.records]) {
     if (!group) continue;
@@ -63,16 +82,22 @@ function lookupRows(city, data, { districts, footprints }) {
     // a label from a different source to a set of anonymous offers.
     const channels = { deal: records.get(key),
       contract: contracts.get(key), centanet: centanet.get(key), ...agency.get(key) };
+    const held = data.checks.get(key);
+    if (held?.ijRent) delete channels.ijRents;
+    if (held?.ijSale) delete channels.ijSale;
+    if (held?.centanet) delete channels.centanet;
     const labels = new Set(Object.values(channels).flat().filter(Boolean).map(t => t.name));
-    const extras = offerNames.get(key) ? evidenceOnly(offers.get(key)) : {};
-    if (extras.ask || extras.rent || extras.layouts) labels.add(offerNames.get(key));
+    const literal = offerNames.get(key);
+    const [confirmed] = labels;
+    const separate = confirmed && literal && literal !== confirmed && cosmeticOfferName(confirmed, literal, norm);
+    const extras = literal && !separate ? evidenceOnly(offers.get(key), held) : {};
+    if (extras.ask || extras.rent || extras.layouts) labels.add(literal);
     // A quarterly update is optional. Parentheses around a phase or zone
     // cannot erase a verified base record, or justify attaching a median to
     // another spelling. Preserve the base only, never rewrite either name.
     const q = quarter?.records.get(key);
     if (q) {
       const [base] = labels;
-      const plain = n => n.replace(/[()（）]/g, "");
       if (!base || base === q.name) {
         channels.qDeal = q;
         labels.add(q.name);
@@ -89,7 +114,7 @@ function lookupRows(city, data, { districts, footprints }) {
     if ([extras.rent, ...Object.values(extras.layouts || {})].some(g => g?.istay) && !extras.ask && !channels.ijSale && !channels.contract &&
         !data.register.has(district + "|" + name)) continue;
     const verified = Object.fromEntries(Object.entries(channels).filter(([, value]) => value));
-    homes.push({ sk: city + "|" + district, name, ...verified, ...extras });
+    homes.push({ sk: city + "|" + district, name, ...verified, ...extras, ...(held ? { held } : {}) });
   }
   return homes.sort((a, b) => a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }

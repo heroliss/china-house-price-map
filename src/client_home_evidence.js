@@ -570,8 +570,11 @@ function homeEvidence(c) {
     notes.push("按同区名称或已核实的别名匹配。多条取中位数，少于 3 条只作个案参考。" +
       (ask || rent || layouts ? "挂牌可能已撤下，实际签约价可能不同。" : ""));
   }
+  const proof = UnitSites.example(h);
+  const site = proof ? `<div class="priceNotice"><b>单套归属</b> ${escapeHtml(UnitSites.describe(proof))}
+    ${links(proof.url, proof.label)}</div>` : "";
   return `<section class="homeEvidence" aria-label="小区样本与来源">
     ${rentMap() ? lease + current + gap : current + gap + lease}
-    ${notice}${special}
+    ${site}${notice}${special}
     ${notes.length ? `<details><summary>${!current && !lease && !special && h.rentEstimate ? "估租依据" : "样本日期与来源"}</summary>${notes.map(t => "<p>" + t + "</p>").join("")}</details>` : ""}</section>`;
 }

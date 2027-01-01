@@ -50,6 +50,24 @@ test("小区查价要求来源原名与独立依据一致，未落图的记录�
   }
 });
 
+test("新挂牌仅改变括号或小区后缀时，保留独立成交，挂牌和近期报价均不转入", () => {
+  const data = source();
+  const ask = { value: 55000, count: 1, fang: 1 };
+  data.offers.set(key, { ask, recent: { 30: { ask } } });
+  data.quarter = { records: new Map([[key, sale]]) };
+  for (const alternative of ["小河花园(一期)", "小河花园（一期）", name + "小区"]) {
+    data.offerNames.set(key, alternative);
+    assert.deepEqual(collect(data), [{ ...home, qDeal: sale }]);
+  }
+  data.offerNames.set(key, "小河花园1期");
+  assert.deepEqual(collect(data), []);
+  data.offerNames.set(key, name);
+  assert.deepEqual(collect(data), [{ ...home, qDeal: sale, ask, recent: { 30: { ask } } }]);
+  data.offerNames.set(key, "小河花园（一期）");
+  data.register.clear();
+  assert.deepEqual(collect(data), []);
+});
+
 test("季度原名只有括号不同，保留已核实的其他记录，不拼入该季度价格", () => {
   const data = source();
   const quarter = { ...sale, value: 79000, name: "小河花园（一期）" };
@@ -132,4 +150,53 @@ test("无日期整租和有日期整套月租分开，回溯时段复用逐套�
   assert.equal(market.forWindow(item, 90).layouts.one.value, 4200);
   data.offers.set(key, { rent: { value: 92 }, layouts: { two: { value: 5100 } } });
   assert.deepEqual(collect(data), []);
+});
+
+test("仅对明确的价格离散提示按类别暂缓，独立成交可留，跨区同名和地址争议仍整项排除", () => {
+  const at = "2027-01-01";
+  for (const reason of ["ask", "rent", "ijSale", "ijRent", "centanet"]) {
+    const data = source(), held = { [reason]: at };
+    data.checks.set(key, held);
+    const rows = collect(data);
+    assert.deepEqual(rows, [{ ...home, held }]);
+    const doc = directory(rows);
+    assert.ok(market.validLookup(doc, "sz", "深圳", doc.token));
+    assertPublicFields(doc);
+    data.checks.set("宝安|" + normalizeCommName(name), held);
+    assert.deepEqual(collect(data), []);
+  }
+  for (const issue of [{}, { ask: "2027-02-30" }, { ask: at, phaseMix: at }, { ijPlace: at }, { noProject: at },
+    { rent: at, tenure: at }, { salePlace: at }, { saleName: at }, { datedRent: at }, { unknown: at }]) {
+    const data = source();
+    data.checks.set(key, issue);
+    assert.deepEqual(collect(data), []);
+    const doc = directory([{ ...home, held: issue }]);
+    assert.equal(market.validLookup(doc, "sz", "深圳", doc.token), false);
+  }
+});
+
+test("暂缓的价目不得从近期统计、户型、其他来源分组或地图记录返回", () => {
+  const at = "2027-01-01";
+  const data = source();
+  const ask = { value: 51001, count: 1, fang: 1 }, rent = { value: 82, count: 2, istay: 0, fang: 2, first: "2026-11-21", last: "2026-12-21" };
+  const recent = { 30: { ask, rent, one: rent }, 90: { ask } };
+  data.offers.set(key, { ask, rent, layouts: { one: rent }, recent });
+  data.offerNames.set(key, name);
+  data.agency.set(key, { ijRents: [{ name }], ijSale: sale });
+  data.centanet.set(key, sale);
+  const held = { ask: at, ijSale: at, ijRent: at, centanet: at };
+  data.checks.set(key, held);
+  assert.deepEqual(collect(data), [{ ...home, rent, layouts: { one: rent }, held, recent: { 30: { rent, one: rent } } }]);
+  data.checks.set(key, { rent: at });
+  const [r] = collect(data);
+  assert.deepEqual(r.recent, { 30: { ask }, 90: { ask } });
+  assert.equal(r.rent || r.layouts, undefined);
+  assert.equal(recent[30].rent, rent);
+  assert.equal(recent[90].ask, ask);
+  const example = { ...home, held, ijSale: sale };
+  const doc = directory([example]);
+  assert.equal(market.validLookup(doc, "sz", "深圳", doc.token), false);
+  const map = { ...directory([{ ...home, held, ids: [12] }]) };
+  delete map.token;
+  assert.equal(market.valid(map, "sz", "深圳"), false);
 });

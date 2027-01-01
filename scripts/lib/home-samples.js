@@ -9,6 +9,7 @@ const { noteSpread } = require("./price-notices");
 const { celineProject } = require("./home-offers");
 const { validKfangRent } = require("./kfang-rentals");
 const { validKfangUnit } = require("./kfang-sales");
+const UnitSites = require("../../src/unit_sites");
 const { confirmedProject, checkProjectOutline, fangLocalName } = require("./project-sites");
 const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, saleEdition, validSaleGuide, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
 
@@ -466,6 +467,13 @@ function portalDistrict(code, district, zone) {
   return district;
 }
 
+// The project field conflicts with an explicit name in the headline or
+// description. Re-importing an archived card cannot resolve its address.
+const conflictingLeaseIds = new Set([
+  "suzhou/4875736638365700", // 蠡墅花园天华苑东区 / 石湖景苑
+  "hf/2507558971235340", // 合浦东村 / 芳草雅苑
+]);
+
 // Preserve phases and tower suffixes. Only a redundant, explicit district
 // qualifier in parentheses is removed from a confirmed rental record.
 function portalLease(raw, code, source) {
@@ -480,6 +488,7 @@ function portalLease(raw, code, source) {
     Number.isInteger(rooms) && rooms >= 1 && rooms <= 8 && Number.isFinite(area) &&
     area >= 15 && area <= 600 && amount / area >= 5 && amount / area <= 500, "整租单价、面积或日期不符");
   if (Date.parse(at) - Date.parse(date) > 183 * 86400000) return null;
+  if (aj && conflictingLeaseIds.has(code + "/" + id)) return null;
   const trimmed = name.replace(/[（(]([^()（）]+)[)）]$/, (suffix, place) => place === district ? "" : suffix);
   const mixed = trimmed.includes("商住楼");
   if (mixed && !(aj && code === "sz" && !raw.gPage && name === trimmed && /^[^()（）]+商住楼$/.test(name) &&
@@ -759,8 +768,11 @@ function collectOffers({ code, offerNames = new Map(), checks, uses, guides, sal
     const item = fangListing(raw, code);
     if (!item) continue;
     reserve("fang/" + raw.kind + "/" + raw.id);
-    const key = keyFor(portalDistrict(code, raw.district, raw.zone), fangLocalName(code, raw), code);
-    rememberProject(offerNames, key, raw.sourceName || raw.name);
+    const unit = UnitSites.resolve(code, raw);
+    if (unit === null) continue;
+    const key = keyFor(portalDistrict(code, raw.district, raw.zone), unit?.name || fangLocalName(code, raw), code);
+    // A specific phase from a headline never becomes a directory alias.
+    if (!unit) rememberProject(offerNames, key, raw.sourceName || raw.name);
     if (raw.building || uses?.get(key)?.reference.kind === "独栋住宅" && raw.kind === "esf") {
       const site = uses?.get(key);
       assert.ok(site?.reference.kind === "独栋住宅" && site.name === raw.name &&

@@ -37,7 +37,11 @@ function assertPublicFields(doc) {
   only(doc.period, "start end last");
   only(doc.qPeriod, "start end last districts");
   for (const h of doc.homes) {
-    only(h, "name sk ids center xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased");
+    only(h, "name sk ids center xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased held");
+    if (h.held !== undefined) {
+      assert.ok(!h.ids && HomeMarket.priceHolds(h.held), "价格暂缓说明仅限查价补充目录");
+      only(h.held, Object.keys(HomeMarket.holdCategories).join(" "));
+    }
     for (const part of h.partSales || []) only(part, "name count channels value meanArea");
     only(h.usage, "kind note source url location");
     only(h.trend, "name zone id month points value at");

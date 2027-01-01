@@ -2,6 +2,7 @@
 // that another portal's uniquely identified property is ambiguous. Keep the
 // ambiguous catalogue excluded. Match this short list only by exact site.
 const { normalizeCommName } = require("../../src/community_math");
+const UnitSites = require("../../src/unit_sites");
 const { BUILTIN_CITY_CODES } = require("./cities");
 
 const projects = [
@@ -66,6 +67,7 @@ function fangLocalName(code, raw) {
   return raw.name === `${name}(${district})` || raw.name === `${name}（${district}）` ? name : raw.name;
 }
 
+const byUnit = new Map(UnitSites.rows.map(p => ["sz|" + p.district + "|" + normalizeCommName(p.name), p]));
 const bySite = new Map(projects.map(p => [p.code + "|" + p.district + "|" + p.name, p]));
 
 function confirmedProject(code, key, source, raw) {
@@ -76,7 +78,7 @@ function confirmedProject(code, key, source, raw) {
 
 function checkProjectOutline(sk, key, name, ids, alias) {
   const code = BUILTIN_CITY_CODES.get(sk.split("|")[0]);
-  const find = k => bySite.get(code + "|" + k) || byOutline.get(code + "|" + k);
+  const find = k => bySite.get(code + "|" + k) || byOutline.get(code + "|" + k) || byUnit.get(code + "|" + k);
   const site = find(key);
   if (alias && find(alias) ||
       site && (alias || name !== (site.mapName || site.name) || ids.length !== 1 || ids[0] !== site.osm)) {

@@ -140,6 +140,7 @@ function previewViewportLink() {
 async function openSharedView() {
   const token = navigationRequest;
   const q = new URLSearchParams(location.search);
+  if (HomeHistory.edition(q.get("history"))) return openHistoryBook(q);
   if (HomeMarket.codes.includes(q.get("lookup"))) return openHomeLookup(q);
   if (q.has("estate")) return openSharedEstate(q.get("estate"), token);
   const metric = q.get("metric");

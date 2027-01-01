@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { PREWARM_CITIES, BUILTIN_CITY_CODES } = require("./cities");
 const HomeMarket = require("../../src/market_math");
+const HomeHistory = require("../../src/home_history");
 const { PROVINCES } = require("../../src/china_map_shared");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -34,6 +35,7 @@ function siteFiles() {
     ...PROVINCES.map(([, code]) => "data/layers/province-" + code + ".json"),
     ...HomeMarket.codes.map(code => "data/home-markets/" + code + ".json"),
     ...HomeMarket.codes.map(code => "data/home-lookup/" + code + ".json"),
+    ...Object.keys(HomeHistory.editions).map(key => "data/home-history/" + key + ".json"),
     ...shards, ...osm,
   ]);
 }

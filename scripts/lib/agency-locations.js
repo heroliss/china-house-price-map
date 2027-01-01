@@ -110,4 +110,34 @@ function saleLocations(pages, code, context = {}) {
   };
 }
 
-module.exports = { saleLocations };
+// A signed rent can appear on both the district and a submarket page.
+// A local rental page needs support from a separate district listing,
+// a mapped home, or a sale. If a second district or board has the same
+// name, do not let this supplemental feed displace the existing records.
+function leaseLocations(pages, code, context = {}) {
+  const districts = new Map(), boards = new Map(), parents = new Map();
+  const districtRows = new Set();
+  for (const h of context.homes || []) add(districts, h.norm, h.sk.split("|")[1]);
+  for (const p of pages) {
+    if (!Array.isArray(p.rows)) continue;
+    const local = agencyArea(code, p.district, p.slug);
+    for (const row of p.rows) {
+      if (typeof row?.[0] !== "string") continue;
+      const [name, date, , area, total] = row;
+      const norm = normalizeCommName(name);
+      if (local) add(boards, norm, p.slug);
+      add(parents, norm, local?.parent || p.slug);
+      if (p.rent && local) continue;
+      add(districts, norm, p.district);
+      if (p.rent) districtRows.add(join(norm, date, area, total));
+    }
+  }
+  return (page, [name, date, , area, total]) => {
+    const norm = normalizeCommName(name);
+    const known = districts.get(norm);
+    return known?.size === 1 && known.has(page.district) && parents.get(norm)?.size === 1 &&
+      boards.get(norm)?.size === 1 && !districtRows.has(join(norm, date, area, total));
+  };
+}
+
+module.exports = { saleLocations, leaseLocations };

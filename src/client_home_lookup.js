@@ -2,7 +2,7 @@
 // file without geometry. Keep at most two recent name-only files in memory.
 const bookReaders = new Map();
 const bookSize = 12;
-const book = { version: 0, items: [], hits: [], focus: -1, start: 0, kind: "all", failed: false };
+const book = { version: 0, items: [], undated: [], separate: [], hits: [], focus: -1, start: 0, kind: "all", failed: false };
 const lookup = key => document.getElementById("lookup" + key);
 const bookDialog = document.getElementById("homeLookup");
 const bookCompact = () => window.matchMedia("(max-width: 700px)").matches;
@@ -15,6 +15,8 @@ async function loadBook(code, retry = false) {
   book.busy = true;
   book.failed = false;
   book.items = [];
+  book.undated = [];
+  book.separate = [];
   bookDialog.classList.remove("reading");
   bookDialog.querySelector(".lookupWarn").hidden = true;
   lookup("District").disabled = true;
@@ -46,9 +48,12 @@ async function loadBook(code, retry = false) {
   }
   const mapped = [...new Set(articles?.values() || [])];
   const extra = (other?.homes || []).map(h => ({ ...h, code, period: other.period, qPeriod: other.qPeriod }));
-  book.items = [...mapped, ...extra].map(bookRecord).filter(Boolean);
+  book.items = [...mapped, ...extra].map(h => bookRecord(h)).filter(Boolean);
+  book.undated = mapped.map(h => bookRecord(h, true)).filter(Boolean);
+  book.separate = mapped.filter(h => h.usage || h.village || h.program)
+    .flatMap(h => [bookRecord(h, false, true), bookRecord(h, true, true)]).filter(Boolean);
   book.busy = false;
-  const areas = [...new Set(book.items.map(item => item.district))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const areas = [...new Set([...book.items, ...book.undated, ...book.separate].map(item => item.district))].sort((a, b) => a.localeCompare(b, "zh-CN"));
   const select = lookup("District");
   select.replaceChildren(new Option("全部区县", ""), ...areas.map(d => new Option(d, d)));
   select.disabled = !areas.length;
@@ -60,7 +65,7 @@ async function loadBook(code, retry = false) {
     select.value = book.area;
   }
   const count = book.items.reduce((n, r) => n + Number(!r.h.ids), 0);
-  lookup("Caption").textContent = articles ? city + " · " + fmt(book.items.length) + " 条" +
+  book.caption = articles ? city + " · " + fmt(book.items.length) + " 条" +
     (count ? " · 仅名称 " + fmt(count) : "") : city;
   const shared = book.shared;
   const keep = shared?.key || (retry ? previousKey : null);
@@ -82,17 +87,55 @@ async function loadBook(code, retry = false) {
   }
 }
 
+const bookUndated = () => book.kind === "rent" && lookup("Days").value === "undated";
+function bookOptions(code, requested = "") {
+  const select = lookup("Location");
+  select.querySelector("optgroup")?.remove();
+  const keys = code === "sz" ? Object.keys(bookScopes) : code === "dg" ? ["usage"] : [];
+  if (keys.length) {
+    const group = document.createElement("optgroup");
+    group.label = "单列项目";
+    for (const key of keys) group.append(new Option(bookScopes[key], key));
+    select.append(group);
+  }
+  select.options[0].textContent = keys.length ? "常规目录" : "全部位置";
+  select.disabled = false;
+  book.lastLocation = "";
+  select.value = [...select.options].some(o => o.value === requested) ? requested : "";
+}
+
+function bookPool() {
+  const scope = bookScope(lookup("Location").value);
+  if (scope) return book.separate.filter(t => t.review.scope === scope && t.undated === bookUndated());
+  return bookUndated() ? book.undated : book.items;
+}
+
 function bookFilter() {
   const kind = book.kind;
   const rooms = kind === "rent" || kind === "signed" ? Number(lookup("Rooms").value) : 0;
   const city = communityCityNames.get(lookup("City").value);
   const raw = lookup("Query").value.trim();
-  const query = raw.startsWith(city + "市") ? raw.slice(city.length + 1) :
-    raw.startsWith(city) && /^(?:[\u3400-\u9fff]{2,6}[区县镇]|\s)/.test(raw.slice(city.length)) ? raw.slice(city.length) : raw;
-  const days = !lookup("Days").hidden ? Number(lookup("Days").value) : 0;
+  const fullTerm = normalizeCommName(raw);
+  // 深圳湾花园 and 北京人家 start with a city name. Keep the full
+  // query when it is a literal project prefix in the selected directory.
+  let query = raw;
+  if (city && raw.startsWith(city) && raw.length > city.length) {
+    const pool = bookPool();
+    if (!pool.some(t => t.terms.some(s => s.startsWith(fullTerm)))) query = raw.slice(city.length).replace(/^市?\s*/, "");
+  }
+  const undated = bookUndated();
+  const days = !undated && !lookup("Days").hidden ? Number(lookup("Days").value) : 0;
   const minimum = lookup("Minimum").getAttribute("aria-pressed") === "true" ? 3 : 1;
-  return { kind, rooms, days, minimum, area: book.area, location: lookup("Location").value, restricted: kind === "deal" && !!lookup("Period").value,
-    term: normalizeCommName(query), fullTerm: normalizeCommName(raw) };
+  const size = lookup("Band");
+  const band = size.hidden || !size.value ? -1 : Number(size.value);
+  return { kind, rooms, days, undated, minimum, band, area: book.area, location: lookup("Location").value, restricted: kind === "deal" && !!lookup("Period").value,
+    term: normalizeCommName(query), fullTerm };
+}
+
+function bookSizeOptions() {
+  const size = lookup("Band");
+  size.hidden = !(book.kind === "deal" || book.kind === "ask" || book.kind === "rent" && lookup("Rooms").value);
+  if (size.hidden) size.value = "";
 }
 
 function bookControls(next) {
@@ -107,44 +150,97 @@ function bookControls(next) {
     rooms.replaceChildren(...options);
   }
   const minimum = lookup("Minimum");
-  minimum.hidden = kind === "all" || kind === "both";
+  minimum.hidden = kind === "all";
+  minimum.textContent = kind === "both" ? "各 ≥3" : "样本 ≥3";
+  minimum.title = kind === "both" ? "同来源成交或逐套出售挂牌至少 3 条，有日期、有面积的整租至少 3 条" : "只看所选类别至少有 3 条样本的小区";
   if (minimum.hidden) minimum.setAttribute("aria-pressed", "false");
   lookup("Days").hidden = kind !== "rent" && kind !== "ask";
-  if (lookup("Days").hidden) lookup("Days").value = "";
+  const dates = lookup("Days");
+  if (dates.hidden || kind !== "rent" && dates.value === "undated") dates.value = "";
+  dates.options[0].textContent = kind === "rent" ? "有日期" : "全部日期";
+  if (kind === "rent" && !dates.querySelector('option[value="undated"]')) dates.add(new Option("未标日期", "undated"));
+  else if (kind !== "rent") dates.querySelector('option[value="undated"]')?.remove();
   lookup("Period").hidden = kind !== "deal";
   if (kind !== "deal") lookup("Period").value = "";
+  bookSizeOptions();
   orderOptions();
 }
 
 function orderOptions() {
   const kind = book.kind;
   const previous = lookup("Order").value;
-  const order = [new Option(kind === "all" ? "买租优先" : "样本优先", "strength"), new Option("按名称", "name")];
-  if (kind === "ask" || kind === "deal" || kind === "rent" || kind === "signed" && lookup("Rooms").value) order.push(new Option("价格从低到高", "low"), new Option("价格从高到低", "high"));
+  const separate = bookScope(lookup("Location").value);
+  const order = [new Option(kind === "all" && !separate ? "买租优先" : "样本优先", "strength"), new Option("按名称", "name")];
+  if (!separate && (kind === "ask" || kind === "deal" || kind === "rent" || kind === "signed" && lookup("Rooms").value)) order.push(new Option("价格从低到高", "low"), new Option("价格从高到低", "high"));
   lookup("Order").replaceChildren(...order);
   if (order.some(o => o.value === previous)) lookup("Order").value = previous;
 }
 
 function renderBook(keep) {
+  const location = lookup("Location");
+  const undated = bookUndated();
+  if (undated && !location.disabled) {
+    book.lastLocation = location.value;
+    if (!bookScope(location.value)) location.value = "map";
+  } else if (!undated && location.disabled) location.value = book.lastLocation || "";
+  location.disabled = undated;
   const filter = bookFilter(), order = lookup("Order").value;
-  const hits = book.items.map(t => bookMatch(t, filter)).filter(Boolean);
+  const eligible = bookPool();
+  const separate = bookScope(location.value);
+  bookDialog.querySelector('[data-book="both"]').disabled = !!separate;
+  const group = location.querySelector("optgroup");
+  if (group) group.disabled = book.kind === "both";
+  if (!book.busy) {
+    const city = communityCityNames.get(lookup("City").value);
+    lookup("Caption").textContent = separate ? city + " · " + bookScopes[separate] + (filter.undated ? " · 未标日期" : " · 单列") :
+      filter.undated ? city + " · 未标日期的整租" : book.caption;
+  }
+  const hits = eligible.map(t => bookMatch(t, filter)).filter(Boolean);
   hits.sort((a, b) => bookSort(a, b, order));
   book.hits = hits;
   book.focus = Math.max(0, keep ? hits.findIndex(t => t.record.key === keep) : 0);
   book.start = Math.floor(book.focus / bookSize) * bookSize;
   const unknown = hits.filter(t => !t.home.ids).length;
   lookup("Count").textContent = book.busy ? "正在加载…" :
-    fmt(hits.length) + " 条" + (unknown && unknown < hits.length ? " · 仅名称 " + fmt(unknown) : "");
+    fmt(hits.length) + (filter.undated ? " 条 · 未标日" : " 条") + (unknown && unknown < hits.length ? " · 仅名称 " + fmt(unknown) : "");
   lookup("Clear").hidden = !lookup("Query").value;
   lookup("Export").disabled = !hits.length;
   const scope = filter.restricted && lookup("City").value === "sz" ? brokerQuarterScope : "";
-  const help = { rent: "整租单价按建筑面积折算。切换室数可看该户型的整套月租，未标日期的报价不参与查价。",
+  const help = { rent: "整租单价按建筑面积折算。选择室数后，可按面积段查整套月租。未标日期的房源需单独选择。",
     signed: "租赁签约未标明整租或合租。按室数分别列出，指定室数后可按月租排序。",
-    both: "同时有买卖成交或逐套出售挂牌，以及标注日期的整租挂牌。不同来源、日期和户型可能不相同。" };
+    both: "默认按两边较少的样本数排序。「各 ≥3」要求同来源成交或出售挂牌至少 3 条，带日期和面积的整租至少 3 条。" };
   const windowHelp = filter.days ? "近 " + filter.days + " 天按各小区核对日回溯，重新统计挂牌价。" : "";
   lookup("Help").textContent = windowHelp + (scope || help[filter.kind] ||
-    "只列买卖成交、租赁签约和有日期的整套报价。仅有名称的条目不参与地图填色和估算。");
+    "默认列出成交、租赁签约和有日期的整套报价。未标日期的整租可单独查询。仅名称记录不参与地图填色和估算。");
+  if (filter.band >= 0) lookup("Help").textContent = windowHelp + "面积段含下限，不含上限。仅统计能核实面积的" +
+    (filter.kind === "rent" ? "同室数整租。" : "记录。") + (scope || "");
+  if (filter.undated) lookup("Help").textContent = "只列已匹配地块、未标发布日期的整租。房源可能已下架，不计入有日期的报价或买租都有。";
+  if (separate) {
+    lookup("Help").textContent = "单列项目只查原始样本，不做买租配对或价格排名。" +
+      (filter.undated ? "整租未标发布日期，可能已下架。" : filter.band >= 0 || filter.days ? lookup("Help").textContent :
+        "项目情况不一定适用每套房，请按房号核对用途和交易条件。");
+  } else if (group && book.kind === "all" && !location.value) {
+    lookup("Help").textContent = "仅名称记录不参与地图填色。切换「常规目录」可单查" +
+      [...group.children].map(o => o.textContent).join("、") + "。";
+  }
   showBookPage();
+}
+
+// Offer an explicit switch for an exact name missed by the regular
+// directory. A suggestion must never itself count as a matching price.
+function bookSuggestion() {
+  if (book.busy || book.failed || book.hits.length || !book.separate.length ||
+      bookScope(lookup("Location").value) || book.kind !== "all" || lookup("Location").value) return "";
+  const { area, fullTerm, term } = bookFilter();
+  if (!fullTerm) return "";
+  const match = book.separate.find(r => (!area || area === r.district) &&
+    r.terms.some(n => [n, r.district + n, r.district + "区" + n].includes(term) || fullTerm === n));
+  if (!match) return "";
+  const { scope } = match.review;
+  const dated = book.separate.some(r => r.key === match.key && r.review.scope === scope && !r.undated);
+  const rooms = !dated && !match.rent ? match.layouts[0]?.example.rooms : "";
+  return `<button type="button" class="linkBtn" data-book-scope="${scope}" data-book-rooms="${rooms}" data-book-date="${dated ? "" : "undated"}">
+    在「${bookScopes[scope]}」查看${dated ? "同名项目" : "未标日期的整租"}</button>`;
 }
 
 function showBookPage() {
@@ -158,7 +254,8 @@ function showBookPage() {
   lookup("Next").disabled = end >= hits.length;
   list.innerHTML = hits.slice(start, end).map((row, i) => {
     const { record, label, group, unit } = row;
-    const other = record.h.ids ? "" : '<em>仅名称</em>';
+    const other = record.review ? "<em>" + esc(record.review.kind) + "</em>" : record.h.ids ? "" :
+      record.h.held ? '<em>仅名称 · 部分待核</em>' : '<em>仅名称</em>';
     const rent = record.rent || record.layouts[0];
     const paired = row.both && rent && (book.kind === "all" || book.kind === "both") ?
       `<small class="bookRent">${record.rent ? "整租" : rent.example.rooms + " 室"} ${fmt(rent.value)} ${record.rent ? "元/㎡·月" : "元/月"} · ${rent.count} 套</small>` : "";
@@ -166,7 +263,7 @@ function showBookPage() {
       <span><b>${esc(record.h.name)}</b><small>${esc(record.district)} ${other}</small></span>
       <span><b>${fmt(group.value)}<small> ${unit}</small></b><small>${label} · ${group.count} ${row.primary === "rent" || row.primary === "ask" ? "套" : "笔"}</small>${paired}</span>
     </button>`;
-  }).join("") || `<div class="bookEmpty">${empty}${!book.busy ? '<button type="button" class="linkBtn" data-book-reset>清除条件</button>' : ""}</div>`;
+  }).join("") || `<div class="bookEmpty">${empty}${bookSuggestion()}${!book.busy ? '<button type="button" class="linkBtn" data-book-reset>清除条件</button>' : ""}</div>`;
   list.scrollTop = 0;
   focusBook(book.focus, false);
 }
@@ -191,6 +288,13 @@ function focusBook(index, open) {
 // Preview without losing the list focus. Enter opens the selected card.
 function bookKeys(e) {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || !book.hits.length) return;
+  // Repeated native dialog cancellation may stop being cancelable.
+  // In the narrow detail view Escape always returns to the same result.
+  if (e.key === "Escape" && bookCompact() && bookDialog.classList.contains("reading")) {
+    e.preventDefault();
+    backToBook();
+    return;
+  }
   const query = e.target === lookup("Query");
   if (!query && !e.target.matches("[data-book-open]")) return;
   const current = query ? 0 : Number(e.target.dataset.bookOpen);
@@ -218,6 +322,7 @@ function backToBook() {
 function resetBookQuery() {
   book.area = "";
   book.shared = null;
+  lookup("Location").disabled = false;
   lookup("District").value = lookup("Location").value = lookup("Query").value = "";
   lookup("Period").value = lookup("Order").value = "";
   lookup("Retry").hidden = false;
@@ -231,26 +336,33 @@ function openHomeLookup(params) {
   let query = params ? params.get("project") || "" : search.value.trim();
   const shared = params?.get("lookup");
   const prefix = !shared && [...marketByCity].find(([n]) => query.startsWith(n) && query.length >= n.length);
-  if (prefix) query = query.slice(prefix[0].length).replace(/^市?\s*/, "");
+  if (prefix && (query === prefix[0] || query === prefix[0] + "市")) query = "";
   const code = shared || prefix?.[1] || selectedMicroCompound?.market?.code ||
     [...marketVisible].find(k => HomeMarket.codes.includes(k)) || "sz";
   const city = communityCityNames.get(code);
   lookup("City").value = code;
+  bookOptions(code, params?.get("kind") === "both" ? "" : bookScope(params?.get("review")));
   lookup("Query").value = query.slice(0, 64);
   if (params) {
     const district = params.get("district");
     bookControls(params.get("kind"));
     if (!lookup("Days").hidden && /^(30|90)$/.test(params.get("days"))) lookup("Days").value = params.get("days");
+    if (book.kind === "rent" && params.get("undated") === "1" && !params.has("days")) lookup("Days").value = "undated";
     if (!lookup("Minimum").hidden && params.get("min") === "3") lookup("Minimum").setAttribute("aria-pressed", "true");
     if (book.kind === "deal" && params.get("quarter") === HomeMarket.saleQuarter.key) lookup("Period").value = HomeMarket.saleQuarter.key;
     if (!lookup("Rooms").hidden && [...lookup("Rooms").options].some(o => o.value === params.get("rooms"))) {
       lookup("Rooms").value = params.get("rooms");
       orderOptions();
     }
+    bookSizeOptions();
+    if (!lookup("Band").hidden && /^[0-4]$/.test(params.get("band"))) lookup("Band").value = params.get("band");
     if (district && /^[\u3400-\u9fff]{1,14}$/.test(district)) book.area = district;
     if (query && book.area) book.shared = { key: city + "|" + book.area + "|" + query,
-      expired: params.has("quarter") && params.get("quarter") !== lookup("Period").value ||
+      expired: params.has("review") && (!bookScope(params.get("review")) || params.get("review") !== lookup("Location").value) ||
+        params.has("quarter") && params.get("quarter") !== lookup("Period").value ||
         params.has("rooms") && (lookup("Rooms").hidden || params.get("rooms") !== lookup("Rooms").value) ||
+        params.has("band") && (lookup("Band").hidden || !lookup("Band").value || params.get("band") !== lookup("Band").value) ||
+        params.has("undated") && (params.get("undated") !== "1" || book.kind !== "rent" || lookup("Days").value !== "undated") ||
         params.has("days") && (lookup("Days").hidden || params.get("days") !== lookup("Days").value) ||
         params.has("kind") && params.get("kind") !== book.kind };
   }
@@ -259,18 +371,20 @@ function openHomeLookup(params) {
   return loadBook(code);
 }
 
-async function copyBookRow(btn) {
+function copyBookRow(btn) {
   const row = book.hits[book.focus];
-  if (!row) return;
-  const link = bookLinks(row);
+  if (row) return copyPublishedLink(btn, bookLinks(row), bookDialog, "查价分享链接");
+}
+
+async function copyPublishedLink(btn, link, dialog, label) {
   try {
     await navigator.clipboard.writeText(link);
     btn.textContent = "已复制链接";
   } catch (_) {
-    if (!bookDialog.open || !btn.isConnected) return;
+    if (!dialog.open || !btn.isConnected) return;
     const input = document.createElement("input");
     input.type = "text";
-    input.setAttribute("aria-label", "查价分享链接");
+    input.setAttribute("aria-label", label);
     input.readOnly = true;
     input.value = link;
     btn.replaceWith(input);
@@ -281,6 +395,7 @@ async function copyBookRow(btn) {
 function initHomeLookup() {
   const city = lookup("City");
   for (const [name, code] of marketByCity) city.add(new Option(name, code));
+  HomeMarket.saleAreas.forEach((label, i) => lookup("Band").add(new Option(label, String(i))));
   lookup("Period").add(new Option(HomeMarket.saleQuarter.label, HomeMarket.saleQuarter.key));
   document.addEventListener("click", e => {
     if (e.target.closest("[data-lookup]")) openHomeLookup();
@@ -290,6 +405,8 @@ function initHomeLookup() {
     book.version++;
     book.hits = [];
     book.items = [];
+    book.undated = [];
+    book.separate = [];
     book.busy = false;
     lookup("List").replaceChildren();
     lookup("Detail").replaceChildren();
@@ -310,18 +427,24 @@ function initHomeLookup() {
     book.area = "";
     lookup("Retry").hidden = false;
     lookup("District").replaceChildren(new Option("全部区县", ""));
+    const prior = lookup("Location");
+    const value = prior.disabled ? book.lastLocation : prior.value;
+    bookOptions(city.value, bookScope(value) ? "" : value);
+    orderOptions();
     loadBook(city.value);
   };
   lookup("Query").oninput = edit;
   bookDialog.addEventListener("keydown", bookKeys);
   lookup("District").onchange = () => { book.area = lookup("District").value; edit(); };
-  for (const key of ["Order", "Period", "Location", "Days"]) lookup(key).onchange = edit;
+  lookup("Location").onchange = () => { orderOptions(); edit(); };
+  for (const key of ["Order", "Period", "Days", "Band"]) lookup(key).onchange = edit;
   lookup("Minimum").onclick = () => {
     const button = lookup("Minimum");
     button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
     edit();
   };
   lookup("Rooms").onchange = () => {
+    bookSizeOptions();
     if (book.kind === "signed") orderOptions();
     edit();
   };
@@ -340,6 +463,19 @@ function initHomeLookup() {
     }
     const group = e.target.closest("[data-book]"), result = e.target.closest("[data-book-open]");
     if (group && group.dataset.book !== book.kind) { bookControls(group.dataset.book); edit(); }
+    const suggestion = e.target.closest("[data-book-scope]");
+    if (suggestion) {
+      lookup("Location").value = suggestion.dataset.bookScope;
+      const date = suggestion.dataset.bookDate;
+      bookControls(date ? "rent" : "all");
+      if (date) {
+        lookup("Days").value = date;
+        if (suggestion.dataset.bookRooms) lookup("Rooms").value = suggestion.dataset.bookRooms;
+        bookSizeOptions();
+      }
+      edit();
+      lookup("List").querySelector(".bookRow")?.focus();
+    }
     if (result) focusBook(Number(result.dataset.bookOpen), true);
     if (e.target.closest("[data-book-reset]")) { resetBookQuery(); renderBook(); }
     const copy = e.target.closest("[data-book-copy]");

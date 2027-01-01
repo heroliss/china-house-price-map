@@ -1398,6 +1398,10 @@ test("安居客仅接受同户型整租，房屋编码、更新日、区位及�
   assert.throws(() => read([{ ...quote, whole: false }]));
   assert.equal(anjukeListing({ ...quote, date: "2026-01-30" }, "sz"), null);
   assert.equal(anjukeListing({ ...quote, name: "新湖花园(商住楼)" }, "sz"), null);
+  for (const [code, id] of [["suzhou", "4875736638365700"], ["hf", "2507558971235340"]]) {
+    assert.equal(anjukeListing({ ...quote, code, id }, code), null);
+    assert.ok(anjukeListing({ ...quote, code, id: "3107196552781600" }, code));
+  }
   assert.notEqual(anjukeListing({ ...quote, name: "新湖花园二期" }, "sz").key, "南山|新湖花园");
   g.example.id = "broken";
   assert.ok(!Market.valid(doc, "sz", "深圳"));

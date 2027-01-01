@@ -3,6 +3,7 @@
 // application state, agent profiles, phone numbers, descriptions or photos.
 const { areaCorrection, usageRecords } = require("./market-areas");
 const { normalizeCommName } = require("../../src/community_math");
+const UnitSites = require("../../src/unit_sites");
 const { day, anjukeLink } = require("../../src/market_math");
 
 const specialSale = /法拍|司法拍卖|拍卖房|拍卖标的|起拍价|变卖价|竞拍房|法院查封|抵债房/;
@@ -460,6 +461,7 @@ function fangMobilePage(html, row, city) {
   const estateId = fangEstateId(page, code, name);
   if (estateId) common.estateId = estateId;
   if (kind === "esf") {
+    if (!UnitSites.titleMatches(code, id, title)) return null;
     const match = title.match(/二手房([1-8])室-房天下$/);
     const text = body.split(/小区成交记录|同小区其它房源|周边新房/)[0];
     // A concatenated title cannot disambiguate 龙华区-龙华 from 龙华-区龙华.

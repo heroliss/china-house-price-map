@@ -27,6 +27,7 @@ const mappedDg = new Set(json("data/layers/province-440000.json").regions.filter
 assert.equal(mappedDg.size, 33, "东莞镇街与网签统计范围有变化，请检查园区归属");
 const officialPeriod = require("./lib/nbs").verifySeries(json("data/china_nbs.json"));
 const osm = require("./lib/check-osm").checkOsm(path.join(ROOT, "data/osm"));
+require("./lib/verify-home-history").verifyHomeHistory(json);
 const homeMarkets = require("./lib/verify-home-markets").verifyHomeMarkets(ROOT, json, osm);
 assert.ok(osm.compounds > 0 && osm.tiles > 0 && osm.amenities > 0 && osm.placeNames > 0, "地块或地点缺失");
 for (const rel of files) assert.ok(fs.statSync(path.join(ROOT, rel)).size > 0, rel);

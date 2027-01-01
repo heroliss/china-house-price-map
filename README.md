@@ -8,7 +8,12 @@
 
 知道名字时，直接打开「小区查价」。可查[深圳南山](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山)、[近 90 天的两居整租](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=rent&days=90&rooms=2&min=3)或[北京两居租赁签约](https://heroliss.github.io/china-house-price-map/?lookup=bj&kind=signed&rooms=2)。按样本数筛选、按价排序、导出明细或分享单个小区。房源写明的小区在地图上未必已有可核对的轮廓。「仅有名称」可查原始报价或成交依据，不计入地图覆盖率。
 
-在[买租都有](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=both)中逐行核对买卖单价与整租报价。搜索框按 ↓ 可进入结果，按 ↑ ↓ 逐行看明细，按 Page Up 或 Page Down 跨页，按 Enter 打开选中的小区。
+在[买租都有](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=both)中逐行核对买卖单价与整租报价。选择[各 ≥3](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=both&min=3)可排除只有一两条样本的小区。整租默认有日期，[未标日期的房源](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=rent&undated=1)另查。
+
+按面积比较时，可看[南山 60–90㎡ 的两居月租](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=rent&rooms=2&band=1)或[同面积段的出售挂牌](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&kind=ask&band=1)。输入名称后，按 ↓ 进入结果，按 ↑ ↓ 查看明细，按 Page Up 或 Page Down 跨页，按 Enter 打开小区。
+
+- **核对特殊项目**　从「常规目录」切到[城中村](https://heroliss.github.io/china-house-price-map/?lookup=sz&review=village)、[保障项目](https://heroliss.github.io/china-house-price-map/?lookup=sz&review=program)或[项目核查](https://heroliss.github.io/china-house-price-map/?lookup=sz&review=usage)。按房号核实用途和交易条件。平台报价不能替代项目公告。
+- **对照官方历史表**　打开[深圳南山 2022 年参考租金](https://heroliss.github.io/china-house-price-map/?history=sz-rent-2022&district=南山)，或点「小区查价 → 官方历史表」。可查四市六份资料，按原表名称、街道和区域筛选。历年参考值不计入当前房价和租金。
 
 在「图层 → 各城小区样本」查看分城市的专项采样情况。「季度成交」按成交时段和面积分组。「挂牌 90 天」和「挂牌 30 天」显示有近期报价的小区数。点表头可排序，点带下划线的数字会按同样条件打开示例街区。不同城市的采样范围不同。下面以深圳南山同一视野为例。
 

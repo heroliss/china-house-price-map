@@ -319,7 +319,10 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 .livingDetail summary::-webkit-details-marker { display: none; }
 .livingDetail summary::after { content: ""; width: 5px; height: 5px; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted); transform: rotate(45deg); }
 .livingDetail[open] summary::after { transform: rotate(225deg); }
-.livingDetail summary span, .livingDetail button span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--ink-secondary); }
+/* Station names can differ only in their last few characters. Keep
+   both names legible on touch screens, with distances in their own column. */
+.livingDetail summary span, .livingDetail button span { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.45; color: var(--ink-secondary); }
+.livingDetail summary span { text-wrap: balance; }
 .livingDetail summary strong { color: var(--brand-ink); padding-right: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .livingDetail summary b { color: var(--ink); }
 .livingBox .livingGroup { color: var(--ink-secondary); margin: 3px 3px 2px; }
