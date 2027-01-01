@@ -52,6 +52,7 @@ function renderFocusedCommunity(r) {
   const source = Number.isSafeInteger(comp?.osmId) ? `<a class="parcelCredit" href="${AtlasOsm.sourceUrl(comp.osmId)}" target="_blank" rel="noopener noreferrer">查看 OpenStreetMap 地块 ↗</a>` : "";
   const quote = !detail?.isXf && r.rentGuide?.matches?.find(row =>
     row[1] === (comp?.name || detail?.name) && (!detail?.name || row[1] === detail.name));
+  const living = livingPanelState(mount.querySelector(".livingBox"));
   const previous = mount.querySelector(".nearHomes");
   mount.innerHTML = (html && !loadingCommunityId ? homeCompareActions(r) : "") +
     html + provenance + rentReferenceHtml(quote) + source;
@@ -65,8 +66,12 @@ function renderFocusedCommunity(r) {
       };
     }
   }
+  restoreLivingPanel(mount.querySelector(".livingBox"), living);
   const current = mount.querySelector(".nearHomes");
-  if (previous && current && previous.dataset.homeId === current.dataset.homeId) current.open = previous.open;
+  if (current) {
+    if (previous?.dataset.homeId === current.dataset.homeId) current.open = previous.open;
+    connectNearHomes(current, previous, comp);
+  }
 }
 
 async function inspectCommunityItem(r, dp, item, fly = true, parcel = null) {
@@ -230,6 +235,31 @@ if (microPoiLayer) {
   microPoiLayer.addEventListener("mouseleave", () => hideTip());
 }
 
+function livingSiteKey(p) {
+  return [p.kind, p.ref || "", p.lon, p.lat, p.boundary ? "area" : "point"].join("|");
+}
+
+function livingRow(key, label, list) {
+  const p = list[0], st = osmCatalog[p.kind];
+  // A row of bus hubs or shops must not bury the only station or market.
+  const kinds = new Set();
+  const buttons = [];
+  for (let i = 0; i < list.length; ++i) {
+    const poi = list[i];
+    if (i >= 5 && kinds.has(poi.kind)) continue;
+    kinds.add(poi.kind);
+    const type = osmCatalog[poi.kind].label, name = escapeHtml(facilityName(poi));
+    const meta = [type !== poi.name && type, poi.boundary && "用地范围"].filter(Boolean).join(" · ");
+    buttons.push(`<button type="button" data-living="${key}" data-n="${i}" data-site="${escapeHtml(livingSiteKey(poi))}" title="在地图上查看${name}">${scoutBadge(poi.kind)}<span>${name}${meta ? `<small>${meta}</small>` : ""}</span><b>${formatScoutDistance(poi.distM)}</b></button>`);
+  }
+  const description = list.length <= 5 ? "由近及远" : buttons.length > 5 ? "最近 5 处及其他类型最近点" : "最近 5 处";
+  const short = p.shortName === st.short || p.shortName === st.label ? (p.boundary ? "用地范围" : "未标名称") : p.shortName;
+  const name = escapeHtml(facilityName(p)), distance = formatScoutDistance(p.distM);
+  return `<details class="livingDetail" data-section="${key}">
+    <summary title="${label} · ${st.label} · ${name}${p.boundary ? " · 用地范围" : ""}">${scoutBadge(p.kind)}<b>${st.short}</b><span>${escapeHtml(short)}</span><strong>${distance}</strong></summary>
+    <div><p class="livingGroup">${label} · ${description}</p>${buttons.join("")}<p>${scoutAdvice(p.kind)}</p></div></details>`;
+}
+
 function renderLivingCircleCardHtml(gLon, gLat) {
   if (!Number.isFinite(gLon) || !Number.isFinite(gLat)) return "";
   let radiusUsed = 1.2;
@@ -247,20 +277,12 @@ function renderLivingCircleCardHtml(gLon, gLat) {
     return '<div class="livingBox" ' + coords + '><div class="livingCatRow"><b>附近配套</b><span>周边资料尚未加载或暂不可用。</span></div></div>';
   }
   const rows = Object.entries(livingSections).map(([key, label]) => {
-    const list = lc[key];
-    if (!list.length) return "";
-    const p = list[0];
-    const buttons = list.slice(0, 5).map((poi, index) => {
-      const type = osmCatalog[poi.kind].label;
-      return `<button type="button" data-living="${key}" data-n="${index}" title="在地图上查看${escapeHtml(facilityName(poi))}">${scoutBadge(poi.kind)}<span>${escapeHtml(facilityName(poi))}${poi.boundary ? `<small>${type === poi.name ? "" : type + " · "}用地范围</small>` : type === poi.name ? "" : `<small>${type}</small>`}</span><b>${formatScoutDistance(poi.distM)}</b></button>`;
-    }).join("");
-    return `<details class="livingDetail"><summary><b>${label}</b><span>${escapeHtml(p.shortName)}</span><strong>${formatScoutDistance(p.distM)}</strong></summary>
-      <div>${buttons}<p>${scoutAdvice(p.kind)}</p></div></details>`;
+    return lc[key].length ? livingRow(key, label, lc[key]) : "";
   }).join("");
   return `<div class="livingBox" ${coords}>
     <div class="scoutHead"><b>周边 ${radiusUsed} 公里</b><span>按直线距离 · 点击定位</span></div>
     ${rows}
-    <p>${osmPartial || osmUnavailable || contextView.partial || contextView.failed ? "资料不全，可能漏标。" : ""}同类同名取最近一处。标明用地范围的按最近边界或范围内 0 米计算，其余按代表点。入口和路线请另查。</p></div>`;
+    <p>${osmPartial || osmUnavailable || contextView.partial || contextView.failed ? "资料不全，可能漏标。" : ""}同类同名取最近一处，地铁口分别列出。用地按最近边界计算，范围内为 0 米。其他按代表点，入口和路线请另查。</p></div>`;
 }
 
 document.querySelector(".sideScroll").addEventListener("click", event => {
@@ -277,8 +299,9 @@ document.querySelector(".sideScroll").addEventListener("click", event => {
   const { lon, lat, radius } = button.closest(".livingBox").dataset;
   const result = queryNearbyLivingCircle(Number(lon), Number(lat), Number(radius));
   const p = result[button.dataset.living]?.[Number(button.dataset.n)];
-  if (!p || button.title !== "在地图上查看" + facilityName(p)) {
-    showToast("附近资料已变化，请重新选择小区");
+  if (!p || button.dataset.site !== livingSiteKey(p) || button.title !== "在地图上查看" + facilityName(p)) {
+    refreshLivingSites();
+    showToast("附近资料已更新，请重新选择设施");
     return;
   }
   navigationRequest++;

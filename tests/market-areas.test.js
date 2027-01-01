@@ -48,3 +48,14 @@ test("用途核查约束具体项目。东莞的核查链接不能跨市或指�
     assert.equal(make("东莞", "dg", { ...reference, [key]: "https://example.org/" }), false);
   }
 });
+
+test("壹间水湾北区的发行文件只供用途对照，不挪作其他地块的来源", () => {
+  const name = "壹间水湾北区";
+  const { reference, sites } = usageRecords("sz").find(t => t.sites[name]);
+  const make = (id, usage) => HomeMarket.valid({ schema: 1, osm: "2026-12-29", city: "深圳", code: "sz",
+    homes: [{ name, ids: [id], sk: "深圳|南山", usage }] }, "sz", "深圳");
+  assert.ok(make(sites[name], reference));
+  assert.equal(make(sites[name]+1, reference), false);
+  assert.equal(make(sites[name], { ...reference, url: reference.url.replace("95", "96") }), false);
+  assert.equal(make(sites[name], { ...reference, kind: "企业租约" }), false);
+});

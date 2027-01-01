@@ -10,6 +10,7 @@ const { agencyRecords } = require("./lib/agency-records");
 const { listingSource, listingPage, soldLocation } = require("./lib/agency-listings");
 const { portalRoom } = require("./lib/shared-rooms");
 const { stationSource, stationPage } = require("./lib/station-offers");
+const { fangDirectory, matchesDirectory } = require("./lib/fang-directory");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, apartmentOffer, anjukeOffer, celineOffers, saleProof, rentProof } = require("./lib/home-offers");
 const { wubaOffer } = require("./lib/wuba-rentals");
@@ -36,6 +37,19 @@ function listedDistricts() {
 function reviewPages(rows, readPage, prices) {
   assert.ok(Array.isArray(rows) && rows.length, "缺少房源核对清单");
   const records = new Map(), out = new Map(), seen = new Set();
+  function projectCards(row, city) {
+    if (row.directory === undefined) return;
+    const { code, name, directory } = row;
+    assert.ok(typeof directory === "string" && /^[1-9]\d{8,11}$/.test(directory), "房天下小区编号不符");
+    const cards = fangDirectory(readPage(`${code}-xiaoqu-${directory}.html`), code, name, city);
+    assert.ok(cards, name + " 的小区目录无法核对");
+    return cards;
+  }
+  function checkProject(row, item, cards) {
+    const { name, directory } = row;
+    if (directory === undefined) return;
+    assert.ok(matchesDirectory(cards, item, directory), name + " 的房天下住宅小区与单套明细不符");
+  }
   const agency = [];
   let empty = 0;
   for (const row of rows) {
@@ -110,6 +124,7 @@ function reviewPages(rows, readPage, prices) {
       assert.ok(field(plate) && info && info.amount === row.price && info.area === row.area &&
         info.rooms === row.rooms && info.date === row.date && fangListing(info, code),
       name + " 的房天下房源、用途、日期或报价不符");
+      checkProject(row, info, projectCards(row, city));
       const file = `fang/${code}.json`;
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
@@ -119,7 +134,8 @@ function reviewPages(rows, readPage, prices) {
     if (signed || /^https:\/\/[a-z]+\.esf\.fang\.com\/chushou\/(?:3|8|16)_\d{6,12}\.htm$/.test(url)) {
       const id = path.basename(url, signed ? ".html" : ".htm");
       const city = [...BUILTIN_CITY_CODES].find(([, k]) => k === code)[0];
-      const info = (signed ? signedPage : contractPage)(readPage(code + "-contracts-" + id + ".html"), row, city);
+      const cards = projectCards(row, city);
+      const info = (signed ? signedPage : contractPage)(readPage(code + "-contracts-" + id + ".html"), row, city, cards);
       if (signed) {
         const q = info?.prices[0];
         assert.ok(q && q.unit === row.price && q.area === row.area && q.date === row.date && q.rooms === row.rooms,
@@ -127,6 +143,7 @@ function reviewPages(rows, readPage, prices) {
       }
       assert.ok(field(plate) && info && info.prices.length === row.count &&
         contractBlocks([info], code).size === 1, name + " 的签约页面、房型、日期或笔数不符");
+      checkProject(row, info, cards);
       const file = `contracts/${code}.json`;
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);

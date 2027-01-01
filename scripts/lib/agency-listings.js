@@ -50,18 +50,30 @@ function listingPage(html, source, locationOnly = false) {
   const key = option ? id + "/" + option : id;
   const segment = text.slice(t.index).split(/没有找到符合条件|为您推荐|猜你喜欢|同价位小区|周边在售|周边在租|同商圈小区|附近房源|推荐房源|相似房源/)[0];
   const cards = segment.split("## ").slice(1);
-  const rows = sale ? saleRows(segment, cards, name, zone, day, key) : rentRows(cards, name, zone, day, key);
+  const rows = sale ? saleRows(segment, cards, name, zone, day, key, code) : rentRows(cards, name, zone, day, key);
   assert.ok(rows.length && rows.length <= 40, "没有可核对的近期" + (sale ? "出售" : "整租") + "挂牌或页面记录数异常");
   return { code, district, name, zone, at, id, option, rows };
 }
 
-function saleRows(segment, cards, name, zone, day, key) {
+// Some Tianjin sale results mix private homes and public-tenancy transfers.
+function markedPrivate(card) {
+  return /私产|商品房|大产权|70年产权/.test(card) &&
+    !/私产房吗|公产|非私产|非住宅|产变更|还迁|公有|国有房|企[业]?产|40年|50年|产权不|村产|居住权|回迁|大厦|商厦|保障|平房|地下/.test(card);
+}
+
+function saleRows(segment, cards, name, zone, day, key, code, stationHeading = "") {
   const count = /共找到([1-9]\d*)套/.exec(segment)?.[1];
   const station = key.startsWith("station/");
-  if (!count || !segment.includes("共找到" + count + "套" + (station ? "" : name) + "二手房房源") ||
+  if (stationHeading) {
+    const sort = " 默认排序 总价 单价 面积 最新发布 小图 大图 ";
+    if (code !== "tj" || !station || !segment.startsWith(stationHeading + sort) ||
+        /共找到|二手房房源|默认排序/.test(segment.slice(stationHeading.length + sort.length)) ||
+        !/^(?:甄选 )?## /.test(segment.slice(stationHeading.length + sort.length)) || cards.length > 40) return [];
+  } else if (!count || !segment.includes("共找到" + count + "套" + (station ? "" : name) + "二手房房源") ||
       !station && !segment.includes("小区详情")) return [];
   const rows = [], seen = new Set(), block = zone + " " + name;
   for (const card of cards) {
+    if (code === "tj" && !markedPrivate(card)) continue;
     if (/商水商电|已下架|已售|已失效|已成交|车位单卖|商办|商住|别墅|写字楼|办公|公寓|使用权|共有产权|拍卖|法拍|小产权|地下室|商铺|底商|一楼商|商用|经济适用/.test(card) ||
         card.split("人关注").length !== 2) continue;
     const field = /(?:^| )([1-8])室\d厅\d卫 · (\d+(?:\.\d{1,2})?)\s*平米 · [东南西北/ ]{1,12} · (?:[高中低底顶]楼层|底层|顶层)\/[1-9]\d{0,2}层 · [\u3400-\u9fff]{1,8}(?: · 约(?:19|20)\d\d年建成)? (.{1,107}?) \d+\s*人关注 · 近30天带看\s*\d+\s*次 · (20\d\d-\d\d-\d\d)(?:发布)? ([1-9]\d{0,4}(?:\.\d{1,3})?)\s*万 ([1-9]\d{3,5})\s*元\/m²(?: |$)/.exec(card);
@@ -77,7 +89,7 @@ function saleRows(segment, cards, name, zone, day, key) {
     if (!seen.has(row.join("|"))) rows.push(row);
     seen.add(row.join("|"));
   }
-  return rows.length <= Number(count) ? rows : [];
+  return stationHeading || rows.length <= Number(count) ? rows : [];
 }
 
 function rentRows(cards, name, zone, day, key) {

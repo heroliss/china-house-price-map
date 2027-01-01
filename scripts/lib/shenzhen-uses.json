@@ -1,6 +1,56 @@
 [
   {
     "district": "南山",
+    "sites": { "龟山花园": 1409276407 },
+    "reference": {
+      "kind": "别墅地块",
+      "note": "按沿山路 8 号和相交的龟山路核对。只取蛇口片区“龟山别墅”的成交，未与鲸山别墅合并。该记录不用于周边普通住宅估算。",
+      "source": "OpenStreetMap · 地块与门牌",
+      "url": "https://www.openstreetmap.org/way/1409276407"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "鲸山别墅": 243037059 },
+    "reference": {
+      "kind": "别墅地块",
+      "note": "南海大道 1007 号地块以独栋建筑为主。保留有来源的房源，原名相近的鲸山觐海另行统计。缺少直接售价时暂停估算。",
+      "source": "OpenStreetMap · 地块与门牌",
+      "url": "https://www.openstreetmap.org/way/243037059"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "临海揽山别墅": 1443134884 },
+    "reference": {
+      "kind": "别墅地块",
+      "note": "按底图名称及住宅轮廓核对，缺少可直接对应的出售挂牌或成交。邻近的临海揽山项目有独立地块，不借用它的价格。",
+      "source": "OpenStreetMap · 地块",
+      "url": "https://www.openstreetmap.org/way/1443134884"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "青青山庄": 1300923822 },
+    "reference": {
+      "kind": "独栋住宅",
+      "note": "小区资料将建筑结构列为独栋别墅。仅收录明确标为独栋的出售页，单价用挂牌总价除以建筑面积，不使用套内面积或花园面积。这里的价格不用于周边普通住宅估算。",
+      "source": "乐有家 · 小区资料",
+      "url": "https://shenzhen.leyoujia.com/xq/detail/8844.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "碧涛苑": 1169319903 },
+    "reference": {
+      "kind": "别墅地块",
+      "note": "底图为独立住宅地块，邻近的四栋公寓楼另列为碧涛苑公寓。成交仅采用“碧涛苑别墅”原名，另一种写法“碧涛苑別墅”的记录可能重复，未合并。这里的价格不用于周边普通住宅估算。",
+      "source": "OpenStreetMap · 地块",
+      "url": "https://www.openstreetmap.org/way/1169319903"
+    }
+  },
+  {
+    "district": "南山",
     "sites": {
       "前海湾花园一期": 638899230,
       "前海湾花园二期": 638899231,
@@ -12,6 +62,37 @@
       "note": "2026 年员工宿舍合同中，赤湾集装箱码头承租 16 套，88.2 元/㎡·月。招商物管承租 20 套，90 或 95 元/㎡·月。合同未注明对应分期，不能当作本期均价或个人可租价。",
       "source": "招商局港口 · 港交所公告",
       "url": "https://www.hkexnews.hk/listedco/listconews/sehk/2025/1222/2025122200759_c.pdf#page=16"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "榆园桂园小区": 513502360 },
+    "parts": ["桂园小区一区", "榆园一期"],
+    "reference": {
+      "kind": "分期成交",
+      "note": "同一轮廓里有桂园和榆园两组楼栋。市住建局原表第 44、46 页分别列出两组分期。这里只列名称与原表一致的成交，未注明分期的“榆园小区”及其他写法不并入。榆园二期另有地块。",
+      "source": "深圳市住建局 · 历史项目名称",
+      "url": "https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf#page=44"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "招商服务大厦": 1361696421 },
+    "reference": {
+      "kind": "用途核查",
+      "note": "街道办将该项目列入老旧住宅小区改造名单，另有部分房屋列入办公用房备案公示。已核到的整租按房源列示，具体楼栋、用途及交易条件需单独核实。",
+      "source": "南山区招商街道办 · 办公用房公示",
+      "url": "https://www.szns.gov.cn/ztzl/slh/tzgg/content/post_12549165.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": { "壹间水湾北区": 1382226872 },
+    "reference": {
+      "kind": "集中租赁",
+      "note": "招商蛇口披露过壹间水湾的公寓运营数据，未单列北区的逐套租金。请核对具体楼栋及租约条件，南区和水湾 1979 的报价不通用。",
+      "source": "招商蛇口 · 发行文件第 95–96 页",
+      "url": "https://reportdocs.static.szse.cn/UpFiles/GsptFiles/mjsms/84ED82F1D651449D990A874544601FE5.pdf#page=95"
     }
   },
   {

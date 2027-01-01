@@ -145,7 +145,7 @@ async function openSharedView() {
   datedLeasesOnly = metric === "estRent" && q.get("dated") === "1" && (scope === null || Object.hasOwn(sampleMenus.estRent, scope)) && q.get("layout") !== "room";
   const days = HomeMarket.offerWindows.find(n => String(n) === q.get("days")) || 0;
   leaseDays = datedLeasesOnly ? days : 0;
-  saleDays = metric === "resale" && scope === "verified" ? days : 0;
+  saleDays = metric === "resale" && verifiedScope(scope) ? days : 0;
   const saleSize = q.get("saleBand");
   dealSize = metric === "resale" && saleScope(scope) &&
     /^[0-4]$/.test(saleSize) ? Number(saleSize) : -1;

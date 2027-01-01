@@ -359,6 +359,9 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .quoteFilter input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
 .quoteFilter > span { color: var(--ink-muted); font-size: 11.5px; }
 .quoteFilter .layoutChoice { margin-inline-start: auto; flex: 0 0 auto; font-size: 12px; }
+.verifiedCriteria { display: flex; flex: 1 1 192px; gap: 6px; flex-wrap: wrap; }
+.verifiedCriteria:has(#saleMinimum[hidden]) { display: none; }
+.verifiedCriteria .layoutChoice { flex: auto; margin: 0; }
 .offerWindow { background: var(--brand-soft); color: var(--brand-ink); padding: 6px 9px; font-weight: 600; border-radius: 6px; }
 .quoteFilter + .sampleCaption { padding-top: 1px; }
 .leaseWhen { font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--ink-muted); }
@@ -371,6 +374,20 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 #parcelTally b { margin-right: auto; font-weight: 650; color: var(--ink); }
 #parcelTally > * { white-space: nowrap; }
 #parcelTally:not([hidden]) ~ .sampleCaption { padding-top: 0; }
+#parcelEvidence:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 3px 8px; margin: 1px 0 5px; font-size: 12px; color: var(--ink-secondary); font-variant-numeric: tabular-nums;
+}
+#parcelCheck {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 10px;
+  font: inherit; font-weight: 600; color: var(--brand-ink); border: 1px solid transparent;
+  border-radius: 7px; background: var(--brand-soft);
+}
+#parcelCheck:disabled { color: var(--ink-muted); background: var(--bg-subtle); }
+#parcelCheck:not(:disabled):hover, #parcelCheck:focus-visible { border-color: currentColor; }
+#parcelCheck:not(:disabled)::after {
+  content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
 #unpricedToggle { min-height: 28px; padding: 2px; font: inherit; font-weight: 600; }
 #unpricedToggle:not(:disabled)::after {
   content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 3px 3px 6px;
@@ -415,9 +432,36 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .sampleCaption button { flex-shrink: 0; min-height: 28px; padding-inline: 3px; }
 #sampleSummary { font-variant-numeric: tabular-nums; white-space: pre-line; text-wrap: pretty; }
 #sampleStats { font-size: 11.5px; color: var(--brand-ink); }
-.nearHomes { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 0 11px; }
+.nearHomes { scroll-margin-top: 92px; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 0 11px; }
 .nearHomes summary { padding: 10px 0; font-weight: 650; color: var(--ink); cursor: pointer; }
 .nearHomes summary small { color: var(--ink-muted); font-weight: 500; margin-left: 4px; font-size: 12px; }
+.nearHomes .nearTabs:not([hidden]), .nearHomes .nearTools, .nearHomes .nearPages:not([hidden]) {
+  display: flex; gap: 5px; align-items: center; justify-content: space-between;
+  margin: 0 0 8px; font-size: 12px; color: var(--ink-secondary); font-variant-numeric: tabular-nums;
+}
+.nearTabs button, .nearSort {
+  border: 1px solid var(--line-strong); color: var(--ink); background: var(--bg-panel); border-radius: 7px;
+  min-height: 31px; padding: 3px 6px; font-size: 12px; cursor: pointer;
+}
+.nearTabs button { flex: 1; padding-inline: 1px; }
+.nearTabs button:hover, .nearSort:hover { background: var(--bg-hover); }
+.nearTabs button[aria-pressed="true"] { color: var(--brand-ink); border-color: var(--brand); background: var(--brand-soft); font-weight: 700; }
+.nearTools { flex-wrap: wrap; }
+.nearRange {
+  background: var(--bg-hover); padding: 8px 10px; border-radius: 9px; margin-bottom: 8px;
+  color: var(--ink-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.55;
+}
+.nearRange > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.nearRange strong { color: var(--ink); font-weight: 650; }
+.nearPercentiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 6px -5px 1px; text-align: center; }
+.nearPercentiles span + span { border-left: 1px solid var(--line); }
+.nearPercentiles b { display: block; color: var(--ink); font-size: 13px; letter-spacing: -.2px; }
+.nearPercentiles span:nth-child(2), .nearPercentiles span:nth-child(2) b { color: var(--brand-ink); font-weight: 750; }
+.nearPriceCompare { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 6px; text-wrap: pretty; }
+.nearHomes .nearPages:not([hidden]) { border-top: 1px solid var(--line); padding-top: 7px; }
+@media (pointer: coarse), (max-width: 602px) {
+  .nearSort, .nearTabs button, .nearPages button { min-height: 36px; }
+}
 .nearHomes ul { list-style: none; margin: 0; padding: 0; }
 .nearHomes p { margin: 0 0 9px; font-size: 12px; line-height: 1.5; color: var(--ink-secondary); }
 .nearHomes li { border-top: 1px solid var(--line); padding: 6px 0 8px; font-variant-numeric: tabular-nums; }

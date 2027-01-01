@@ -400,15 +400,25 @@ function fangListing(raw, code) {
     label(raw.district) && label(raw.name) && raw.name.length >= 3 && raw.reviewed === true && day(raw.date) &&
     (label(raw.zone) || (code === "sz" && raw.zone === undefined)), "缺少房天下逐套核对记录");
   const lease = raw.kind === "zf";
-  if (raw.estateId !== undefined) {
-    assert.ok(!raw.desktop && label(raw.zone) && typeof raw.estateId === "string" &&
-      /^[1-9]\d{8,11}$/.test(raw.estateId), "房天下小区详情编号不符");
+  if (raw.building !== undefined) {
+    assert.ok(code === "sz" && !lease && !raw.desktop && raw.building === "独栋" &&
+      !raw.sourceName && raw.rooms >= 3 && raw.area >= 120 && raw.area <= 800 &&
+      raw.amount === Math.round(raw.total * 10000 / raw.area), "独栋挂牌需按总价和建筑面积复算");
+  }
+  if (raw.estateId !== undefined || raw.estateUrl !== undefined) {
+    assert.ok(label(raw.zone) && typeof raw.estateId === "string" && /^[1-9]\d{8,11}$/.test(raw.estateId) &&
+      (raw.desktop ? raw.estateUrl === `https://${code}.esf.fang.com/house-xm${raw.estateId}/` :
+        raw.estateUrl === undefined), "房天下小区详情编号不符");
   }
   // This source also labels a separate development-wide reference. Keep
   // it for plausibility checks only, never substitute it for a unit price.
   if (raw.desktop !== undefined) {
     assert.ok(!lease && raw.desktop === true && label(raw.zone) && raw.tenureType === "商品房" &&
       Number.isSafeInteger(raw.refPrice) && raw.refPrice > 0, "缺少桌面挂牌的商品房用途或同页小区参考");
+  }
+  if (raw.refPrice !== undefined) {
+    assert.ok(!lease && (raw.desktop || raw.estateId) && Number.isSafeInteger(raw.refPrice) && raw.refPrice > 0,
+      "缺少同一项目的挂牌参考依据");
     if (raw.amount > raw.refPrice * 1.8 || raw.refPrice > raw.amount * 1.8) return null;
   }
   if (raw.sourceName !== undefined) {
@@ -442,6 +452,9 @@ function fangListing(raw, code) {
 const bujiAreas = new Set(["布吉街", "木棉湾", "大芬", "长龙", "上水径", "下水径", "南岭", "丹竹头", "布吉关"]);
 const suzhouAreas = new Set(["狮山", "浒墅关", "通安", "科技城"]);
 function portalDistrict(code, district, zone) {
+  // 金湾区政府的镇街目录列出南水、平沙。不能由港区名推断其他板块的归属。
+  if (code === "zh" && ["高栏港", "高栏港区"].includes(district) &&
+      ["平沙", "平沙镇", "南水", "南水镇"].includes(zone)) return "金湾";
   if (code === "cd" && district === "龙泉" && zone === "龙泉驿") return "龙泉驿";
   if (code === "nanjing" && district === "雨花" && ["雨花新村", "板桥"].includes(zone)) return "雨花台";
   if (code === "sz" && district === "布吉" && bujiAreas.has(zone)) return "龙岗";
@@ -601,6 +614,15 @@ function addKfangSales(rows, code, excluded, reserve, asks) {
   }
 }
 
+// A heading can point to the adjacent project or even the wrong district.
+// Never move these listings to a second name based on the heading alone.
+const disputedSales = new Map([
+  // https://sz.esf.fang.com/chushou/8_1025361332.htm
+  ["8_1025361332", { key: "南山|碧涛苑公寓", issue: "salePlace", at: "2027-01-01" }],
+  // https://m.fang.com/esf/sz/8_1024642210.html
+  ["8_1024642210", { key: "南山|招商海琴花园", issue: "saleName", at: "2027-01-01" }],
+]);
+
 function collectOffers({ code, checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
@@ -679,20 +701,30 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     asks.get(key).push(item);
   }
   addKfangSales(kfang, code, excluded, reserve, asks);
-  const fangGroups = new Map(), uncertain = new Set(excluded);
+  const fangGroups = new Map(), uncertain = new Set(excluded), detached = new Set();
   for (const raw of fang) {
     const item = fangListing(raw, code);
     if (!item) continue;
     reserve("fang/" + raw.kind + "/" + raw.id);
     const key = keyFor(portalDistrict(code, raw.district, raw.zone), raw.name, code);
+    if (raw.building || uses?.get(key)?.reference.kind === "独栋住宅" && raw.kind === "esf") {
+      const site = uses?.get(key);
+      assert.ok(site?.reference.kind === "独栋住宅" && site.name === raw.name &&
+        raw.building === "独栋", "不能将低层住宅与普通挂牌混用 " + raw.name);
+      detached.add(item);
+    }
+    const dispute = code === "sz" && raw.kind === "esf" && disputedSales.get(raw.id);
+    if (dispute) {
+      if (key === dispute.key) noteSpread(checks, key, dispute.issue, dispute.at);
+      continue;
+    }
     if (!fangGroups.has(key)) fangGroups.set(key, []);
     fangGroups.get(key).push({ raw, item, bucket: raw.kind === "zf" ? rentals : asks });
   }
   for (const [key, rows] of fangGroups) {
     const zones = new Set(rows.map(t => t.raw.zone).filter(Boolean));
     const estates = new Set(rows.map(t => t.raw.estateId).filter(Boolean));
-    const exact = estates.size === 1 && rows.every(({ raw }) =>
-      raw.estateId && raw.name === rows[0].raw.name && !raw.sourceName);
+    const sameName = rows.every(({ raw }) => raw.name === rows[0].raw.name && !raw.sourceName);
     // Rental pages print the two labels joined together (蓬江区滨江新区).
     // A matching sale page separates district and plate. Allow the single
     // misplaced 区 only when the full strings and the original names match.
@@ -701,9 +733,25 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     const sameLocation = sale && rows.every(({ raw }) => raw.name === sale.name && !raw.sourceName &&
       (raw.district === sale.district && raw.zone === sale.zone ||
        raw.kind === "zf" && raw.district + "区" === sale.district && raw.zone === "区" + sale.zone));
-    if (estates.size > 1 || (zones.size > 1 && !exact && !sameLocation)) uncertain.add(key);
     if (uncertain.has(key)) continue;
-    for (const { item, bucket } of rows) {
+    let keep = rows;
+    if (estates.size > 1) { uncertain.add(key); continue; }
+    if (zones.size > 1 && !sameLocation) {
+      // If each plate independently links to the same project, only keep
+      // those linked units. An unlinked legacy advert is not corroboration
+      // and must not cancel all the other verified records either.
+      keep = rows.filter(t => t.raw.estateId);
+      const distinct = new Set(keep.map(t => t.raw.zone));
+      if (!sameName || estates.size !== 1 || distinct.size !== zones.size) {
+        uncertain.add(key);
+        continue;
+      }
+      if (keep.length !== rows.length) {
+        uncertain.add(key); // do not reinsert unlinked prior units below
+        noteSpread(checks, key, "noProject", keep.map(t => t.item.at).sort().at(-1));
+      }
+    }
+    for (const { item, bucket } of keep) {
       if (!bucket.has(key)) bucket.set(key, []);
       bucket.get(key).push(item);
     }
@@ -728,6 +776,12 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     if (item) {
       if (!skipSales.has(item.id)) offers.push(...verifiedSales(item, proofs, code));
       rent.push(...reviewedRentals(item, code, leaseProofs, skipRents));
+    }
+    // A matching complex name is insufficient for a detached listing.
+    // Only the separately reviewed building type may enter its unit price.
+    if (keys.some(k => uses?.get(k)?.reference.kind === "独栋住宅") || offers.some(t => detached.has(t))) {
+      if (keys.length !== 1) return null;
+      assert.ok(offers.every(t => detached.has(t)), "需独立核对每套独栋建筑类型 " + keys[0]);
     }
     // One local observation window per home. Never blend old saved offers
     // into a refreshed sample under the latest date.
@@ -766,7 +820,7 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
   // Precompute a candidate only. It can be used after confirming a single
   // matching OSM id, no competing geometry and no second listing page.
   for (const [key, a] of aliases) {
-    if (!output.has(key) || !output.has(a.key) || (xfl.has(key) && xfl.has(a.key))) continue;
+    if (a.dealOnly || !output.has(key) || !output.has(a.key) || (xfl.has(key) && xfl.has(a.key))) continue;
     const row = group(xfl.get(key) || xfl.get(a.key), key, a.key);
     if (row) combined.set(key, row);
   }
@@ -822,13 +876,18 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
     const ids = points.map(p => p.row[3]).sort((a, b) => a - b);
     const name = points[0].row[2];
     const a = aliases.get(k);
-    const alias = a && ids.length === 1 && ids[0] === a.id && !occupied.has(a.key) ? a.key : null;
+    const alternativeKey = a && ids.length === 1 && ids[0] === a.id && !occupied.has(a.key) ? a.key : null;
+    // These names only describe one dwelling type in the sales register.
+    // Do not transfer the association to listings, guides or other portals.
+    const alias = a?.dealOnly ? null : alternativeKey;
+    const typed = a?.dealOnly && name === a.name && alternativeKey && records.get(alternativeKey);
     // Some portals use the registered name for listings, but prefix the
     // developer on sales. Require an additional, reviewed spelling for
     // this exact parcel and never sum the groups or borrow occupied names.
     const extra = alias && a.salesKey && !occupied.has(a.salesKey) ? a.salesKey : null;
     const alternative = extra && records.get(extra);
     const deal = records.get(k) || (alias && records.get(alias)) ||
+      (typed && typed.name === a.source && !typed.partialPlate && typed) ||
       (alternative?.name === a?.salesName && alternative) || spellingSubset(spellings?.get(k), name);
     const original = (portal) => {
       const alt = alias && portal?.get(alias);
@@ -861,7 +920,8 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
     const past = saleGuides?.get(k);
     // Seven same-district projects occur in different subdistricts in the
     // two editions. Leave out the sale reference until reconciled.
-    const saleGuide = past?.name === name && ids.length === 1 && !village && !program && !special &&
+    const ordinaryOrHouse = !special || ["独栋住宅", "别墅地块"].includes(special.reference.kind);
+    const saleGuide = past?.name === name && ids.length === 1 && !village && !program && ordinaryOrHouse &&
       (!guide || guide.street === past.guide.street + "街道") && !noEstimate(name) ? past.guide : null;
     if (sk.startsWith("深圳|") && norm.endsWith("商住楼") && offer?.rent?.anjuke) {
       assert.ok(guide && saleGuide && !other, name + " 的商住项目需复核住宅房源、街道和唯一地块");

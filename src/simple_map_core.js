@@ -750,7 +750,9 @@ ${readSources(STYLES)}
         <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="11"/><path d="M20 1v12m0 14v12M1 20h12m14 0h12"/><circle cx="20" cy="20" r="1.5"/></svg>
       </div>
       <section id="scoutPanel" class="scoutSheet hudCard" aria-label="选房周边" hidden>
-        <div class="scoutHead"><b>选房周边</b><button type="button" class="linkBtn" id="shareViewport" aria-haspopup="dialog">分享视野</button><button type="button" id="scoutClose" class="linkBtn">收起</button></div>
+        <div class="scoutHead"><b>选房周边</b>
+          <button type="button" class="linkBtn" id="scoutJump" aria-controls="scoutList scoutLines" hidden>看最近 ↓</button>
+          <button type="button" class="linkBtn" id="shareViewport" aria-haspopup="dialog">分享视野</button><button type="button" id="scoutClose" class="linkBtn">收起</button></div>
         <div id="scoutGroups" role="group" aria-label="周边类别"></div>
         <div id="scoutKey" role="group" aria-label="图例，点击单独显示此类设施" hidden></div>
         <div id="distanceChips" hidden></div>
@@ -763,7 +765,14 @@ ${readSources(STYLES)}
           <button type="button" id="distanceAdd">筛附近小区</button>
         </div>
         <p id="distanceNote" hidden></p>
-        <div class="scoutHead"><span id="scoutSummary"></span><button type="button" id="scoutEnable" class="linkBtn" hidden>开启标注</button></div>
+        <div class="scoutHead scoutResultsHead">
+          <span id="scoutSummary"></span>
+          <div id="scoutOrder" role="group" aria-label="周边列表显示方式" hidden>
+            <button type="button" data-order="types" aria-pressed="true">各类最近</button>
+            <button type="button" data-order="distance" aria-pressed="false" title="按直线距离显示最近五处，同类同名只显示最近一处">按距离</button>
+          </div>
+          <button type="button" id="scoutEnable" class="linkBtn" hidden>开启标注</button>
+        </div>
         <div id="scoutList"></div>
         <div id="scoutLines" hidden></div>
         <p id="scoutNote"></p>
@@ -985,7 +994,13 @@ ${readSources(STYLES)}
           <div class="quoteFilter" id="saleReview" hidden>
             <label><input id="verifiedOnly" type="checkbox"> 只看逐套核对过日期和单价的挂牌</label>
             <span id="verifiedSummary"></span>
-            <select id="saleDays" class="layoutChoice" aria-label="在售挂牌日期范围" hidden></select>
+            <div class="verifiedCriteria">
+              <select id="saleMinimum" class="layoutChoice" aria-label="小区最少出售挂牌条数" hidden>
+                <option value="1">至少 1 条</option>
+                <option value="3">至少 3 条</option>
+              </select>
+              <select id="saleDays" class="layoutChoice" aria-label="在售挂牌日期范围" hidden></select>
+            </div>
           </div>
           <div class="quoteFilter" id="leaseTime" hidden>
             <label><input id="datedOnly" type="checkbox"> 只看房源页标有日期的挂牌</label>
@@ -996,6 +1011,10 @@ ${readSources(STYLES)}
           <div id="parcelTally" hidden>
             <b id="parcelSampled"></b><span id="parcelEstimated"></span>
             <button type="button" class="linkBtn" id="unpricedToggle" aria-controls="unpricedPanel" aria-expanded="false"></button>
+          </div>
+          <div id="parcelEvidence" hidden>
+            <button type="button" id="parcelCheck"></button>
+            <span id="parcelRest"></span>
           </div>
           <div id="unpricedPanel" hidden>
             <p id="unpricedNote"></p>
@@ -1152,7 +1171,8 @@ ${readSources(STYLES)}
     <p>「一二手价差」只比较同一期的二手房与新房均价。详情中的两家平台报价按同月比较，缺少同月值时保留各自月份。当前月价格仍可能修订。</p>
     <h3>怎样看小区样本</h3>
     <p>二手价可切到「仅样本」再选「成交或逐套挂牌」，排除小区参考价和估算。需要多条依据时选「单项 ≥3 条」。成交按渠道分别计数，避免把不同平台上同一笔交易重复相加。</p>
-    <p>租金可按室数和面积只看整套月租。勾选有日期的挂牌后可缩短回溯天数。逐套出售挂牌也能按日期筛选。天数从小区的核对日倒推，过期、未标日的报价不计入筛选后的价格与数量。更新日不等于首发日，页面可能已经下架。</p>
+    <p>租金可按室数和面积只看整套月租。勾选有日期的挂牌后可缩短回溯天数。在「报价」勾选逐套挂牌后，可同时选面积、日期和最少条数。天数从小区的核对日倒推，过期、未标日的报价不计入筛选后的价格与数量。更新日不等于首发日，页面可能已经下架。</p>
+    <p>展开小区详情的「附近」列表，可按距离或价格查看同区 2 公里内的样本。至少 5 个小区有同类价格时显示分布。下、上四分位分别表示从低到高排在 25%、75% 位置的价格，每个小区计一次。</p>
     <p>「单间」只统计明确合租的每间月租。选「仅单间挂牌」可排除面积折算。主卧与次卧的租金可能相差很大，详情中可查房间类型和原报价。</p>
     <p>深圳二手价下可查 2021 年官方参考价。历史参考价和参考租金另列，按名称或街道搜索后点小区可查原表，均不进入当前样本和估算。</p>
     <p>打开「覆盖明细」可看当前列表里各来源的小区数和实际填色依据。挂牌是房东或经纪人的开价。成交取自公开统计与平台签约记录，不能代表全部交易。条数少、房型或用途混杂时，建议再核对原页面。</p>

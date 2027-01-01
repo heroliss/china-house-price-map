@@ -42,11 +42,20 @@ function stationPage(html, { code, station, id, at, sale = false, shared = false
       parts[0].startsWith(station) && parts[1].endsWith(station + "二手房房源|出售信息价格_我爱我家") &&
       !/别墅|写字楼|办公|底商|公寓|使用权|拍卖|法拍|车位|商住|小产权|经济适用|商铺|共有产权|商用/.test(parts[0]),
     "车站名称或出售页标题不符");
-    const text = visibleText(body.replace(/<h[23]\b[^>]*>/gi, " ## ")).replace(/&middot;|&#183;/gi, "·");
-    const header = "## " + station + "二手房";
-    const segment = text.includes(header) ? text.slice(text.indexOf(header))
-      .split(/没有找到符合条件|为您推荐|猜你喜欢|同价位小区|周边在售|同商圈小区|附近房源|推荐房源|相似房源/)[0] : "";
-    const rows = saleRows(segment, segment.split("## ").slice(2), "", "", observedDate(at), id);
+    // 天津部分公开站页使用独立 H1 和完整的图文排序栏，不显示房源总数。
+    const text = visibleText(body.replace(/<h1\b[^>]*>/gi, " # ").replace(/<h[23]\b[^>]*>/gi, " ## "))
+      .replace(/&middot;|&#183;/gi, "·").split(/没有找到符合条件|为[您你]推荐|猜你喜欢|同价位小区|周边在售|同商圈小区|附近房源|推荐房源|相关房源|相似房源/)[0];
+    const heads = code === "tj" ? [...text.matchAll(/(?:^| )# ([^# ]{2,75})二手房(?= 默认排序 )/g)] : [];
+    let heading = "";
+    if (heads.length) {
+      const value = heads[0][1];
+      assert.ok(heads.length === 1 && value.startsWith(station) && parts[0].startsWith(value) &&
+        !/共找到|## [^# ]+二手房 |二手房房源 默认排序/.test(text), "天津出售列表的站名或排序冲突");
+      heading = "# " + value + "二手房";
+    }
+    const header = heading || "## " + station + "二手房";
+    const segment = text.includes(header) ? text.slice(text.indexOf(header)) : "";
+    const rows = saleRows(segment, segment.split("## ").slice(heading ? 1 : 2), "", "", observedDate(at), id, code, heading);
     assert.ok(segment.includes("默认排序") && rows.length && rows.length <= 40, "没有可核对的近期车站出售挂牌");
     return { code, station, id, at, rows };
   }

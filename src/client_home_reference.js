@@ -73,22 +73,44 @@ function fullSampleView() {
     !sampleFilterOn() && activeBin < 0 && !provFilter.value && layerPrefs.estimates && layerPrefs.regional;
 }
 
+// The price list and the footprint layer do not have the same denominator.
+const parcelCheck = document.getElementById("parcelCheck");
+parcelCheck.onclick = event => {
+  if (!fullSampleView() || roomMap()) return;
+  const lease = rentMap();
+  if (lease) datedLeasesOnly = true;
+  setSampleScope(lease ? "auto" : "observed", true);
+  if (event.detail === 0) {
+    document.querySelector(lease ? "#datedOnly" : '#sampleChoices [data-home-scope="direct"]').focus();
+  }
+};
+
 function showParcelTally(view) {
   const node = document.getElementById("parcelTally");
   showGuideDirectory(view?.guideList);
   showSignedDirectory(view && rentMap() && !roomMap() ? view.signed : null);
   node.hidden = !view?.outlines;
+  const evidence = document.getElementById("parcelEvidence");
+  evidence.hidden = node.hidden || !view.sampledOutlines || roomMap();
   if (!view?.unpriced && !unpricedPanel.hidden) setUnpriced(false);
   if (node.hidden) { unpricedList._view = null; return; }
-  const { outlines, sampledOutlines, unpriced } = view;
+  const { outlines, sampledOutlines, checkedOutlines, unpriced } = view;
   const rate = Math.round(100 * sampledOutlines / outlines);
   const estimated = outlines - sampledOutlines - unpriced;
-  const id = [outlines, sampledOutlines, unpriced].join("/");
+  const id = [sampleMetric(), outlines, sampledOutlines, checkedOutlines, unpriced].join("/");
   if (node._last !== id) {
     document.getElementById("parcelSampled").textContent = `地块样本 ${sampledOutlines}/${outlines}（${rate}%）`;
     document.getElementById("parcelEstimated").textContent = `估算 ${estimated}`;
     unpricedToggle.textContent = `待核对 ${unpriced}`;
     unpricedToggle.disabled = !unpriced;
+    if (!evidence.hidden) {
+      const label = rentMap() ? "有日期的挂牌" : "成交或逐套挂牌";
+      parcelCheck.textContent = `${label} ${checkedOutlines}`;
+      parcelCheck.disabled = !checkedOutlines;
+      parcelCheck.title = checkedOutlines ? "只看" + label + "，按小区去重显示" : "此处暂无" + label;
+      parcelCheck.setAttribute("aria-label", `${parcelCheck.title}。共 ${checkedOutlines} 个地块`);
+      document.getElementById("parcelRest").textContent = (rentMap() ? "* 未标日期 " : "仅平台参考 ") + (sampledOutlines - checkedOutlines);
+    }
     node._last = id;
   }
   if (!unpricedPanel.hidden && unpricedList._view !== view) renderUnpriced(view);

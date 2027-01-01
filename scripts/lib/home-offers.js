@@ -1,7 +1,7 @@
 // Offline extraction of numeric offers from public, rendered listing cards.
 // Keep enough to check the arithmetic and source link. Do not ingest embedded
 // application state, agent profiles, phone numbers, descriptions or photos.
-const { areaCorrection } = require("./market-areas");
+const { areaCorrection, usageRecords } = require("./market-areas");
 const { normalizeCommName } = require("../../src/community_math");
 const { day, anjukeLink } = require("../../src/market_math");
 
@@ -244,8 +244,24 @@ function anjukeOffer(html, row, city) {
   return { ...result, source: "anjuke", shared: true, room: room[0][1] };
 }
 
-// Parse only the signed-price section. A listing title, a recommendation
-// or a neighbouring project can have other, unrelated amounts on the page.
+// The last breadcrumb is the portal's project. Links in the property
+// description or recommendation cards must never bridge commercial areas.
+function desktopEstate(page, code, name, trail) {
+  const header = page.split(/<h1\b|基本信息|小区成交记录|推荐房源|周边小区/i, 1)[0];
+  const refs = new Set();
+  for (const a of header.matchAll(/<a\b[^>]*?\s+href\s*=\s*(["'])([^"']+)\1[^>]*>([\s\S]*?)<\/a>/gi)) {
+    if (visibleText(a[3]) !== name + "二手房") continue;
+    const context = visibleText(header.slice(0, a.index + a[0].length)).replace(/&gt;/g, ">").replace(/\s*>\s*/g, ">");
+    if (!context.endsWith(">" + trail)) continue;
+    const route = /^(?:https:\/\/([a-z]+)\.esf\.fang\.com)?\/house-xm([1-9]\d{8,11})\/$/.exec(a[2]);
+    if (!route || route[1] && route[1] !== code) return {};
+    refs.add(route[2]);
+  }
+  if (refs.size !== 1) return {};
+  const [estateId] = refs;
+  return { estateId, estateUrl: `https://${code}.esf.fang.com/house-xm${estateId}/` };
+}
+
 function desktopProperty(html, row, city) {
   const { url, code, name, district, plate: zone, at } = row;
   const id = /\/chushou\/((?:3|8|16)_\d{6,12})\.htm$/.exec(url)?.[1];
@@ -260,7 +276,7 @@ function desktopProperty(html, row, city) {
       /物业类型\s*(?:商业|写字楼|商住|别墅|办公|酒店|商铺)/.test(text)) return null;
   const headings = [...s.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
   const heading = headings.length === 1 ? visibleText(headings[0][1]) : "";
-  return { id, name, district, zone, at, code, text, title, heading };
+  return { id, name, district, zone, at, code, text, title, heading, estate: desktopEstate(s, code, name, trail) };
 }
 
 // The same page can show a current offer and unrelated historic trades.
@@ -270,6 +286,14 @@ function fangDesktopPage(html, row, city) {
   if (!property) return null;
   const { code, name, id, district, zone, at, text } = property;
   const detail = text.split(/小区成交记录|周边小区|推荐房源|同小区房源/)[0];
+  // A seller's headline can contradict the portal's breadcrumb. Never
+  // reassign this unit or drop the separately labelled community trades.
+  if (code === "sz") {
+    for (const headline of [property.heading, property.title]) {
+      const label = /^(?:深圳市?)?(南山|宝安|盐田|福田|罗湖|龙岗|龙华|坪山|光明|大鹏)(?:区)?[^，,、 ]{2,24}[1-8]室\d厅/.exec(headline);
+      if (label && !headline.startsWith(name) && label[1] !== district.replace(/区$/, "")) return null;
+    }
+  }
   if (!/^[38]_\d{8,12}$/.test(id) || !/(?:产权性质|房屋性质)\s*商品房/.test(detail) ||
       !/物业类型\s*(?:普通)?住宅/.test(detail) ||
       /已下架|已过期|已出售|已失效|已售出|房源已售|暂时无法查看|房源不存在/.test(detail)) return null;
@@ -288,7 +312,7 @@ function fangDesktopPage(html, row, city) {
         !title.includes(name + "二手房" + "〇一二三四五六七八"[layout[1]] + "室")) return null;
     rooms = layout[1];
   }
-  return { code, name, district, zone, id, kind: "esf", use: "二手住宅", desktop: true, tenureType: "商品房",
+  return { code, name, district, zone, id, kind: "esf", use: "二手住宅", desktop: true, tenureType: "商品房", ...property.estate,
     dateBasis: "挂牌", date: dates[0][1], observed: at, reviewed: true, refPrice: Number(refs[0][1]),
     amount: Number(price), area: Number(sqm), rooms: Number(rooms), total: Number(gross.replaceAll(",", "")) };
 }
@@ -315,7 +339,7 @@ function contractPage(html, row, city) {
 
 // Only the publicly visible transaction detail is used. Never infer a
 // masked total from a unit price, or parse the subsequent recommendations.
-function signedPage(html, row, city) {
+function signedPage(html, row, city, cards) {
   const { url, code, name, district, plate: zone, at } = row;
   const id = /\/(EX_\d{6,12})\.html$/.exec(url)?.[1];
   if (!id || url !== `https://m.fang.com/chengjiao/${code}/${id}.html`) return null;
@@ -323,18 +347,40 @@ function signedPage(html, row, city) {
   const title = visibleText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(s)?.[1] || "");
   const text = visibleText(s.replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, " ")).replace(/&gt;/g, ">").replace(/\s*>\s*/g, ">");
   const top = text.split("小区详情");
-  if (top.length !== 2 || specialSale.test(top[0]) ||
-      !top[1].trim().startsWith(name + " ") || !/参考均价|建筑年代|小区成交记录/.test(top[1])) return null;
+  // Some detail pages link back to their full project. Others print the
+  // exact project name only in the main heading. In the latter case require
+  // the independently verified residential project card for this EX_ id.
+  const card = cards?.find(x => x.kind === "chengjiao" && x.id === id);
+  const compact = top.length === 1;
+  if (compact) {
+    if (!card || !/^[1-9]\d{8,11}$/.test(row.directory || "") ||
+        !text.includes("小区成交记录")) return null;
+    top[0] = text.split("小区成交记录")[0];
+    const headings = [...s.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
+    if (headings.length !== 1 || !visibleText(headings[0][1]).startsWith(name + " ")) return null;
+  } else if (top.length !== 2 || !top[1].trim().startsWith(name + " ") ||
+      !/参考均价|建筑年代|小区成交记录/.test(top[1])) return null;
+  if (specialSale.test(top[0])) return null;
+  if (cards) {
+    if (!card) return null;
+    for (const a of s.split("小区成交记录")[0].matchAll(/<a\b[^>]*?\s+href\s*=\s*(["'])([^"']+)\1[^>]*>([\s\S]*?)<\/a>/gi)) {
+      if (visibleText(a[3]) !== "小区详情") continue;
+      const target = /^(?:https:\/\/m\.fang\.com)?\/xiaoqu\/([a-z]+)\/([1-9]\d{8,11})\.html$/.exec(a[2]);
+      if (!target || target[1] !== code || target[2] !== row.directory) return null;
+    }
+  }
   const place = [district, district + "区", district + "市", district + "县"].find(d =>
     top[0].includes(`${city}成交二手房>${d}成交二手房>${zone}成交二手房`));
   if (!place || !title.startsWith(city + place + zone)) return null;
   const header = /^([\d.]+)万([1-8])室([\d.]+)平米-成交二手房-(.+)房天下$/.exec(title.slice((city + place + zone).length));
-  const fields = /(\S+) ([1-8])室(?:\d厅)? ([\d.]+)㎡ 成交总价 ([\d.]+)万 单价 (\d+)元\/平米 日期[：:]\s*(20\d\d-\d\d-\d\d) 来源[：:]\s*(?:市场信息|经纪人|中介|用户|房天下)/.exec(top[0]);
+  const fields = /(\S+) ([1-8])室(?:\d厅)? ([\d.]+)㎡ 成交总价 ([\d.]+) ?万 单价 (\d+) ?元\/平米 日期[：:]\s*(20\d\d-\d\d-\d\d) 来源[：:]\s*(?:市场信息|经纪人|中介|用户|房天下)/.exec(top[0]);
   if (!header || !fields || header[4] !== city || fields[1].length < 3 ||
+      (compact && fields[1] !== name) || top[0].split("成交总价").length !== 2 ||
       !normalizeCommName(name).startsWith(normalizeCommName(fields[1]))) return null;
   const rooms = Number(fields[2]), area = Number(fields[3]), total = Number(fields[4]);
   const unit = Number(fields[5]), date = fields[6];
   if (Number(header[1]) !== total || Number(header[2]) !== rooms || Number(header[3]) !== area || !day(date)) return null;
+  if (card && (card.rooms !== rooms || card.area !== area || card.date !== date || card.total !== total || card.unit !== unit)) return null;
   return { code, district, name, zone, id, at, residential: false, prices: [{ date, rooms, area, total, unit }] };
 }
 
@@ -355,6 +401,29 @@ function fangEstateId(html, code, name) {
   if (found.size === 1) return [...found][0];
 }
 
+// A pure detached development can list the total without a unit price.
+// Require the card to identify both the building type and its location.
+function detachedListing(text, title, row, city, common) {
+  const { name, district, zone, code, kind } = common;
+  if (code !== "sz" || kind !== "esf" || row.building !== "独栋" || !title.includes("独栋") ||
+      !usageRecords(code).some(t => t.district === district &&
+        t.reference.kind === "独栋住宅" && Object.hasOwn(t.sites, name))) return null;
+  const cards = [...text.matchAll(/(?:^| )([1-9]\d{2,4}(?:\.\d{1,3})?)万 总价 ([3-8])室\d厅(?:\d卫)? 户型 ([1-9]\d{2}(?:\.\d{1,2})?)㎡ 建筑面积/g)];
+  const stamps = [...text.matchAll(/ 发布 (20\d\d-\d\d-\d\d)(?: |$)/g)];
+  const locations = [...text.matchAll(/ 小区 ([^ ]{2,44})\(([^ -]{1,16})-([^ )]{1,26})\)/g)];
+  if (cards.length !== 1 || stamps.length !== 1 || locations.length !== 1 ||
+      locations[0][1] !== name || locations[0][2] !== district || locations[0][3] !== zone ||
+      locations[0].index <= stamps[0].index || stamps[0].index > cards[0].index + 320) return null;
+  const [, gross, n, size] = cards[0], area = Number(size), total = Number(gross), rooms = Number(n);
+  const card = text.slice(cards[0].index, stamps[0].index);
+  if (!title.endsWith(city + district + zone + name + "二手房" + n + "室-房天下") ||
+      !/ 楼层 [1-4]层 .{0,90}楼型 独栋(?: |$)/.test(card) ||
+      /联排|叠拼|商住|公寓|单价|元\/平米|元\/㎡|面积待定|商用|小产权/.test(card) ||
+      area < 120 || area > 800 || area / rooms < 20 || area / rooms > 150) return null;
+  return { ...common, rooms, area, total, building: "独栋", amount: Math.round(total * 10000 / area),
+    date: stamps[0][1], dateBasis: "发布", use: "二手住宅" };
+}
+
 function fangMobilePage(html, row, city) {
   const { code, name, district, plate, at } = row;
   const path = /^https:\/\/m\.fang\.com\/(esf|zf)\/([a-z]+)\/([38]_\d{8,12})\.html$/.exec(row.url);
@@ -363,9 +432,12 @@ function fangMobilePage(html, row, city) {
   const page = publicHtml(html);
   const title = visibleText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(page)?.[1] || "");
   const body = visibleText(page.replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, " "));
-  if (specialSale.test(title) || /别墅|商住|写字楼|办公|酒店|工业|商铺|车位|仓库|宿舍|小产权|合租|分租|次卧|主卧|短租|日租|床位|商业|商场|工作室|隔断|找室友|联排|叠拼|独栋/.test(title) ||
+  if (specialSale.test(title) || /商住|写字楼|办公|酒店|工业|商铺|车位|仓库|宿舍|小产权|合租|分租|次卧|主卧|短租|日租|床位|商业|商场|工作室|隔断|找室友|联排|叠拼/.test(title) ||
       /房源已下架|房源已售|已出售|房源已失效|房源已过期|房源已出租|已被删除|已成交|已租出/.test(body)) return null;
   const common = { code, kind, district, zone: plate, name, id, observed: at, reviewed: true };
+  if (row.building !== undefined) return detachedListing(
+    body.split(/小区成交记录|同小区其它房源|周边新房|猜你喜欢|推荐房源/)[0], title, row, city, common);
+  if (/别墅|独栋/.test(title)) return null;
   const estateId = fangEstateId(page, code, name);
   if (estateId) common.estateId = estateId;
   if (kind === "esf") {
@@ -382,6 +454,17 @@ function fangMobilePage(html, row, city) {
     if (main.length !== 1 || main[0][2] !== match[1] || dates.length !== 1 ||
         dates[0].index <= main[0].index || dates[0].index > main[0].index + 410) return null;
     const [, gross, rooms, sqm, price] = main[0];
+    // Only the linked project's labelled monthly figure can flag a grossly
+    // inconsistent unit. Other numbers on the page may refer to the plate.
+    const summary = text.split(name + " 小区详情");
+    if (estateId && summary.length === 2) {
+      const refs = [...summary[1].split("小区行情周报")[0].matchAll(/本月均价 (\d+) ?元\/(?:m²|㎡|平米)/g)];
+      if (refs.length > 1) return null;
+      if (refs.length) {
+        common.refPrice = Number(refs[0][1]);
+        if (Number(price) > common.refPrice * 1.8 || common.refPrice > Number(price) * 1.8) return null;
+      }
+    }
     // The residential tab also contains townhouses without a villa tag.
     // A large, low-rise unit needs a use review before pooling it with flats.
     const card = text.slice(main[0].index, dates[0].index);
@@ -394,14 +477,30 @@ function fangMobilePage(html, row, city) {
   if (!title.startsWith(prefix) || !title.endsWith("_" + city + "手机房天下")) return null;
   const rooms = title.slice(prefix.length).match(/^[^_]*_([1-8])_/);
   const text = body.split(/同小区出租房源|周边新房|周边二手房/)[0];
+  // On some cards the street number separates the community from the
+  // update stamp. Match it literally against the reviewed project address.
+  const address = row.address;
+  if (address !== undefined && (typeof address !== "string" ||
+      !/^[\u3400-\u9fff0-9A-Za-z]{1,18}(?:路|街|道|巷|弄|里|环|段)[1-9]\d{0,4}(?:-[1-9]\d{0,3})?号$/.test(address))) return null;
   const main = [...text.matchAll(/(?:^|\s)(\d{3,6}) 元\/月 .{0,160}?([1-8])室(?:\d厅)?(?:\d卫)? 整租 ([\d.]+)㎡ 面积/g)];
   const dates = [...text.matchAll(/(20\d\d-\d\d-\d\d)更新/g)];
   const fees = [...text.matchAll(/(?:^|\s)(\d{3,6}) 租金\(元\/月\)/g)];
   const stated = title.match(/(\d+(?:\.\d+)?)\s*元\/月/);
-  if (!rooms || /(?:^| )合租(?: |$)/.test(text) || main.length !== 1 || main[0][2] !== rooms[1] || dates.length !== 1 ||
-      !text.includes(name + " " + dates[0][0]) || fees.length !== 1 || fees[0][1] !== main[0][1] ||
-      (stated && Number(stated[1]) !== Number(main[0][1])) ||
-      text.split(name + " 小区详情")[1]?.trim().split(" ")[0] !== district + plate) return null;
+  if (!rooms || /合租|分租|床位出租|隔断间|房间出租|主卧出租|次卧出租/.test(text) ||
+      main.length !== 1 || main[0][2] !== rooms[1] || dates.length !== 1 ||
+      fees.length !== 1 || fees[0][1] !== main[0][1] ||
+      (stated && Number(stated[1]) !== Number(main[0][1]))) return null;
+  const stamp = " " + name + " " + (address ? address + " " : "") + dates[0][0];
+  // A footer can repeat the bare details link. Only one section may
+  // actually contain a location, following the unit and its fee table.
+  const sections = text.split(" " + name + " 小区详情");
+  const located = sections.slice(1).filter(s => s.trim());
+  const tokens = located[0]?.trim().split(" ") || [];
+  const place = tokens[0] === district + plate ||
+    (tokens[0] === district && tokens[1] === plate && (!tokens[2] || /^(?:建成|建筑类型|小区测评)$/.test(tokens[2])));
+  if (text.indexOf(stamp) < main[0].index + main[0][0].length ||
+      dates[0].index >= fees[0].index || fees[0].index >= sections[0].length ||
+      located.length !== 1 || !located[0].startsWith(" ") || !place) return null;
   return { ...common, rooms: Number(rooms[1]), area: Number(main[0][3]), amount: Number(main[0][1]),
     date: dates[0][1], dateBasis: "更新", use: "住宅整租" };
 }

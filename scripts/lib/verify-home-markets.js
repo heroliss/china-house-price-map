@@ -31,7 +31,7 @@ function assertPublicFields(doc) {
   only(doc, "schema code city osm period notices homes");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
-    only(note.issues, "ask rent datedRent tenure centanet ijSale ijArea ijRent ijPlace");
+    only(note.issues, "ask rent datedRent tenure salePlace saleName noProject centanet ijSale ijArea ijRent ijPlace");
   }
   only(doc.period, "start end last");
   for (const h of doc.homes) {
@@ -139,11 +139,12 @@ function verifyHomeMarkets(root, json, osm) {
       const key = keyFor(district, h.name, code);
       assert.ok(!records.has(key), "重复小区 " + h.sk + " " + h.name);
       records.set(key, h);
-      for (const source of [h.deal?.name, h.contract?.name, h.centanet?.name, h.trend?.name, h.offerName]) {
+      for (const [index, source] of [h.deal?.name, h.contract?.name, h.centanet?.name, h.trend?.name, h.offerName].entries()) {
         if (!source || normalizeCommName(source) === normalizeCommName(h.name)) continue;
         assert.ok(code === "sz" && h.ids.length === 1 && aliases.some(a => a.id === h.ids[0] &&
           a.district === district && a.name === h.name && a.evidence.startsWith("https://") &&
-          (a.source === source || (h.deal?.name === source && a.salesName === source && a.also?.length))),
+          (a.source === source && (!a.dealOnly || index === 0 && a.also?.length >= 2) ||
+           index === 0 && a.salesName === source && a.also?.length)),
         "未确认的别名 " + h.name);
       }
       const linked = new Set(h.ids.map(id => "osm/" + id));

@@ -51,7 +51,7 @@
 .guideHeader, .guideFoot { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
 .guideHeader { padding: 14px 22px; border-bottom: 1px solid var(--line); }
 .guideHeader h2 { margin: 0; font-size: 19px; font-weight: 700; }
-.guideBody { padding: 18px 22px 22px; overflow: auto; overscroll-behavior: contain; font-size: 14px; line-height: 1.7; color: var(--ink-secondary); }
+.guideBody { --guide-inset: 18px; padding: var(--guide-inset) 22px 22px; overflow: auto; overscroll-behavior: contain; font-size: 14px; line-height: 1.7; color: var(--ink-secondary); }
 .guideDate { background: var(--brand-soft); border-radius: 10px; padding: 11px 15px; font-size: 13px; }
 .guideDate strong, .guideBody a, .guideBody li::marker { color: var(--brand-ink); font-weight: 650; }
 .guideBody h3 { margin: 18px 0 5px; font-size: 15px; color: var(--ink); }
@@ -119,6 +119,18 @@
 }
 
 
+#marketIndex .indexPeriods {
+  display: flex; margin-top: 10px; padding: 3px; gap: 3px; border-radius: 10px;
+  background: var(--bg-subtle); border: 1px solid var(--line);
+}
+.indexPeriods button {
+  flex: 1; padding: 5px 2px; min-height: 33px; font-size: 13px; line-height: 1.25;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ink-secondary);
+}
+.indexPeriods button:hover { background: var(--bg-hover); }
+.indexPeriods [aria-pressed="true"] {
+  background: var(--bg-panel); color: var(--brand-ink); border-color: var(--brand); font-weight: 700;
+}
 #marketIndex .indexTotals {
   display: grid; grid-template-columns: 1fr 1fr; gap: 9px;
   margin: 12px 0 8px; color: var(--ink); font-size: 13px;
@@ -132,13 +144,28 @@
 }
 #marketIndex caption { text-align: left; padding: 5px 0; color: var(--ink-secondary); }
 #marketIndex :is(th, td) { text-align: right; padding: 5px 3px; border-bottom: 1px solid var(--line); }
+#marketIndex thead th {
+  position: sticky; top: calc(-1 * var(--guide-inset)); padding-block: 0; z-index: 1; background: var(--bg-panel);
+  box-shadow: 0 1px var(--line);
+}
+#marketIndex thead button {
+  color: inherit; font-weight: 650; background: transparent; border: 0; padding: 4px 0;
+  min-height: 43px; width: 100%; text-align: inherit; font-size: inherit; line-height: 1.2;
+}
+#marketIndex thead button:hover, #marketIndex thead [aria-sort] { color: var(--brand-ink); background: var(--brand-soft); }
+#marketIndex [aria-sort]::after {
+  position: absolute; content: ""; bottom: 0; right: 2px; width: 0; height: 0;
+  border-inline: 4px solid transparent; border-block-start: 4px solid var(--brand-ink);
+}
+#marketIndex [aria-sort="ascending"]::after { transform: rotate(180deg); }
 #marketIndex th:first-child { text-align: left; }
-#marketIndex a { display: inline-block; min-width: 32px; padding: 7px 1px; margin: -4px 0;
+#marketIndex a { scroll-margin-top: 48px; display: inline-block; min-width: 32px; padding: 7px 1px; margin: -4px 0;
   text-decoration: underline; text-underline-offset: 3px; color: var(--brand-ink); font-weight: 650; }
 #marketIndex tbody tr:is(:hover, :focus-within) { background: color-mix(in srgb, var(--brand-ink) 6%, transparent); }
 #marketIndex tfoot { font-weight: 700; }
 @media (max-width: 420px) {
   #marketIndex table { font-size: 12px; }
+  .indexPeriods button { min-height: 37px; font-size: 12px; }
   #marketIndex :is(th, td) { padding-inline: 1px; }
 }
 #estimateReport table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }

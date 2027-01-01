@@ -200,6 +200,17 @@ test("视野分片优先于边缘预取，最近五处可按类型和名称去�
   const result = closestFacilities(rows, k => k === "place", p => p.m, p => p.name, 7);
   assert.deepEqual(result.nearest.map(t => t.distance), [1, 100, 200, 203, 210, 400, 501]);
   assert.equal(result.count, 9);
+  const points = [
+    { kind: "exit", m: 260 }, { kind: "bus", m: 60 }, { kind: "subway", m: 260 },
+    { kind: "exit", m: 180 }, { kind: "bus", m: 45 }, { kind: "market", m: 340 },
+    { kind: "mall", m: 190 }, { kind: "subway", m: NaN }, { kind: "mall", m: 500 },
+  ];
+  const types = closestFacilities(points, () => true, p => p.m, null, 5, p => p.kind);
+  assert.deepEqual(types.nearest.map(t => t.distance), [45, 180, 190, 260, 340]);
+  assert.equal(types.count, points.length);
+  const groups = closestFacilities(points, () => true, p => p.m, null, 2,
+    p => ["market", "mall"].includes(p.kind) ? "购物" : "交通");
+  assert.deepEqual(groups.nearest.map(t => t.p.kind), ["bus", "mall"]);
   const tiles = [[0, 200, 20, 210], [650, 3, 701, 14], [50, 31, 60, 45]];
   assert.deepEqual(osm.tiles(tiles, 0, 0, .01, .003, .009, .001), [2, 1, 0]);
 });

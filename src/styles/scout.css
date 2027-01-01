@@ -103,6 +103,26 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   #scoutQuick #scoutKey button { flex-direction: column; gap: 1px; min-width: 42px; }
 }
 #scoutKind { width: 100%; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-panel); min-height: 34px; padding: 0 6px; margin: 1px 0 10px; }
+.scoutResultsHead { flex-wrap: wrap; gap: 4px; }
+#scoutOrder:not([hidden]) {
+  display: flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 8px; background: var(--bg-hover);
+}
+#scoutOrder button {
+  border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-secondary);
+  font-size: 11.5px; padding: 0 6px; min-height: 26px;
+}
+#scoutOrder button:hover { color: var(--brand-ink); }
+#scoutOrder button[aria-pressed="true"] {
+  background: var(--bg-panel); border-color: var(--line); color: var(--brand-ink); font-weight: 700;
+}
+#scoutList small {
+  font-size: 11.5px; font-weight: 550; color: var(--ink-secondary); margin-left: -4px; min-width: 3em; text-align: left;
+}
+@media (pointer: coarse), (max-width: 602px) {
+  #scoutOrder button { min-height: 34px; }
+  #scoutList button[data-idx] { min-height: 40px; }
+}
 #scoutList button {
   display: flex; width: 100%; min-height: 34px; align-items: center; gap: 7px; color: var(--ink);
   border: 0; border-bottom: 1px solid var(--line); padding: 4px 3px; background: transparent;
@@ -295,14 +315,18 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 .livingBox { gap: 1px; padding: 10px; border-radius: 10px; }
 .livingBox .scoutHead { margin-bottom: 6px; }
 .livingDetail { border-top: 1px solid var(--line); }
-.livingDetail summary { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto 8px; align-items: center; gap: 5px; list-style: none; padding: 9px 1px; cursor: pointer; }
+.livingDetail summary { display: grid; grid-template-columns: 22px 3.5em minmax(0, 1fr) auto 8px; align-items: center; gap: 5px; list-style: none; min-height: 42px; padding: 7px 1px; cursor: pointer; }
 .livingDetail summary::-webkit-details-marker { display: none; }
 .livingDetail summary::after { content: ""; width: 5px; height: 5px; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted); transform: rotate(45deg); }
 .livingDetail[open] summary::after { transform: rotate(225deg); }
 .livingDetail summary span, .livingDetail button span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--ink-secondary); }
-.livingDetail summary strong { color: var(--brand-ink); padding-right: 4px; }
+.livingDetail summary strong { color: var(--brand-ink); padding-right: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.livingDetail summary b { color: var(--ink); }
+.livingBox .livingGroup { color: var(--ink-secondary); margin: 3px 3px 2px; }
+.livingDetail button b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.livingDetail :is(button, summary):focus-visible { outline: 2px solid var(--brand-ink); outline-offset: -1px; border-radius: 6px; }
 .livingDetail[open] > div { padding: 4px 6px; background: var(--bg-subtle); border-radius: 8px; margin-bottom: 7px; }
-.livingDetail button { display: grid; width: 100%; align-items: center; grid-template-columns: 23px minmax(0, 1fr) auto; background: none; border: 0; gap: 4px; text-align: left; padding: 6px 3px; min-height: 38px; }
+.livingDetail button { display: grid; width: 100%; align-items: center; grid-template-columns: 23px minmax(0, 1fr) auto; background: none; border: 0; gap: 4px; text-align: left; padding: 6px 3px; min-height: 42px; }
 .livingDetail button:hover, .livingDetail summary:hover { background: var(--bg-hover); }
 .livingDetail small { display: block; color: var(--ink-muted); font-size: 11px; }
 .livingBox p { color: var(--ink-muted); font-size: 11px; line-height: 1.55; margin: 4px 0 1px; }
@@ -339,7 +363,11 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 
 .coverageActive :is(#priceOverlay, #streetZoneBoundaries, #streetPlateLayer, #compoundLabelLayer, #metroStationLayer, #metroLineLayer, #communityPinLayer) { visibility: hidden; }
 #scoutAnchor .scoutSheet { background: var(--bg-panel); }
-#scoutPanel .scoutHead:first-child { position: sticky; top: -12px; z-index: 1; background: var(--bg-panel); }
+#scoutPanel .scoutHead:first-child {
+  position: sticky; top: 0; z-index: 1; background: var(--bg-panel);
+  box-shadow: 0 -13px 0 var(--bg-panel);
+}
+#scoutPanel > :not(:first-child) :is(button, select), #scoutKind { scroll-margin-top: 42px; }
 #featureInfo .scoutHead:last-child { position: sticky; bottom: -12px; background: var(--bg-panel); padding-block: 4px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 #featureCommute { color: var(--brand-ink); font-weight: 700; }
 .mapShell:has(#scoutPanel:not([hidden])) .legend.expanded { visibility: hidden; }
@@ -384,7 +412,6 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 
 /* Keep the radius and action reachable when the map shares a short screen. */
 .compactScout #scoutPanel { padding: 7px 9px; }
-.compactScout #scoutPanel .scoutHead:first-child { top: -7px; }
 .compactScout #scoutGroups { gap: 4px; margin: 4px 0 6px; }
 .compactScout #scoutGroups button { padding-block: 0; min-height: 36px; align-content: center; }
 .compactScout #scoutGroups small { display: none; }
@@ -432,6 +459,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 .siteCommands button { min-height: 38px; }
 #siteRepick { margin-right: auto; }
 #siteSave, #copyViewShare { color: white; background: #086957; border: 0; border-radius: 8px; padding: 0 12px; font-weight: 650; font-size: 13px; }
+#scoutJump { color: var(--brand-ink); background: var(--brand-soft); padding-inline: 7px; border-radius: 7px; }
 #shareViewport { margin-left: auto; margin-right: 7px; }
 #viewShareRules { color: var(--ink); font-size: 13px; line-height: 1.6; margin: 10px 0 0; }
 #viewShareLock:not([hidden]) { display: flex; align-items: center; gap: 6px; min-height: 36px; margin-bottom: 6px; font-size: 13px; }

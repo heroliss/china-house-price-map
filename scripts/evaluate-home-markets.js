@@ -62,7 +62,7 @@ function evaluateMarkets({ context = prepareEstimates(), codes = Market.codes, d
     for (const h of homes) {
       const km = 111.32 * Math.cos(h.lat * Math.PI / 180) / projection.scale;
       // Avoid evaluating a fallback that the map blocks for this kind of parcel.
-      if (h.home.program || h.home.village || h.home.usage || Market.noEstimate(h.home.name)) continue;
+      if (Market.excludePeer(h.home)) continue;
       const { ask } = h.home;
       const deal = h.home[Market.dealKey(h.home)];
       if (!(deal?.count >= 3 || ask?.count >= 3 || h.rent || Market.hasDates(h.home.rent))) continue;

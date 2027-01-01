@@ -1,4 +1,4 @@
-/* globals currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
+/* globals offerDays, listedRent, currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
    osmSearchHits, marketCache, marketPending, cityShardLoading, directoryItems, visibleParcels,
    renderedCompoundsByKey, housingSummary, selectedMicroCompound, activeSampleScope, marketOffline, rentLayout, homeComparisons,
    exportMapPng, pngCoverageKey, setCommuteMode, setCommuteAnchorLonLat, XMLSerializer, CanvasRenderingContext2D, comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document, getComputedStyle */
@@ -46,6 +46,36 @@ async function exportList(p, id = "#exportParcels") {
   expect(rows.every(row => row.length === header.length)).toBe(true);
   return rows.map(row => Object.fromEntries(header.map((k, i) => [k, row[i]])));
 }
+
+test("地块摘要分开逐套记录与平台参考，快捷入口按相应口径筛选", async ({ app: p }) => {
+  for (const renting of [false, true]) {
+    await ready(p, url + (renting ? "&metric=estRent&layout=two" : "&metric=resale"));
+    const check = p.locator("#parcelCheck");
+    await expect(check).toBeEnabled();
+    const before = await p.evaluate(lease => {
+      const b = visibleContentBounds();
+      const parcels = Array.from(renderedCompoundsByKey.values()).filter(({ cPt: p }) => p &&
+        p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY);
+      const samples = parcels.filter(t => lease ? rentalOffer(t.market) : t.isMatched);
+      const checked = samples.filter(t => lease ? HomeMarket.hasDates(rentalOffer(t.market)) :
+        t.market?.ask || HomeMarket.dealKey(t.market));
+      return [checked.length, samples.length - checked.length];
+    }, renting);
+    expect(before[0]).toBeGreaterThan(160);
+    await expect(check).toHaveText((renting ? "有日期的挂牌 " : "成交或逐套挂牌 ") + before[0]);
+    await expect(p.locator("#parcelRest")).toHaveText((renting ? "* 未标日期 " : "仅平台参考 ") + before[1]);
+    await check.press("Enter");
+    await expect(p.locator("#parcelEvidence")).toBeHidden();
+    await expect(p.locator(renting ? "#datedOnly" : '#sampleChoices [data-home-scope="direct"]')).toBeFocused();
+    if (renting) await expect(p.locator("#datedOnly")).toBeChecked();
+    else await expect(p.locator("#saleEvidenceChoice")).toHaveValue("observed");
+    await expect.poll(() => p.evaluate(lease => directoryItems.length > 160 && directoryItems.every(t =>
+      !t.estimated && (lease ? HomeMarket.hasDates(rentalOffer(t.market)) :
+        HomeMarket.isDeal(t.priceSource) || t.priceSource === "ask")), renting)).toBe(true);
+    await p.locator('#sampleChoices [data-home-scope="auto"]').click();
+    await expect(check).toBeEnabled();
+  }
+});
 
 test("视野样本按地块去重，成交阈值、挂牌切换及来源导出与实际样本一致", async ({ app: p }) => {
   await ready(p);
@@ -1086,6 +1116,52 @@ test("调整色块不透明度保留样本限制，图层复位清除整租日�
   await expect(p.locator("#sampleSize")).toHaveValue("-1");
 });
 
+test("附近同类报价按小区比较，可翻页、按单价排序并直接核对所选来源", async ({ app: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  const link = "/?lng=113.931789&lat=22.478829&z=1320&region=深圳市%7C南山区&osm=360733681&custom=private";
+  await ready(p, link);
+  const panel = p.locator("#focusedCommunity .nearHomes");
+  await expect(panel).toBeVisible();
+  if (!await panel.evaluate(t => t.open)) await panel.locator("summary").click();
+  await panel.locator('[data-near-tab="offers"]').click();
+  await expect(panel.locator(".nearRange")).toContainText("出售挂牌");
+  await expect(panel.locator(".nearPriceCompare")).toContainText("本小区挂牌");
+  const records = () => panel.locator(".nearHomeLink").evaluateAll(links =>
+    links.map(a => [new URL(a.href).searchParams.get("osm"), Number(a.querySelector("b").textContent.replace(/\D/g, ""))]));
+  await panel.locator(".nearSort").selectOption("low");
+  const page1 = await records();
+  expect(page1).toHaveLength(3);
+  const next = panel.getByRole("button", { name: "附近小区下一页" });
+  await next.click();
+  await expect(panel.locator(".nearPages span")).toHaveText(/^4–6/);
+  const joined = page1.concat(await records());
+  expect(new Set(joined.map(r => r[0])).size).toBe(6);
+  const values = joined.map(r => r[1]);
+  expect(values).toEqual([...values].sort((a, b) => a - b));
+  const href = () => panel.locator(".nearHomeLink").first().getAttribute("href");
+  expect(await href()).toContain("evidence=verified");
+  expect(await href()).not.toContain("custom");
+  await panel.locator('[data-near-tab="deals"]').click();
+  await expect(panel.locator(".nearPages span")).toHaveText(/^1–3/);
+  await expect(panel.locator(".nearRange")).toContainText("成交单价");
+  expect(await href()).toContain("evidence=deals");
+  await panel.locator(".nearSort").selectOption("distance");
+  await expect(panel.locator(".nearTabs [aria-pressed=true]")).toContainText("成交");
+  expect(await p.evaluate(() => [activeSampleScope(), selectedMicroCompound.osmId])).toEqual(["auto", 360733681]);
+  expect(await panel.evaluate(t => t.scrollWidth - t.clientWidth)).toBe(0);
+  await ready(p, link + "&metric=resale&evidence=observed3");
+  if (!await panel.evaluate(t => t.open)) await panel.locator("summary").click();
+  await panel.locator('[data-near-tab="offers"]').click();
+  expect(new URL(await href()).searchParams.get("evidence")).toBe("verified3");
+  await panel.locator('[data-near-tab="deals"]').click();
+  expect(new URL(await href()).searchParams.get("evidence")).toBe("deals3");
+  await ready(p, link + "&metric=estRent&layout=two&evidence=layout&dated=1");
+  await expect(panel.locator(".nearRange")).toContainText("同室数整租");
+  await expect(panel.locator(".nearPriceCompare")).toContainText("本小区整租");
+  await expect(panel.locator(".nearTabs")).toBeHidden();
+  expect(await href()).toMatch(/layout=two/);
+});
+
 test("附近实例按独立样本打开，不携带原网址或自选条件，月租保持户型及面积", async ({ app: p }) => {
   const path = url + "&custom=local&metric=estRent&layout=two&evidence=layout&rentBand=1";
   await ready(p, path);
@@ -1279,6 +1355,51 @@ test("读图指南按城市统计去重小区，窄屏可从表内直接查看�
     directoryItems.every(t => !t.estimated && t.market?.rent?.first))).toBe(true);
 });
 
+test("近期挂牌的城市表能在手机上排序，跳转保留时间、室数和条数", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 630 });
+  const { recentCoverage } = require("../../scripts/lib/home-coverage");
+  const { homes } = require("../../data/home-markets/sz.json");
+  await p.goto("/");
+  await p.locator("#toggleDisplay").click();
+  await p.locator("#marketIndexBtn").click();
+  const box = p.locator("#marketIndex"), field = box.locator('tr[data-market="sz"]');
+  const period = n => box.locator(`[data-index-days="${n}"]`);
+  const links = {};
+  for (const days of [90, 30]) {
+    await period(days).click();
+    await expect(period(days)).toHaveAttribute("aria-pressed", "true");
+    const expected = recentCoverage(homes, days);
+    const keys = ["ask", "ask3", "rent", "rent3", "two", "room"];
+    expect(await field.locator("td").evaluateAll(cells => cells.map(t => Number(t.textContent.replaceAll(",", "")))))
+      .toEqual(keys.map(k => expected[k]));
+    links[days] = await field.locator("td").evaluateAll(cells => cells.map(t => t.querySelector("a")?.href || ""));
+    const order = () => box.locator("tbody tr").evaluateAll(rows => rows.map(r => r.dataset.market));
+    const read = () => box.locator("tbody td:first-of-type").evaluateAll(cells => cells.map(t => Number(t.textContent.replaceAll(",", ""))));
+    const start = await order();
+    const sort = box.locator("thead button").nth(1);
+    await sort.click();
+    const down = await read();
+    expect(down).toEqual([...down].sort((a, b) => b - a));
+    await box.locator("tbody tr").last().scrollIntoViewIfNeeded();
+    const topGap = await box.locator("thead th").first().evaluate(el =>
+      el.getBoundingClientRect().top - el.closest(".guideBody").getBoundingClientRect().top);
+    expect(Math.abs(topGap)).toBeLessThan(2);
+    await sort.click();
+    expect(await read()).toEqual([...down].reverse());
+    await box.locator("thead button").first().click();
+    expect(await order()).toEqual(start);
+    expect(await p.locator("#mapGuide .guideBody").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+  }
+  await period(0).click();
+  await expect(box.locator("thead")).toContainText("成交");
+  await ready(p, links[90][1]);
+  expect(await p.evaluate(() => activeSampleScope() === "verified3" && offerDays() === 90 && !!directoryItems.length &&
+    directoryItems.every(t => t.market.ask?.count >= 3))).toBe(true);
+  await ready(p, links[30][4]);
+  expect(await p.evaluate(() => offerDays() === 30 && listedRent() && rentLayout === "two" && !!directoryItems.length &&
+    directoryItems.every(t => monthlyQuote(t.market) && HomeMarket.hasDates(rentalOffer(t.market))))).toBe(true);
+});
+
 test("我爱我家成交与签约租金来自不同页面，出售地图、导出和详情可分别追溯", async ({ app: p }) => {
   const { wgs84ToGcj02Coord } = require("../../src/xiaoqu_parser");
   const rows = require("../../data/home-markets/sh.json").homes;
@@ -1393,6 +1514,19 @@ test("逐套挂牌可同时选日期和面积，清除筛选后不会沿用旧�
     Number(t["在售最高单价(元/㎡)"]) >= Number(t["二手参考(元/㎡)"]))).toBe(true);
   const receipt = new URL(await viewLink(p)).searchParams;
   expect([receipt.get("days"), receipt.get("saleBand")]).toEqual(["90", "1"]);
+  const minimum = p.locator("#saleMinimum"), repeated = small.filter(t => t.ask.count >= 3);
+  await minimum.selectOption("3");
+  await expect.poll(current).toEqual(repeated);
+  const checked = new URL(await viewLink(p));
+  expect(checked.searchParams.get("evidence")).toBe("verified3");
+  expect(checked.searchParams.get("days")).toBe("90");
+  expect(checked.searchParams.get("saleBand")).toBe("1");
+  await ready(p, checked.pathname + checked.search);
+  await expect(minimum).toHaveValue("3");
+  await expect(p.locator("#verifiedOnly")).toBeChecked();
+  await expect.poll(current).toEqual(repeated);
+  await minimum.selectOption("1");
+  await expect.poll(current).toEqual(small);
   await size.selectOption("-1");
   await expect.poll(async () => (await current()).length).toBeGreaterThan(small.length);
   const all = await current();

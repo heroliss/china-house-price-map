@@ -632,11 +632,20 @@ const HomeMarket = (() => {
     return /(?:街|镇|园区|园|街道|区)$/.test(g.street);
   }
 
-  function validUsage(t, code) {
+  const detachedUse = t => t?.kind === "独栋住宅" || t?.kind === "别墅地块";
+  function validUsage(t, code, osmId) {
     if (code === "dg") return t?.kind === "用途核查" && text(t.source) && text(t.note) &&
       t.location === "https://ssl.dg.gov.cn/gkmlpt/content/4/4534/post_4534561.html" &&
       t.url === "https://nr.dg.gov.cn/attachment/0/131/131717/3897242.pdf#page=17";
     if (code !== "sz" || t?.location !== undefined) return false;
+    if (detachedUse(t)) {
+      if (!text(t.note) || !text(t.source)) return false;
+      if (t.kind === "别墅地块") return Number.isSafeInteger(osmId) && osmId > 0 &&
+        t.url === "https://www.openstreetmap.org/way/" + osmId;
+      return osmId === 1300923822 && t.url === "https://shenzhen.leyoujia.com/xq/detail/8844.html";
+    }
+    if (osmId === 1382226872) return t?.kind === "集中租赁" && text(t.note) && text(t.source) &&
+      t.url === "https://reportdocs.static.szse.cn/UpFiles/GsptFiles/mjsms/84ED82F1D651449D990A874544601FE5.pdf#page=95";
     return ["企业租约", "集中租赁", "用途核查", "公寓与商业", "分期成交", "城市更新", "城中村核对", "服务公寓", "新房备案"].includes(t?.kind) && text(t.note) && text(t.source) &&
       typeof t.url === "string" && t.url.length <= 220 &&
       /^https:\/\/(?:www\.hkexnews\.hk|disc\.static\.szse\.cn|static\.cninfo\.com\.cn|(?:zjj|www|qh|swj|wtl)\.sz\.gov\.cn|(?:www|sz\.newhouse)\.fang\.com|bol\.szhome\.com|cm\.aden1872\.com|haofangwang\.com|sz\.dushiquan\.net|www\.szns\.gov\.cn|www\.sznews\.com)\/[a-z0-9_./-]+(?:#page=[1-9]\d{0,3})?$/i.test(t.url);
@@ -817,8 +826,8 @@ const HomeMarket = (() => {
           Object.keys(row).length !== 4 || !Object.keys(row.issues).length) return false;
       seen.add(row.id);
       for (const [kind, at] of Object.entries(row.issues)) {
-        if (!day(at) || !(kind === "ask" || kind === "rent" || kind === "datedRent" ||
-            (["centanet", "tenure"].includes(kind) && code === "sz") ||
+        if (!day(at) || !(kind === "ask" || kind === "rent" || kind === "datedRent" || kind === "noProject" ||
+            (["centanet", "tenure", "salePlace", "saleName"].includes(kind) && code === "sz") ||
             (["ijSale", "ijArea", "ijRent", "ijPlace"].includes(kind) && agencyAreas.has(code)))) return false;
       }
     }
@@ -892,6 +901,10 @@ const HomeMarket = (() => {
       }
       if (h.offerName !== undefined && (code !== "sz" || !text(h.offerName) || h.ids.length !== 1 ||
           !(h.ask || h.rent || h.layouts))) return false;
+      if (h.usage?.kind === "独栋住宅" && h.ask &&
+          (h.ask.fang !== h.ask.count || h.ask.desktop || h.ask.source !== "fang" || !h.ask.example ||
+            h.ask.example.area < 120 || h.ask.example.area > 800 || h.ask.example.rooms < 3 ||
+            Math.round(10000 * h.ask.example.total / h.ask.example.area) !== h.ask.example.amount)) return false;
       if (h.ask && (!validAsk(h.ask, code) || h.ask.agency && !agencyRentalZone(code, h.sk.split("|")[1]))) return false;
       if (h.shared !== undefined && (!validRoom(h.shared, code) || h.ids.length !== 1 || h.program || h.usage ||
           noEstimate(h.name) || (h.shared.agency && !agencyRentalZone(code, h.sk.split("|")[1])))) return false;
@@ -909,7 +922,7 @@ const HomeMarket = (() => {
       if (h.center !== undefined && (!Array.isArray(h.center) || h.center.length !== 2 ||
           !h.center.every(Number.isSafeInteger) || !within(h.center[0], 7200000, 13600000) ||
           !within(h.center[1], 1500000, 5500000))) return false;
-      if (h.usage !== undefined && (h.program || h.village || h.ids.length !== 1 || !validUsage(h.usage, code))) return false;
+      if (h.usage !== undefined && (h.program || h.village || h.ids.length !== 1 || !validUsage(h.usage, code, h.ids[0]))) return false;
       if (h.program !== undefined && (code !== "sz" || !validProgram(h.program))) return false;
       if (h.village !== undefined) {
         const v = h.village;
@@ -917,7 +930,7 @@ const HomeMarket = (() => {
             !positive(v.page) || v.page > 205 || !Array.isArray(v.values) || v.values.length !== 4 ||
             !v.values.some(positive) || !v.values.every(n => n === null || (positive(n) && n <= 50000))) return false;
       }
-      if (h.saleGuide !== undefined && (h.ids.length !== 1 || h.usage || h.program || h.village || noEstimate(h.name) ||
+      if (h.saleGuide !== undefined && (h.ids.length !== 1 || (h.usage && !detachedUse(h.usage)) || h.program || h.village || noEstimate(h.name) ||
           !validSaleGuide(h.saleGuide, code, h.sk.split("|")[1]) ||
           (h.guide && h.guide.street !== h.saleGuide.street + "街道"))) return false;
       if (code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke &&
@@ -985,10 +998,10 @@ const HomeMarket = (() => {
   function choose(h, platform, mode = "auto", min = 1) {
     const key = dealKey(h), d = key && h[key], a = h?.ask;
     if (pairedScope(mode)) return pairedEvidence(h, Math.max(mode === "paired3" ? 3 : 1, min));
-    if (mode === "deals") return d?.count >= min ? key : null;
-    if (mode === "verified") return a?.count >= min ? "ask" : null;
+    if (["deals3", "verified3", "observed3"].includes(mode)) min = Math.max(3, min);
+    if (mode === "deals" || mode === "deals3") return d?.count >= min ? key : null;
+    if (mode === "verified" || mode === "verified3") return a?.count >= min ? "ask" : null;
     const recorded = mode === "observed" || mode === "observed3";
-    if (mode === "observed3") min = Math.max(3, min);
     if (mode !== "asking" && d?.count >= Math.max(3, min)) return key;
     if (a?.count >= Math.max(3, min)) return "ask";
     if (!recorded && platform > 0 && min === 1) return "platform";
@@ -1134,17 +1147,18 @@ const HomeMarket = (() => {
     if (scope === "deals3") return deal?.group.count >= 3 ? deal : null;
     if (scope === "deals") return deal;
     const offer = h.ask ? { source: "ask", group: h.ask } : null;
+    if (scope === "verified3") return offer?.group.count >= 3 ? offer : null;
     if (scope === "verified" || scope === "asking") return offer;
     if (deal?.group.count >= 3) return deal;
     if (offer?.group.count >= 3) return offer;
     return scope === "observed3" ? null : deal || offer;
   }
 
-  function nearHomes(candidates, selected, distance, layout, scope, band = -1) {
+  function nearHomes(candidates, selected, distance, layout, scope, band = -1, limit = 3) {
     const rows = [];
     for (const point of candidates) {
       const h = point.home;
-      if (!canLocate(h, layout) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
+      if (!canLocate(h, layout) || excludePeer(h) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
       const km = distance(point);
       if (!within(km, 0, 2)) continue;
       const sample = nearbyQuote(h, layout, scope, band);
@@ -1153,13 +1167,62 @@ const HomeMarket = (() => {
     // Prefer repeated evidence, then transactions, then a shorter distance.
     const priority = t => (t.group.count >= 3 ? 2 : 0) + Number(isDeal(t.source));
     return rows.sort((a, b) => priority(b) - priority(a) || a.km - b.km ||
-      a.home.ids[0] - b.home.ids[0]).slice(0, 3);
+      a.home.ids[0] - b.home.ids[0]).slice(0, limit);
+  }
+
+  // Comparison tabs can show both records for the same home, but never
+  // mix asking and sold prices in a distribution or count a home twice.
+  function nearHomeSeries(rows, scope) {
+    const series = { all: rows };
+    if (!rows.length || rows[0].source === "layout" ||
+        !["auto", "direct", "observed", "observed3"].includes(scope)) return series;
+    const threshold = scope === "observed3" ? 3 : 1;
+    const choices = (key) => {
+      const list = [];
+      for (const r of rows) {
+        const source = key === "deal" ? dealKey(r.home) : "ask";
+        const group = r.home[source];
+        if (group?.count >= threshold) list.push({ ...r, source, group });
+      }
+      return list.sort((a, b) => Number(b.group.count >= 3) - Number(a.group.count >= 3) ||
+        a.km - b.km || a.home.ids[0] - b.home.ids[0]);
+    };
+    const deals = choices("deal"), offers = choices("ask");
+    return deals.length && offers.length ? { ...series, deals, offers } : series;
+  }
+
+  // Quartile boundaries use actual per-home values (nearest rank). A
+  // quoted median is a cross-check, never an estimate for the selected home.
+  function nearPriceRange(rows, current) {
+    const kind = t => isDeal(t.source) ? "deal" : t.source;
+    if (rows.length < 5) return null;
+    const type = kind(rows[0]);
+    if (!["deal", "ask", "layout"].includes(type)) return null;
+    const ids = new Set(), values = [];
+    for (const t of rows) {
+      const id = t.home.ids[0];
+      if (kind(t) !== type || ids.has(id) || !(t.group?.value > 0) || !Number.isFinite(t.group.value)) return null;
+      ids.add(id);
+      values.push(t.group.value);
+    }
+    const median = middle(values);
+    const quartile = portion => values[Math.ceil(values.length * portion) - 1];
+    const local = current && kind(current) === type && current.group?.value;
+    const comparison = local > 0 && Number.isFinite(local) ? {
+      local, lower: values.filter(v => v < local).length, equal: values.filter(v => v === local).length,
+    } : null;
+    return { type, count: values.length, low: quartile(.25), median, high: quartile(.75), comparison };
   }
 
   // Neighbourhood estimates use one anchor per home and only groups that
   // passed the per-listing checks and the three-observation threshold.
+  // A low-rise name is a reason to keep a record out of the ordinary
+  // apartment estimates. It does not establish the use of any one unit.
+  const villaName = name => /[别別]墅|独栋住宅|联排住宅/.test(name || "");
+  const villaHome = (h, name) => villaName(name || h?.name) || villaName(h?.deal?.name);
+  const excludePeer = h => h.program || h.village || h.usage || noEstimate(h.name) || villaHome(h);
   function comparable(h) {
-    if (h.program || h.village || h.usage || noEstimate(h.name)) return null;
+    if (excludePeer(h)) return null;
     const source = choose(h, null, "auto", 3);
     const rent = h.rent?.count >= 3 && !h.rent.largeOnly ? h.rent.value : null;
     if (!source && !rent) return null;
@@ -1184,7 +1247,7 @@ const HomeMarket = (() => {
   // Keep small samples out of the strict model. A wider estimate may
   // use them collectively, never as standalone anchors for interpolation.
   function neighborhoodSample(h) {
-    if (h.program || h.village || h.usage || noEstimate(h.name)) return null;
+    if (excludePeer(h)) return null;
     const sample = comparable(h);
     const sale = h[dealKey(h)];
     const lease = hasDates(h.rent) && !h.rent.largeOnly ? h.rent : null;
@@ -1336,6 +1399,6 @@ const HomeMarket = (() => {
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { codes: [...reviewedCities], roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { codes: [...reviewedCities], roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

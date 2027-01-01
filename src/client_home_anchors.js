@@ -59,7 +59,7 @@ function districtAnchors(r) {
   for (const slug of [dp.du, ...dp.plates.map(p => p.u)]) {
     const items = plateCommunitiesMemory.get(slug)?.items || [];
     for (const item of items) {
-      if (item.isXf || seen.has(item.id)) continue;
+      if (item.isXf || seen.has(item.id) || HomeMarket.villaName(item.n)) continue;
       const norm = item._norm || normalizeCommName(item.n);
       const match = verifiedNameMatch(names?.get(norm), r.sk);
       if (!match || match.item.id !== item.id || match.sk !== r.sk) continue;
@@ -112,7 +112,11 @@ function estimateMicroCompoundPrice(cPt, r, latitude, estimates, name) {
 
 const rentAnchorByDistrict = new WeakMap();
 function withRentEstimate(comp, market, r, price, hint, regional, estimatedSale) {
-  if (!r?.sk || !price || market?.rent || market?.usage) return market;
+  if (market?.usage || !price) return market;
+  if (HomeMarket.villaHome(market, comp.name) || specialHomeIds.has(comp.osmId)) {
+    return { ...market, noRentEstimate: true };
+  }
+  if (!r?.sk || market?.rent) return market;
   const peers = comparableByDistrict.get(r.sk);
   if (!rentAnchorByDistrict.has(r)) rentAnchorByDistrict.set(r, districtRentAnchor(monthlyRentReports, r));
   const districtRent = !hint && !regional && !market?.program && !market?.village &&

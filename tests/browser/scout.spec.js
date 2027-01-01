@@ -1,4 +1,4 @@
-/* globals marketBusy, marketCache, lastMicroPolySig, parcelDataVersion, directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
+/* globals refreshLivingSites, marketBusy, marketCache, lastMicroPolySig, parcelDataVersion, directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
   scoutGroup, scoutKind, labelCfg, labelsVisible, layerPrefs, distanceRules, rulesForLink, commuteAnchor, inspectedFeature, activeColorConfig, colorScaleMode, getComputedStyle, activeId, svgToLonLat, svgToContent, svgCenterPoint */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
@@ -228,6 +228,41 @@ test("无需选择小区即可核对并分享视野，选择性锁定分档且�
   expect(await p.evaluate(() => distanceRules.size)).toBe(0);
 });
 
+test("公交密集时分别列出最近的地铁站与出入口，手机可直接跳到列表并切回按距离", async ({ app: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(base + "&nearby=transit");
+  await ready(p);
+  await p.locator("#scoutToggle").click();
+  const jump = p.locator("#scoutJump");
+  const rows = p.locator("#scoutList i[data-kind]");
+  const kinds = () => rows.evaluateAll(items => items.map(el => el.dataset.kind));
+  const summary = await p.locator("#scoutSummary").innerText();
+  const nearby = await kinds();
+  expect(nearby).toEqual(expect.arrayContaining(["bus", "subway", "exit"]));
+  expect(new Set(nearby).size).toBe(nearby.length);
+  await jump.click();
+  await expect(jump).toContainText("回分类");
+  await expect(p.locator('#scoutList i[data-kind="subway"]')).toBeInViewport();
+  await p.locator('#scoutOrder [data-order="distance"]').click();
+  expect(await kinds()).toHaveLength(5);
+  expect((await kinds()).filter(k => k === "bus").length).toBeGreaterThan(1);
+  await expect(p.locator("#scoutSummary")).toHaveText(summary);
+  await jump.click();
+  await expect(jump).toContainText("看最近");
+  await p.locator('#scoutKey [data-symbol="subway"]').click();
+  await expect(p.locator("#scoutOrder")).toBeHidden();
+  expect([...new Set(await kinds())]).toEqual(["subway"]);
+  await p.locator('#scoutKey [data-symbol="subway"]').click();
+  await expect(p.locator('#scoutOrder [data-order="distance"]')).toHaveAttribute("aria-pressed", "true");
+  await p.locator('#scoutOrder [data-order="types"]').click();
+  expect(await kinds()).toEqual(nearby);
+  const station = p.locator('#scoutList button:has(i[data-kind="subway"])');
+  const name = await station.locator("span").textContent();
+  await station.click();
+  await expect(p.locator("#featureTitle")).toHaveText(name);
+  expect(await p.evaluate(() => distanceRules.size)).toBe(0);
+});
+
 test("周边图例能分享具体类别，恢复时不覆盖本机标注设置，分类和筛选独立", async ({ app: p }) => {
   await p.goto(base + "&nearby=transit&near=market.1200&owner=private");
   await ready(p);
@@ -315,11 +350,52 @@ test("用地范围离小区很近但标记在远处，仍可筛选并查看定�
   await expect(home).toContainText(/公园与花园 1[4-5]\d m/);
   await home.click();
   const group = p.locator(".livingDetail").filter({ hasText: "大型示例公园" }).first();
+  await expect(group.locator('summary i[data-kind="park"]')).toBeVisible();
   await group.locator("summary").click();
-  await expect(group).toContainText("用地范围");
+  await expect(group.locator("button").first()).toContainText("用地范围");
   await group.locator("button").first().click();
   await expect(p.locator("#featureSummary")).toContainText("最近点");
   await expect(p.locator("#featureSource")).toHaveAttribute("href", "https://www.openstreetmap.org/way/610");
+});
+
+test("小区周边沿用分类图标，保留不同类型的最近设施和键盘焦点", async ({ app: p }) => {
+  const x = 11391880, y = 2249630;
+  const box = [x-10000, y-10000, x+10000, y+10000];
+  const pois = [
+    ...Array.from({ length: 7 }, (_, i) => [x + 20 + 20*i, y, "shop", "商店 " + (i+1), "n" + (500+i)]),
+    [x+480, y, "market", "生鲜菜场", "n790"],
+    [x+210, y, "bus", "中心站", "n791"], [x+160, y, "exit", "北口", "n792"],
+    [x+12, y, "subway", "市民示例中心", "n793"],
+  ];
+  await p.route("**/data/osm/index.json", r => r.fulfill({ json: {
+    schema: 2, nameGroups: 1, tiles: [[...box, 1, pois.length]], context: [], lines: [],
+  } }));
+  await p.route("**/data/osm/tile-0.json", r => r.fulfill({ json: {
+    res: [[603, "示例交通小区", x, y, [x-40, y-40, 80, 0, 0, 80, -80, 0]]], pois,
+  } }));
+  await p.goto(base);
+  await ready(p);
+  await p.locator(".localEntry").filter({ hasText: "示例交通小区" }).click();
+  const living = p.locator("#focusedCommunity .livingBox").first();
+  for (const [kind, name] of [["bus", "公交"], ["subway", "地铁"], ["exit", "地铁口"]]) {
+    const summary = living.locator(`summary:has([data-kind="${kind}"])`);
+    await expect(summary.locator("b")).toHaveText(name);
+    await expect(summary.locator("svg")).toBeVisible();
+  }
+  const group = living.locator('[data-section="shop"]');
+  await group.locator("summary").click();
+  await expect(group.locator("button")).toHaveCount(6);
+  const action = group.getByRole("button", { name: /生鲜菜场/ });
+  await action.focus();
+  await p.evaluate(() => refreshLivingSites());
+  await expect(action).toBeFocused();
+  // Simulate two same-name facilities trading places after a new shard.
+  await action.evaluate(el => { el.dataset.site = "market|n789"; });
+  await action.click();
+  await expect(p.locator("#featureInfo")).toBeHidden();
+  await expect(group.locator("summary")).toBeFocused();
+  await action.click();
+  await expect(p.locator("#featureSource")).toHaveAttribute("href", "https://www.openstreetmap.org/node/790");
 });
 
 test("公园数据未返回就改变筛选条件时，复用同一次请求并按最新条件测距", async ({ app: p }) => {

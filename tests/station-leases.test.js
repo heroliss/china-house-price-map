@@ -166,3 +166,28 @@ test("地铁周边出售页核对站名、总价和单价，租售互斥且一�
   assert.equal(offers.ask.byStation, undefined);
   assert.throws(() => collectOffers({ ...data, stationSales: [], stationRows: stationSalesOnly }));
 });
+
+test("天津无套数的站点出售列表只收明确私产，拒绝混入公产和相似房源", () => {
+  const sale = { ...source, code: "tj", station: "营口道", url: "https://tj.5i5j.com/ershoufang/subway/ss1265/q1v2/" };
+  const result = `<title>营口道普通住宅二手房_天津地铁3号线营口道二手房房源|出售信息价格_我爱我家</title>
+    <h1>营口道普通住宅二手房</h1> 默认排序 总价 单价 面积 最新发布 小图 大图
+    <h3>核对住宅 私产两居</h3>
+    2室1厅1卫 · 55.83 平米 · 南北 · 低楼层/6层 · 简装 · 约1989年建成
+    新兴街 三友里 · 中环以内 · 距西康路地铁站-B口375米（步行）
+    0 人关注 · 近30天带看5 次 · 2026-08-31 218万 39047元/m²`;
+  const read = html => reviewPages([sale], () => html).out.get("agency-station-sales/tj.json");
+  const pages = read(result + "<h2>为你推荐二手房</h2>" + result.replace("三友里", "相似住宅"));
+  assert.deepEqual(pages[0].rows, [["新兴街", "三友里", "2026-08-31", 2, 55.83, 39047, 218]]);
+  const home = { sk: "天津|和平", norm: "三友里", points: [{ row: [11719000, 3912000, "三友里", 90] }] };
+  const stops = new Map([["营口道", [[11719400, 3912090]]]]);
+  assert.equal(stationSales("tj", pages, [home], stops).length, 1);
+  assert.equal(stationSales("tj", pages, [{ ...home, sk: "天津|河北" }], stops).length, 0);
+  assert.equal(stationSales("tj", pages, [home], new Map([["营口道", [[11719000, 3914000]]]])).length, 0);
+  for (const bad of [
+    ...["", "公产", "企业产", "商品房 非私产", "私产 回迁", "公有住房", "使用权", "40年产权 商品房", "公产变更私产"]
+      .map(value => result.replace("私产", value)),
+    result.replace("小图 大图", ""), result.replace("218万", "219万"), result.replace("2026-08-31", "昨天"),
+    result.replace("<h1>营口道", "<h1>下瓦房"), result.replace("最新发布", "最新发布 共找到2套"),
+    result.replace("<h1>", "共找到1套<h1>"), result + result,
+  ]) assert.throws(() => read(bad));
+});

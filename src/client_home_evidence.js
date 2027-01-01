@@ -126,9 +126,9 @@ function observedPriceNote(c) {
   const type = c.priceSource === "contract" ? "平台签约" : c.priceSource === "centanet" ? "中原成交" :
     c.priceSource === "ijSale" ? "我爱我家成交" : c.priceSource === "deal" ? "公开成交" : "在售挂牌";
   const n = stat.count;
-  const date = saleDate(c);
+  const date = c.priceSource === "deal" ? "统计期 " + saleDate(c) : saleDate(c);
   const band = HomeMarket.saleAreas[c.market.saleBand];
-  return `${band ? band + " · " : ""}${n} ${HomeMarket.isDeal(c.priceSource) ? "笔" : "条"}${type}${stat.partialPlate ? "（单组）" : ""} · ${n === 1 ? "个案" : "单价中位数"}${n < 3 ? " · 样本少" : ""}${date ? " · " + date : ""}`;
+  return `${band ? band + " · " : ""}${n} ${HomeMarket.isDeal(c.priceSource) ? "笔" : "条"}${type}${stat.partialPlate ? "（单组）" : ""}${n > 1 ? " · 单价中位数" : ""}${n < 3 ? " · 样本少" : ""}${date ? " · " + date : ""}`;
 }
 
 function leaseAreaSummary(group) {
@@ -201,6 +201,9 @@ function priceCheckNotes(c) {
   const reasons = {
     ask: "出售挂牌单价相差过大",
     rent: "整租挂牌折合单价相差过大",
+    noProject: "房源标注了不同商圈，已排除不能核对同一项目编号的记录",
+    saleName: "一条挂牌标题写海琴苑，详情写招商海琴花园。两处相邻，此条未计入任一小区",
+    salePlace: "一条出售挂牌的标题与小区详情指向不同区，已排除该挂牌",
     tenure: "两条相近房源的整租与合租标注不一致，已同时排除",
     datedRent: "带日期的整租挂牌折合单价相差过大，另有未标日期的房源",
     centanet: "中原成交单价相差过大",

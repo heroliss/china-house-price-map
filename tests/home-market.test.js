@@ -731,6 +731,16 @@ test("已核实别名只关联单个指定地块，原名出现在同区时不�
   const [hit] = linkMarket([group], 111, market);
   assert.equal(hit.offerName, "示例新村");
   assert.equal(hit.ask.value, 24600);
+  const split = { ...market, records: new Map([[key, { name: "示例新村", count: 1, value: 30000 }]]),
+    aliases: new Map([["南山|示例新邨", { key, id: 501, name: "示例新邨", source: "示例新村", dealOnly: true }]]),
+    contracts: new Map([[key, { name: "示例新村", value: 40000 }]]) };
+  const [isolated] = linkMarket([group], 111, split);
+  assert.equal(isolated.deal.value, 30000);
+  assert.ok(!isolated.offerName && !isolated.ask && !isolated.contract);
+  assert.deepEqual(linkMarket([{ ...group, points: [point("示例新邨", 508)] }], 111, split), []);
+  assert.deepEqual(linkMarket([{ ...group, points: [point("示例·新邨", 501)] }], 111, split), []);
+  split.records.get(key).name = "示例·新村";
+  assert.deepEqual(linkMarket([group], 111, split), []);
   const salesKey = "南山|示例置业新村";
   const salesName = "示例置业新村";
   const extra = { name: salesName, count: 2, value: 25000 };
@@ -1078,6 +1088,22 @@ test("异地逐套挂牌须有城市、区位、日期、户型和正文价格�
   const html = `<title>${community}租房__2_4500.00元/月出租_广州手机房天下</title>
     4500 元/月 2室1厅1卫 整租 64㎡ 面积 ${community} ${end}更新
     4500 租金(元/月) ${community} 小区详情 天河${plate} 建成2014年`;
+  const addressed = html.replace(community + " " + end, community + " 环城南路19号 " + end);
+  const manifest = { ...lease, address: "环城南路19号" };
+  const verified = reviewPages([manifest], () => addressed).out.get("fang/gz.json")[0];
+  assert.equal(verified.amount, 4500);
+  assert.equal(verified.address, undefined);
+  for (const input of [lease, { ...lease, address: "环城南路19" }, { ...lease, address: "环城南路1号" }]) {
+    assert.throws(() => reviewPages([input], () => addressed));
+  }
+  for (const addr of ["环城南路19栋306", "同小区其他房源", "姓名电话00000000000号"]) {
+    assert.throws(() => reviewPages([{ ...lease, address: addr }], () => addressed.replace("环城南路19号", addr)));
+  }
+  for (const invalid of [
+    addressed.replace(" " + community + " 环城", " 大" + community + " 环城"),
+    addressed.replace("4500 租金", "4800 租金"), addressed.replace("整租", "整租 可合租"),
+    addressed + " " + community + " 小区详情 天河" + plate,
+  ]) assert.throws(() => reviewPages([manifest], () => invalid));
   const large = sale.replace("2室-房天下", "4室-房天下").replace("2室1厅1卫", "4室3厅")
     .replace("64㎡", "320㎡").replace("62500元/平米", "12500元/平米 楼层 低楼层/3层");
   const largeManifest = { ...ask, price: 12500, rooms: 4, area: 320 };
@@ -1113,6 +1139,18 @@ test("异地逐套挂牌须有城市、区位、日期、户型和正文价格�
     return collectRows([a, { ...b, zone: "另一片区" }]).size;
   };
   assert.equal(across(ref), 1);
+  const [primary, linkedLease] = linked(ref);
+  const remote = { ...linkedLease, zone: "另一片区" };
+  const legacy = { ...primary, id: "8_123454321", estateId: undefined, amount: 60000, total: 384 };
+  const checks = new Map();
+  const checked = collectOffers({ code: "gz", listings: [], apartments: [], checks, fang: [legacy, remote, primary] });
+  const record = checked.get(keyFor("天河", community));
+  assert.equal(record.ask.count, 1);
+  assert.equal(record.ask.id, primary.id);
+  assert.equal(record.rent.count, 1);
+  assert.ok(checks.get(keyFor("天河", community)).noProject);
+  assert.equal(collectRows([remote, primary, { ...legacy, zone: "第三片区" }]).size, 0);
+  assert.equal(collectRows([remote, primary, { ...legacy, estateId: "2812010406" }]).size, 0);
   assert.equal(across(""), 0);
   assert.equal(across(ref.replace("/gz/", "/bj/")), 0);
   assert.equal(across(ref.replace(community, "相似花园")), 0);
@@ -1180,6 +1218,22 @@ test("房天下桌面挂牌只取主卡片并核对商品房用途，签约与�
   assert.equal(Market.fangSaleLink("sz", ask), row.url);
   assert.equal(Market.fangSaleLink("sz", { ...ask, id: "../8_123456789" }), "");
   assert.equal(Market.fangSaleLink("sz", { ...ask, desktop: undefined }), "https://m.fang.com/esf/sz/8_123456789.html");
+  const link = `<a href="https://sz.esf.fang.com/house-xm2810017999/">${community}二手房</a>`;
+  const page = html.replace(`&gt;${community}二手房`, "&gt;" + link);
+  const withId = parse(page);
+  assert.equal(withId.estateId, "2810017999");
+  assert.equal(withId.estateUrl, "https://sz.esf.fang.com/house-xm2810017999/");
+  assert.equal(parse(page.replace("sz.esf.", "gz.esf.")).estateId, undefined);
+  assert.equal(parse(html + link).estateId, undefined);
+  assert.equal(parse(page.replace("产权性质", page.slice(page.indexOf("房天下&gt;"), page.indexOf("产权性质"))
+    .replace("2810017999", "2810017998") + " 产权性质")).estateId, undefined);
+  const mobile = { ...result, id: "8_123456788", desktop: undefined, tenureType: undefined, dateBasis: "发布",
+    estateId: "2810017999", zone: "另一板块", amount: 62500, total: 500 };
+  const paired = first => collectOffers({ code: "sz", listings: [], apartments: [], fang: [first, mobile] });
+  assert.equal(paired(result).size, 0);
+  assert.equal(paired(withId).get(keyFor(district, community)).ask.count, 2);
+  assert.throws(() => paired({ ...withId, estateUrl: withId.estateUrl.replace("sz.", "gz.") }), /编号不符/);
+  assert.throws(() => paired({ ...withId, estateId: undefined }), /编号不符/);
   const explicit = html.replace("近花园", community + "2室1厅东南")
     .replace("产权性质", `<h1>${community}2室1厅东南</h1> 产权性质`).replace("2室1厅1卫 户型", "暂无数据 暂无 户型");
   assert.equal(parse(explicit).rooms, 2);
@@ -1191,6 +1245,9 @@ test("房天下桌面挂牌只取主卡片并核对商品房用途，签约与�
     assert.throws(() => parse(html.replace(part, "待核对")));
   }
   assert.throws(() => parse(html.replace("近花园", "法拍")));
+  assert.throws(() => parse(html.replace("近花园", "宝安碧涛苑3室2厅")));
+  assert.throws(() => parse(html + "<h1>深圳市盐田区观海楼2室1厅</h1>"));
+  assert.doesNotThrow(() => parse(html.replace("近花园", "南山" + community + "2室1厅")));
 });
 
 test("30 天与 90 天按逐套日期重算中位数、样本数、举例和面积段，首尾及跨日一致", () => {

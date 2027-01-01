@@ -104,7 +104,56 @@ function handleShellKeys(e) {
   }
 }
 
+// Only one table is active. Retain sorted rows in their own time window
+// while the reader checks another one, without requesting any city shards.
+function initMarketIndex(index) {
+  if (!index) return;
+  const periods = index.querySelector(".indexPeriods");
+  const body = index.querySelector(".indexResults");
+  if (!periods || !body) return;
+  const windows = new Map([["0", body]]);
+  for (const t of index.querySelectorAll("template[data-index-window]")) {
+    const block = document.createElement("div");
+    block.className = body.className;
+    block.append(t.content);
+    windows.set(t.dataset.indexWindow, block);
+    t.remove();
+  }
+  const originalRows = new WeakMap();
+  let current = body;
+  periods.onclick = event => {
+    const selected = event.target.closest("[data-index-days]");
+    const next = windows.get(selected?.dataset.indexDays);
+    if (!next || next === current) return;
+    for (const b of periods.children) b.setAttribute("aria-pressed", String(b === selected));
+    current.replaceWith(next);
+    current = next;
+  };
+  index.addEventListener("click", event => {
+    const heading = event.target.closest("thead button")?.closest("th");
+    if (!heading) return;
+    const table = heading.closest("table"), column = heading.cellIndex;
+    const tbody = table.tBodies[0];
+    if (!originalRows.has(table)) originalRows.set(table, Array.from(tbody.rows));
+    const rows = originalRows.get(table).slice();
+    const reverse = heading.getAttribute("aria-sort") === "descending";
+    for (const h of table.tHead.rows[0].cells) h.removeAttribute("aria-sort");
+    if (column) {
+      const count = row => Number(row.cells[column].textContent.replaceAll(",", ""));
+      rows.sort((a, b) => (reverse ? 1 : -1) * (count(a) - count(b)));
+      heading.setAttribute("aria-sort", reverse ? "ascending" : "descending");
+    }
+    tbody.replaceChildren(...rows);
+    const scroller = index.closest(".guideBody");
+    // Sorting from a sticky header should reveal the first result.
+    if (scroller && table.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+      table.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  });
+}
+
 function initShell() {
+  initMarketIndex(document.getElementById("marketIndex"));
   const guide = document.getElementById("mapGuide");
   for (const trigger of document.querySelectorAll("[data-guide]")) {
     trigger.onclick = () => {

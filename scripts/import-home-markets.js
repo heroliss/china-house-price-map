@@ -13,7 +13,7 @@ const { usageRecords, districtCheck } = require("./lib/market-areas");
 const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
-const { refreshFang } = require("./lib/offer-refresh");
+const { refreshFang, refreshRentals } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
@@ -119,7 +119,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   }
   if (code === "sz") {
     const sources = new Set(reserved);
-    for (const { district, name, id, source, base, evidence, also = [], salesName } of require("./lib/shenzhen-aliases.json")) {
+    for (const { district, name, id, source, base, evidence, also = [], salesName, dealOnly } of require("./lib/shenzhen-aliases.json")) {
       const key = keyFor(district, name), from = keyFor(district, source);
       if (base !== undefined) {
         assert.ok(typeof base === "string" && base.length >= 2 && name.startsWith(base) && name !== base &&
@@ -137,7 +137,11 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
           "成交别名与报价别名重复，或缺少补充依据");
         sources.add(salesKey);
       }
-      aliases.set(key, { key: from, id, source, salesName, salesKey });
+      if (dealOnly !== undefined) {
+        assert.ok(dealOnly === true && !salesName && !base && also.length >= 2 &&
+          evidence === "https://www.openstreetmap.org/way/" + id, "按住宅类型核对的成交需要唯一地块和独立依据");
+      }
+      aliases.set(key, { key: from, id, name, source, salesName, salesKey, dealOnly });
     }
   }
   const combined = new Map();
@@ -156,15 +160,18 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const base = fs.existsSync(reviewed) ? readJson(reviewed) : [];
   const fang = fs.existsSync(updates) ? refreshFang(code, base, readJson(updates)) : base;
   const kfang = path.join(folder, "kfang-sales", code + ".json");
-  const units = path.join(folder, "anjuke", code + ".json");
-  const whole = fs.existsSync(units) ? readJson(units) : [];
-  const wuba = path.join(folder, "wuba", code + ".json");
+  function rentals(section) {
+    const original = path.join(folder, section, code + ".json");
+    const patch = path.join(folder, "review", section, code + ".json");
+    const rows = fs.existsSync(original) ? readJson(original) : [];
+    return fs.existsSync(patch) ? refreshRentals(code, section, rows, readJson(patch)) : rows;
+  }
+  const whole = rentals("anjuke");
   const priorPath = path.join(folder, "previous-leases", code + ".json");
   const previous = fs.existsSync(priorPath) ?
     previousLeases(readJson(priorPath), code, city, osm, { anjuke: whole, fang }) : new Map();
-  const roomFile = path.join(folder, "colease", code + ".json");
   const checks = new Map();
-  const { anjuke, shared } = separateTenure(code, whole, fs.existsSync(roomFile) ? readJson(roomFile) : [], checks);
+  const { anjuke, shared } = separateTenure(code, whole, rentals("colease"), checks);
   const sharedRooms = collectRooms(code, shared, nearbyRooms, { excluded, anjuke, previous });
   const salePages = path.join(folder, "agency-sales", code + ".json");
   const rentalPages = path.join(folder, "agency-rentals", code + ".json");
@@ -172,7 +179,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const agencyRentals = fs.existsSync(rentalPages) ? readJson(rentalPages) : [];
   const offers = collectOffers({ code, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
-    anjuke, previous, stationRows, stationSales: nearbySales, wuba: fs.existsSync(wuba) ? readJson(wuba) : [],
+    anjuke, previous, stationRows, stationSales: nearbySales, wuba: rentals("wuba"),
     agencySales, agencyRentals,
     apartments: files(path.join(folder, "stay", code + "-facts")) });
   const boardPath = path.join(folder, "fang", code + "-boards.json");

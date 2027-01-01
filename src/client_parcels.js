@@ -355,7 +355,8 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
         const separate = nearDist?.stat?.key === "hk" || !!publicRef;
         const noEstimate = !matchedPrice && !separate ?
           (market?.usage?.kind || market?.program?.kind || (market?.village ? "城中村私宅" :
-            specialHomeIds.has(comp.osmId) ? "需核对住房用途" : HomeMarket.noEstimate(comp.name))) : "";
+            specialHomeIds.has(comp.osmId) ? "需核对住房用途" :
+            HomeMarket.villaHome(market, comp.name) ? "需核对别墅房型" : HomeMarket.noEstimate(comp.name))) : "";
         const evidence = matchedPrice || separate || noEstimate ? null : estimateMicroCompoundPrice(cPt, nearDist, comp.center[1], estimates, comp.name);
         const unitPrice = matchedPrice || evidence?.price || null;
         const yieldHint = comp._match?.detail?.estRentYield || null;

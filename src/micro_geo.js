@@ -79,7 +79,7 @@ const AtlasGeo = (() => {
   }
   // Maintain a short ordered list instead of sorting an entire urban view.
   // When grouping is enabled a closer duplicate must replace the earlier one.
-  function closestFacilities(points, includes, distanceTo, label, limit = 5) {
+  function closestFacilities(points, includes, distanceTo, label, limit = 5, category = null) {
     const nearest = [];
     let count = 0;
     for (const p of points) {
@@ -87,9 +87,9 @@ const AtlasGeo = (() => {
       count++;
       const distance = distanceTo(p);
       if (!Number.isFinite(distance) || (nearest.length === limit && distance >= nearest.at(-1).distance)) continue;
-      if (label) {
-        const key = label(p);
-        const idx = nearest.findIndex(t => t.p.kind === p.kind && label(t.p) === key);
+      if (category || label) {
+        const key = category ? category(p) : label(p);
+        const idx = nearest.findIndex(t => category ? category(t.p) === key : t.p.kind === p.kind && label(t.p) === key);
         if (idx >= 0) {
           if (distance >= nearest[idx].distance) continue;
           nearest.splice(idx, 1);

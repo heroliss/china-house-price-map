@@ -64,21 +64,37 @@ function nearbySites(gLon, gLat, radius, only = "", index = null) {
   return items;
 }
 
+// A late polygon may change the nearest kind, name or distance in a group.
+// Preserve the user's open sections. Restore focus only for the same facility.
+function livingPanelState(box) {
+  if (!box) return null;
+  const active = box.contains(document.activeElement) && document.activeElement;
+  return {
+    lon: box.dataset.lon, lat: box.dataset.lat,
+    open: new Set([...box.querySelectorAll("details[open]")].map(el => el.dataset.section)),
+    section: active && active.closest(".livingDetail")?.dataset.section,
+    site: active && active.closest("button")?.dataset.site,
+  };
+}
+function restoreLivingPanel(box, saved) {
+  if (!box || !saved || box.dataset.lon !== saved.lon || box.dataset.lat !== saved.lat) return;
+  for (const group of box.querySelectorAll(".livingDetail")) {
+    group.open = saved.open.has(group.dataset.section);
+    if (saved.section !== group.dataset.section) continue;
+    const button = saved.site && [...group.querySelectorAll("button")].find(el => el.dataset.site === saved.site);
+    (button || group.querySelector("summary")).focus({ preventScroll: true });
+  }
+}
+
 function refreshLivingSites() {
-  // Retain any open categories and keyboard focus across a late polygon response.
   for (const box of document.querySelectorAll(".livingBox[data-lon]")) {
-    const open = [...box.querySelectorAll("details[open] summary b")].map(t => t.textContent);
-    const focused = box.contains(document.activeElement) && document.activeElement.closest("details")?.querySelector("b")?.textContent;
     const html = renderLivingCircleCardHtml(Number(box.dataset.lon), Number(box.dataset.lat));
     if (!html) continue;
+    const state = livingPanelState(box);
     const tpl = document.createElement("template");
     tpl.innerHTML = html;
     const next = tpl.content.firstElementChild;
-    for (const summary of next.querySelectorAll("summary")) {
-      summary.parentElement.open = open.includes(summary.querySelector("b").textContent);
-    }
     box.replaceWith(next);
-    if (focused) [...next.querySelectorAll("summary")].find(el =>
-      el.querySelector("b").textContent === focused)?.focus({ preventScroll: true });
+    restoreLivingPanel(next, state);
   }
 }

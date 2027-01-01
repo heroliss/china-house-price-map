@@ -6,13 +6,13 @@
 
 ## 先找有价格依据的小区
 
-在「图层 → 各城小区样本」查看分城市的专项采样情况。点击带下划线的数字可跳到对应街区。新接入城市可能只覆盖很少的小区。下面以深圳南山同一视野为例。
+在「图层 → 各城小区样本」查看分城市的专项采样情况。切换「挂牌 90 天」或「挂牌 30 天」，可查看各城市有近期报价的小区数。点表头可排序，点带下划线的数字会按同样条件打开示例街区。不同城市的采样范围不同。下面以深圳南山同一视野为例。
 
 | 想看什么 | 怎么读 |
 | --- | --- |
 | [成交至少 3 笔](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals3) | 单一来源的公开成交中位数。多平台可能记录同一次交易，各渠道分列 |
 | [60–90 ㎡成交](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals&saleBand=1) | 只比较有实际面积或对应分组的成交。含 60 ㎡，不含 90 ㎡。逐套挂牌也可按面积筛选 |
-| [近 90 天出售挂牌](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=verified&days=90) | 按各小区最后核对日回看。原链接可查报价，房源可能已撤下 |
+| [近 90 天出售挂牌](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=verified&days=90) · [至少 3 条](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=verified3&days=90) | 按各小区核对日回看，在所选日期和面积内重新计数。房源可能已撤下 |
 | [60–90 ㎡ 两居整租](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=two&evidence=layout&dated=1&days=90&rentBand=1) | 有面积和日期的同室数整套月租，60 ㎡ 含、90 ㎡ 不含。多套取中位数 |
 | [明确标为合租的单间](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=room&evidence=layout) | 按每间月租比较。先看主卧、次卧和总室数，再核实房间面积、公共空间及附加费用 |
 | [买租同看](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=paired) · [各至少 3 条](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=paired3) | 同一小区的成交或逐套出售挂牌，以及实标面积和日期的整租挂牌。可按整租单价排序，两组记录可能来自不同房源 |
@@ -29,14 +29,15 @@
 
 ## 从一次看房开始
 
-1. [打开深圳南山](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050)，或搜「深圳世界之窗站」。点站名可切换线路、沿线换站，按**这一站**的距离筛小区。要找任一地铁口，改用「选房周边」。选「交通」后收起面板，点地图上方的图例即可切换。紫色圆形 M 是地铁站，绿色菱形是出入口，蓝色方形车头是公交站。
+1. [打开深圳南山](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050)，或搜「深圳世界之窗站」。点站名可切换线路、沿线换站，按**这一站**的距离筛小区。要找任一地铁口，改用「选房周边」。「各类最近」会分别列出距地图中心最近的地铁站、出入口、公交站等，切到「按距离」可看最近五处。手机面板显示不全时，点「看最近」直接跳到列表。
 2. [试试同时靠近地铁口和菜市场](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&near=exit.800~market.1200)。最多叠加四个条件，也可排除过近的高速、铁路或工业用地。在周边面板点「分享视野」可复制中心位置、距离条件和分档，无需先选中小区。距离按直线计算，漏标的设施无法排除。附近有厂区只能作为实地核查的线索。
-3. 在小区详情点「加入小区对比」，可并排看四处的价格、月供、租金与两公里内的配套。没找到小区时用「选点」，可填自己的报价。列表导出 CSV 会包含筛选后的所有页。
-4. 查看区域详情中的统计来源。例如[东莞镇街网签](https://heroliss.github.io/china-house-price-map/?region=东莞市%7C东城街道&province=广东&metric=resale)、[深圳历史租金](https://heroliss.github.io/china-house-price-map/?region=深圳市%7C南山区&province=广东&metric=estRent&layout=two)和[香港居屋屋苑](https://heroliss.github.io/china-house-price-map/?estate=hk.1321347387436)。统计价的房源范围、货币与面积口径可能不同。
+3. 打开[半岛城邦一期](https://heroliss.github.io/china-house-price-map/?lng=113.931789&lat=22.478829&z=1320&region=深圳市%7C南山区&osm=360733681)，展开「附近成交与挂牌」。同区直线 2 公里内可按距离或价格排序，分开看成交和挂牌。切到[两居整租](https://heroliss.github.io/china-house-price-map/?lng=113.931789&lat=22.478829&z=1320&region=深圳市%7C南山区&osm=360733681&metric=estRent&layout=two&evidence=layout&dated=1)则只比标有日期的两居月租。
+4. 在小区详情点「加入小区对比」，可并排看四处的价格、月供、租金与两公里内的配套。没找到小区时用「选点」，可填自己的报价。列表导出 CSV 会包含筛选后的所有页。
+5. 查看区域详情中的统计来源。例如[东莞镇街网签](https://heroliss.github.io/china-house-price-map/?region=东莞市%7C东城街道&province=广东&metric=resale)、[深圳历史租金](https://heroliss.github.io/china-house-price-map/?region=深圳市%7C南山区&province=广东&metric=estRent&layout=two)和[香港居屋屋苑](https://heroliss.github.io/china-house-price-map/?estate=hk.1321347387436)。统计价的房源范围、货币与面积口径可能不同。
 
 ## 读图与操作
 
-- **哪里有数据**　放大后打开「数据覆盖」。在「地图取值」里看当前用的是成交、挂牌、平台参考还是估算。切到月租后可区分同室月租、单价折算和未标日期的挂牌。
+- **哪里有数据**　综合视图显示地块样本总数。点「成交或逐套挂牌」可排除只有平台参考价的地块，月租图点「有日期的挂牌」可排除未标日期的记录。列表会合并同一小区的重复地块。放大后打开「数据覆盖」。在「地图取值」里看当前用的是成交、挂牌、平台参考还是估算。切到月租后可区分同室月租、单价折算和未标日期的挂牌。
 - **哪里缺数据**　切到[买租覆盖](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&coverage=pairs)，可直接找只缺买卖、只缺整租或两边都缺的地块。点图例突出一类，再点恢复。图例里的「分享」保留视野、分色依据和[突出类别](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&coverage=pairs&highlight=paired)。比例按视野内已显示的具名住宅地块计算，一个小区可能有多块地。空白处也可能缺边界。
 - **如何比较**　「≈」表示估算或按等效面积折算，「市均」等字样表示沿用上级价。点图例色块筛选，再点取消。「色阶稳定度」默认 60%，短距离平移保留原分档，0% 随当前视野变化。远距离比较可锁定当前分档或切到全国统一色阶。
 - **如何调显示**　「图层」可调小区填色不透明度、分档与渐变、配色、估算和底色。「标注」可调类别、内容、字号和密度。标注太密时可放大或查看列表。「选房周边 → 交通」里，紫色圆形 M 是地铁站，蓝色方形车头是公交站，绿色菱形箭头是地铁口。点图标可单看某一类。用「分享视野」发送[交通图例](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&nearby=transit)或[只看地铁站](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&nearby=transit.subway)的链接。

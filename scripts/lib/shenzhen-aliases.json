@@ -1,4 +1,7 @@
 [
+  {"district":"南山","id":1409276407,"name":"龟山花园","source":"龟山别墅","dealOnly":true,"evidence":"https://www.openstreetmap.org/way/1409276407","also":["https://sz.lizihang.com/loupan/8155.html","https://www.fang.com/houses/esf_99361_sz/g22%2C4/","https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf#page=44"]},
+  {"district":"南山","id":1169319903,"name":"碧涛苑","source":"碧涛苑别墅","dealOnly":true,"evidence":"https://www.openstreetmap.org/way/1169319903","also":["https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf#page=44","https://www.sz.gov.cn/attachment/1/1434/1434097/11227799.pdf#page=34","https://msz.dushiquan.net/xiaoqu/2380/"]},
+  {"district":"南山","id":1169319902,"name":"碧涛苑公寓","source":"碧涛苑多层","dealOnly":true,"evidence":"https://www.openstreetmap.org/way/1169319902","also":["https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf#page=44","https://sz.dushiquan.net/xiaoqu/2119/"]},
   {"district":"南山","id":360733681,"name":"半岛城邦一期","source":"半岛城邦花园一期","evidence":"https://bol.szhome.com/house/1669.htm"},
   {"district":"南山","id":360733683,"name":"半岛城邦二期","source":"半岛城邦花园二期","evidence":"https://bol.szhome.com/house/1670.htm"},
   {"district":"南山","id":783219913,"name":"半岛城邦三期","source":"半岛城邦花园三期","evidence":"https://bol.szhome.com/house/5098.htm"},

@@ -4,6 +4,7 @@ const scoutAnchor = scoutNode("scoutAnchor"), scoutPanel = scoutNode("scoutPanel
 const scoutToggle = scoutNode("scoutToggle"), scoutSelect = scoutNode("scoutKind");
 const featureInfo = scoutNode("featureInfo"), poiFocusLayer = scoutNode("poiFocusLayer");
 let scoutGroup = "all", scoutKind = "", scoutResults = [], inspectedFeature = null;
+let scoutByType = true;
 function scoutIncludes(kind) {
   const group = osmCatalog[kind]?.group;
   return group && (scoutGroup === "all" || group === scoutGroup) && (!scoutKind || kind === scoutKind);
@@ -111,7 +112,7 @@ function syncScoutVisibility() {
     const height = Math.max(100, mapHeight - (width > 602 && mapHeight >= 460 ? 180 : 68));
     scoutAnchor.style.setProperty("--scout-height", height + "px");
     scoutAnchor.classList.toggle("compactScout", height < 378);
-    scoutAnchor.classList.toggle("shortScout", height < 285);
+    scoutAnchor.classList.toggle("shortScout", height < 180);
   }
   if (inspectedFeature) {
     const { pt } = inspectedFeature;
@@ -418,6 +419,21 @@ function syncScoutQuick() {
   strip.classList.toggle("manySymbols", key.querySelectorAll("button:not([hidden])").length > 5);
 }
 
+// On a phone the first few rows may sit below the fold. Scroll the sheet
+// only, leaving the map centre and the surrounding page in place.
+function syncScoutJump() {
+  if (scoutPanel.hidden) return;
+  const jump = scoutNode("scoutJump");
+  const overflow = scoutPanel.scrollHeight - scoutPanel.clientHeight;
+  jump.hidden = overflow < 48 || (!scoutResults.length && scoutNode("scoutLines").hidden);
+  const up = scoutPanel.scrollTop >= Math.min(80, overflow * .6);
+  if (jump.dataset.up !== String(up)) {
+    jump.dataset.up = String(up);
+    jump.textContent = up ? "回分类 ↑" : "看最近 ↓";
+    jump.setAttribute("aria-controls", up ? "scoutGroups" : "scoutList scoutLines");
+  }
+}
+
 function refreshScoutPanel() {
   if (scoutAnchor.hidden || scoutPanel.hidden) return;
   const { counts, points } = scoutInView(visibleContentBounds());
@@ -452,12 +468,25 @@ function refreshScoutPanel() {
     const shapes = new Set(sites.map(p => p.ref));
     candidates = sites.concat(points.filter(p => p.kind === scoutKind && !shapes.has(p.ref)));
   }
+  // 综合按大类各取一处。展开单个大类后按设施细分，避免近处的公交站挤掉地铁和出入口。
+  const order = scoutNode("scoutOrder"), overview = scoutGroup === "all";
+  const groups = overview ? Object.keys(scoutGroups) : options.map(([kind]) => kind);
+  const categories = scoutKind ? 0 : groups.filter(k => counts.get(k)).length;
+  order.hidden = categories < 2;
+  const grouped = !order.hidden && scoutByType;
+  order.firstElementChild.title = overview ? "交通、购物、教育等各取最近一处" : "每种设施各取最近一处";
+  for (const b of order.children) b.setAttribute("aria-pressed", String((b.dataset.order === "types") === scoutByType));
   const { count, nearest } = AtlasGeo.closestFacilities(candidates, scoutIncludes,
-    p => p.distM ?? 1000 * haversineKm(lon, lat, p.lon, p.lat), scoutKind ? null : facilityName);
+    p => p.distM ?? 1000 * haversineKm(lon, lat, p.lon, p.lat), scoutKind ? null : facilityName,
+    grouped ? categories : 5, grouped ? p => overview ? osmCatalog[p.kind].group : p.kind : null);
   scoutResults = nearest.map(item => item.p);
   const list = scoutNode("scoutList");
-  const contents = nearest.map(({ p, distance }, i) =>
-    `<button type="button" data-idx="${i}" title="${escapeHtml(facilityName(p))}">${scoutBadge(p.kind)}<span>${escapeHtml(facilityName(p))}${p.boundary ? " · 范围" : ""}</span><b>${formatScoutDistance(distance)}</b></button>`).join("");
+  const contents = nearest.map(({ p, distance }, i) => {
+    const st = osmCatalog[p.kind], name = escapeHtml(facilityName(p)) + (p.boundary ? " · 范围" : "");
+    const label = scoutKind || name === st.short || name === st.label ? "" : `<small>${st.short}</small>`;
+    const title = `${st.label} · ${name} · 距地图中心直线 ${formatScoutDistance(distance)}`;
+    return `<button type="button" data-idx="${i}" title="${title}" aria-label="${title}">${scoutBadge(p.kind)}${label}<span>${name}</span><b>${formatScoutDistance(distance)}</b></button>`;
+  }).join("");
   if (list._last !== contents) {
     const focus = list.contains(document.activeElement) && document.activeElement.dataset.idx;
     list.innerHTML = contents;
@@ -480,12 +509,13 @@ function refreshScoutPanel() {
     nearby.length ? "按最近线段量距" : !layerPrefs.lines ? "请在图层设置中开启道路与水系" :
       !lineView.key || lineView.failed || lineView.partial ? "数据不全，请放大或重试" : "地图中心 2 公里内暂未收录") :
     count && bySite ? "距地图中心最近 · 含 2 公里内用地" :
-    count ? `距地图中心最近 · 直线 / 共 ${count.toLocaleString("zh-CN")} 处` :
+    count ? `距中心（直线）· ${count.toLocaleString("zh-CN")} 处` :
     scoutGroup === "none" ? "已隐藏配套标记及用地底纹" : osmLoading ? "正在加载…" : "视野内暂未收录";
   scoutNode("scoutEnable").hidden = !!target || isLabelCatVisible("poi") || scoutGroup === "none";
   scoutNode("scoutNote").textContent = (osmPartial || osmUnavailable || lineView.failed || (bySite && (contextView.partial || contextView.failed)) ? "仅部分数据。 " : "") +
     (target ? lineAdvice(target.family) : scoutGroup === "all" ? "统计视野内的 OSM 设施与轨道站点。地图会避让重叠标注，放大可看更多。" :
       scoutGroup === "none" ? "选择任一类别可重新显示。" : scoutAdvice(scoutKind || scoutGroup));
+  requestAnimationFrame(syncScoutJump);
 }
 
 function inspectMapFeature(item, fromList = false, via = null) {
@@ -559,6 +589,20 @@ function initScoutControls() {
   scoutNode("scoutClose").onclick = handleScoutEscape;
   scoutNode("shareViewport").onclick = scoutNode("shareCoverage").onclick = previewViewportLink;
   scoutNode("scoutEnable").onclick = () => setScoutFilter(scoutGroup, scoutKind);
+  scoutPanel.addEventListener("scroll", syncScoutJump, { passive: true });
+  scoutNode("scoutJump").onclick = event => {
+    const section = scoutNode("scoutSummary").parentNode;
+    const header = scoutPanel.firstElementChild;
+    const inset = getComputedStyle(header).position === "sticky" ? header.offsetHeight + 4 : 0;
+    scoutPanel.scrollTop = event.currentTarget.dataset.up === "true" ? 0 : section.offsetTop - inset;
+    syncScoutJump();
+  };
+  scoutNode("scoutOrder").onclick = event => {
+    const order = event.target.closest("button")?.dataset.order;
+    if (!order) return;
+    scoutByType = order === "types";
+    refreshScoutPanel();
+  };
   scoutNode("scoutList").onclick = event => {
     const target = event.target.closest("[data-idx]");
     if (target) inspectMapFeature(scoutResults[Number(target.dataset.idx)], true);

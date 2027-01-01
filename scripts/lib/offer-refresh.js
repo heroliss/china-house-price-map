@@ -2,7 +2,8 @@
 // cannot drop unrelated listings, re-date them, or turn a price change
 // into a second observation. The base snapshot remains read-only.
 const assert = require("node:assert/strict");
-const { fangListing } = require("./home-samples");
+const { fangListing, anjukeListing, wubaListing, observedDate } = require("./home-samples");
+const { portalRoom } = require("./shared-rooms");
 
 function refreshFang(code, base, reviews) {
   assert.ok(Array.isArray(base) && Array.isArray(reviews), "挂牌复核输入不是记录列表");
@@ -29,4 +30,42 @@ function refreshFang(code, base, reviews) {
   return Array.from(before, ([key, row]) => changed.get(key) || row);
 }
 
-module.exports = { refreshFang };
+// Each portal has a separate id space. Merge complete, checked rows in
+// memory. Never replace a city's base file with a partial set of pages.
+const readers = new Map([["anjuke", anjukeListing], ["wuba", wubaListing], ["colease", portalRoom]]);
+const sameUnit = ["name", "district", "zone", "rooms", "area", "housingUse", "gPage", "room", "source"];
+
+function refreshRentals(code, section, base, reviews) {
+  const read = readers.get(section);
+  assert.ok(read && Array.isArray(base) && Array.isArray(reviews), "租赁复核缺少来源或房源列表");
+  const units = new Map(), checked = new Set();
+  function validate(row) {
+    const room = section === "colease";
+    assert.ok(row && row.code === code && (room ?
+      row.shared === true && row.whole === undefined :
+      row.whole === true && row.shared === undefined && row.room === undefined && row.source === undefined),
+    "房源城市、来源或租法冲突");
+    return read(row, code);
+  }
+  for (const row of base) {
+    validate(row);
+    assert.ok(!units.has(row.id), "基础清单的房屋编号重复 " + row.id);
+    units.set(row.id, row);
+  }
+  for (const row of reviews) {
+    assert.ok(validate(row) && Date.parse(observedDate(row.at)) - Date.parse(row.date) <= 183 * 86400000,
+      "新增房源不符合租赁口径或已过期");
+    assert.ok(!checked.has(row.id), "复核清单的房屋编号重复 " + row.id);
+    checked.add(row.id);
+    const old = units.get(row.id);
+    if (old) {
+      assert.ok(sameUnit.every(field => old[field] === row[field]), "同一房源的区位、面积、室数或用途变化 " + row.id);
+      assert.ok(Date.parse(row.at) > Date.parse(old.at) && row.date >= old.date, "核对时刻须递增，房源日期不能倒退 " + row.id);
+      assert.ok(row.date !== old.date || row.amount === old.amount, "相同房源日期的租金冲突 " + row.id);
+    }
+    units.set(row.id, row);
+  }
+  return [...units.values()];
+}
+
+module.exports = { refreshFang, refreshRentals };

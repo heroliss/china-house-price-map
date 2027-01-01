@@ -98,7 +98,7 @@ function marketFor(id, name, district) {
 const sampleMenus = {
   resale: { auto: "综合", direct: "仅样本", observed: "成交或逐套挂牌", observed3: "成交或逐套挂牌，单项 ≥3 条",
     paired: "买租同看 · 整租有日期", paired3: "买租同看 · 双方各 ≥3 条",
-    deals: "成交", deals3: "成交 ≥3", asking: "报价", verified: "逐套核对的挂牌" },
+    deals: "成交", deals3: "成交 ≥3", asking: "报价", verified: "逐套核对的挂牌", verified3: "逐套挂牌 ≥3 条" },
   room: { auto: "综合", layout: "仅单间挂牌", layout3: "单间 ≥3" },
   estRent: { auto: "综合", direct: "挂牌折算", multi: "折算 ≥3", layout: "同室数", layout3: "同室 ≥3" },
 };
@@ -111,13 +111,14 @@ const rentMap = () => !timelineActive && metricMode === "estRent";
 const roomMap = () => rentMap() && rentLayout === "room";
 const sampleMetric = () => roomMap() ? "room" : !timelineActive && ["resale", "estRent"].includes(metricMode) ? metricMode : "";
 const activeSampleScope = () => sampleScopes[sampleMetric()] || "auto";
-const saleScope = (key = activeSampleScope()) => ["deals", "deals3", "verified", "observed", "observed3"].includes(key);
-const saleSizeLabel = () => activeSampleScope() === "verified" ? "挂牌面积" :
+const verifiedScope = (key = activeSampleScope()) => key === "verified" || key === "verified3";
+const saleScope = (key = activeSampleScope()) => verifiedScope(key) || ["deals", "deals3", "observed", "observed3"].includes(key);
+const saleSizeLabel = () => verifiedScope() ? "挂牌面积" :
   activeSampleScope().startsWith("observed") ? "买卖面积" : "成交面积";
 const activeSaleBand = () => saleScope() ? dealSize : -1;
 const saleBandText = () => HomeMarket.saleAreas[activeSaleBand()] || "";
 const datedFilter = () => sampleMetric() === "estRent" && datedLeasesOnly;
-const offerDays = () => roomMap() ? roomDays : datedFilter() ? leaseDays : activeSampleScope() === "verified" ? saleDays : 0;
+const offerDays = () => roomMap() ? roomDays : datedFilter() ? leaseDays : verifiedScope() ? saleDays : 0;
 const offerWindowLabel = () => offerDays() ? (roomMap() ? "合租" : rentMap() ? "整租" : "在售") + " · 核对前 " + offerDays() + " 天" : "";
 
 function offersInView(h) {
@@ -140,13 +141,10 @@ function offersInView(h) {
 }
 
 const sampleFilterOn = () => activeSampleScope() !== "auto" || datedFilter();
-const saleChoice = (market, price) => {
-  const mode = activeSampleScope();
-  return HomeMarket.choose(market, price, mode === "deals3" ? "deals" : mode, mode === "deals3" ? 3 : 1);
-};
+const saleChoice = (market, price) => HomeMarket.choose(market, price, activeSampleScope());
 const pairedView = () => HomeMarket.pairedScope(activeSampleScope());
 const directChoice = key => key.startsWith("observed") || HomeMarket.pairedScope(key);
-const scopeAllowsPins = () => rentMap() ? layerPrefs.estimates && !sampleFilterOn() : !directChoice(activeSampleScope()) && !["deals", "deals3", "verified"].includes(activeSampleScope());
+const scopeAllowsPins = () => rentMap() ? layerPrefs.estimates && !sampleFilterOn() : !saleScope() && !pairedView();
 const listedRent = () => rentMap() && activeSampleScope().startsWith("layout");
 const activeRentalBand = () => listedRent() && !roomMap() ? rentalSize : -1;
 const activeHomeBand = () => saleScope() ? activeSaleBand() : activeRentalBand();
@@ -173,11 +171,12 @@ function rentEstimateBasis(t) {
 }
 const homeIsSample = c => rentMap() ? !!rentalOffer(c.market) : !!c.isMatched;
 const homeIsRegional = c => !homeIsSample(c) && !!c.regional && !(rentMap() && homeRentEstimate(c.market)?.samples);
+const noHomeRentEstimate = market => market?.usage || market?.noRentEstimate;
 const homeHasPrice = c => rentMap() ?
-  !!rentalOffer(c.market) || (c.unitPrice > 0 && !c.market?.usage) : c.unitPrice > 0;
+  !!rentalOffer(c.market) || (c.unitPrice > 0 && !noHomeRentEstimate(c.market)) : c.unitPrice > 0;
 function monthlyForHome(price, dist, yieldHint, market) {
   const offer = rentalOffer(market);
-  if (!offer && market?.usage) return null;
+  if (!offer && noHomeRentEstimate(market)) return null;
   const area = RENT_LAYOUTS[rentLayout].eqSqm;
   return (monthlyQuote(market) ? offer.value : HomeMarket.monthly(offer, area)) ?? HomeMarket.monthly(homeRentEstimate(market), area) ??
     estMonthlyRentFromUnit(price, yieldHint || effectiveRentYield(dist));
@@ -193,6 +192,7 @@ function scopePass(c) {
     case "observed3": return (HomeMarket.isDeal(c.priceSource) || c.priceSource === "ask") &&
       c.market?.[c.priceSource]?.count >= (activeSampleScope() === "observed3" ? 3 : 1);
     case "verified": return c.priceSource === "ask";
+    case "verified3": return c.priceSource === "ask" && c.market?.ask?.count >= 3;
     case "asking": return ["ask", "matched", "board", "trend"].includes(c.priceSource);
     case "multi": return c.market?.rent?.count >= 3;
     case "layout3": return rentalOffer(c.market)?.count >= 3;
@@ -219,7 +219,7 @@ function setSampleScope(value, preserveDates = false) {
   }
   if (metric === "estRent" && value === "auto" && !preserveDates) datedLeasesOnly = false;
   if (metric === "estRent" && !datedLeasesOnly) leaseDays = 0;
-  if (metric === "resale" && value !== "verified") saleDays = 0;
+  if (metric === "resale" && !verifiedScope(value)) saleDays = 0;
   if (metric === "estRent" && !value.startsWith("layout")) rentalSize = -1;
   sampleScopes[metric] = value;
   if (metric === "resale" && !saleScope()) dealSize = -1;
@@ -443,10 +443,10 @@ function refreshSampleChoices(items) {
   choices.hidden = !metric || (!marketVisible.size && scope === "auto");
   if (metric && choices.dataset.metric !== metric) {
     choices.dataset.metric = metric;
-    choices.innerHTML = Object.entries(sampleMenus[metric]).filter(([key]) => key !== "verified" && !directChoice(key)).map(([key, label]) =>
+    choices.innerHTML = Object.entries(sampleMenus[metric]).filter(([key]) => !verifiedScope(key) && !directChoice(key)).map(([key, label]) =>
       `<button type="button" data-home-scope="${key}">${label}</button>`).join("");
   }
-  const tab = scope === "verified" ? "asking" : directChoice(scope) ? "direct" : scope;
+  const tab = verifiedScope(scope) ? "asking" : directChoice(scope) ? "direct" : scope;
   for (const b of choices.children) {
     const key = b.dataset.homeScope;
     b.setAttribute("aria-pressed", String(tab === key));
@@ -461,11 +461,14 @@ function refreshSampleChoices(items) {
   evidence.hidden = metric !== "resale" || tab !== "direct";
   if (!evidence.hidden) document.getElementById("saleEvidenceChoice").value = scope;
   const review = document.getElementById("saleReview");
-  review.hidden = metric !== "resale" || !["asking", "verified"].includes(scope);
+  review.hidden = metric !== "resale" || tab !== "asking";
   if (!review.hidden) {
-    document.getElementById("verifiedOnly").checked = scope === "verified";
+    document.getElementById("verifiedOnly").checked = verifiedScope(scope);
     const menu = document.getElementById("saleDays");
-    menu.hidden = scope !== "verified";
+    menu.hidden = !verifiedScope(scope);
+    const minimum = document.getElementById("saleMinimum");
+    minimum.hidden = menu.hidden;
+    minimum.value = scope === "verified3" ? "3" : "1";
     menu.value = String(saleDays);
     document.getElementById("verifiedSummary").hidden = !menu.hidden;
     document.getElementById("verifiedSummary").textContent = "含平台小区参考价";
@@ -493,6 +496,9 @@ function refreshSampleChoices(items) {
   const fullView = !busy && fullSampleView();
   const footprints = fullView ? visibleParcels() : null;
   showParcelTally(footprints);
+  if (rentMap() && !document.getElementById("parcelEvidence").hidden) {
+    document.getElementById("dateSummary").hidden = true;
+  }
   if (!metric || choices.hidden) {
     summary.textContent = rentLayout === "room" ?
       "此处暂无合租单间挂牌。标“≈”的租金按 23㎡ 等效面积估算。" : "此处暂无整租挂牌，有估算时可点小区核对依据。";
@@ -502,14 +508,14 @@ function refreshSampleChoices(items) {
     rentMap() && scope === "auto" ? `${RENT_LAYOUTS[rentLayout].short} ${c.monthly} · 折算 ${c.converted}` :
     rentMap() ? "按 " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡ 折算" :
     pairedView() ? "成交或挂牌 ＋ 整租" :
-    scope === "verified" ? "逐套核对" : scope.startsWith("deals") ? "成交" :
+    scope === "verified3" ? "挂牌 ≥3 条" : scope === "verified" ? "逐套核对" : scope.startsWith("deals") ? "成交" :
       [c.paintedDeals && `成交 ${c.paintedDeals}`, c.paintedOffers && `挂牌 ${c.paintedOffers}`,
         c.direct > c.paintedDeals + c.paintedOffers && `参考 ${c.direct - c.paintedDeals - c.paintedOffers}`]
         .filter(Boolean).join(" · ") || "暂无小区样本";
   const allSamples = sampleFilterOn() || !layerPrefs.estimates;
   const tally = !c.total ? (footprints?.unpriced ? "当前视野暂无统一价格，展开上方列表核对。" : "当前筛选没有可用样本") :
     allSamples ? `${c.direct} 个小区 · ${saleBandText() ? saleBandText() + " " : ""}${method}${c.small ? " · " + c.small + (pairedView() ? " 个仅 1–2 条买卖记录" : " 个仅 1–2 条") : ""}` :
-    `列表样本 ${c.direct}/${c.total}${rentMap() ? " · " : "\n"}${method}`;
+    `列表样本 ${c.direct}/${c.total}${rentMap() ? " · " : c.direct ? "\n主价 · " : "\n"}${method}`;
   summary.textContent = busy ? "正在核对小区成交与租售报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
   if (!blocked && !document.getElementById("sampleBreakdown").hidden) paintSampleBreakdown(c, footprints, items);
 }
@@ -517,6 +523,7 @@ function refreshSampleChoices(items) {
 document.getElementById("sampleChoices").onclick = event => setSampleScope(event.target.closest("button")?.dataset.homeScope);
 document.getElementById("saleEvidenceChoice").onchange = event => setSampleScope(event.target.value);
 document.getElementById("verifiedOnly").onchange = event => setSampleScope(event.target.checked ? "verified" : "asking");
+document.getElementById("saleMinimum").onchange = event => setSampleScope(event.target.value === "3" ? "verified3" : "verified");
 document.getElementById("datedOnly").onchange = event => {
   datedLeasesOnly = event.target.checked;
   setSampleScope(activeSampleScope(), true);
