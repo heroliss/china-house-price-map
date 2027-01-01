@@ -17,7 +17,8 @@ const { wubaOffer } = require("./lib/wuba-rentals");
 const { wubaTrend } = require("./lib/wuba-trend");
 const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
 const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
-const { listingCode, wubaCity, wubaLink, kfangSaleLink } = require("../src/market_math");
+const { kfangRentProject, kfangRentCards, kfangRentDetail } = require("./lib/kfang-rentals");
+const { listingCode, wubaCity, wubaLink, kfangSaleLink, kfangRentLink } = require("../src/market_math");
 
 const validCodes = new Set(BUILTIN_CITY_CODES.values());
 const field = s => typeof s === "string" && !!s.trim() && s.length <= 120 && !/[\p{Cc}|]/u.test(s);
@@ -103,6 +104,27 @@ function reviewPages(rows, readPage, prices) {
     if (url.startsWith("https://m.kfang.com/")) {
       const id = /\/([1-9]\d{5,9})\.html$/.exec(url)?.[1];
       const item = { source: "kfang", id };
+      if (row.kind === "zf") {
+        const { estate, projectAt, listAt } = row;
+        assert.ok(id && kfangRentLink(code, item) === url && typeof estate === "string" &&
+          /^[1-9]\d{3,10}$/.test(estate) && row.date === undefined, "看房网整租编号不符或误填上架日期");
+        observedDate(projectAt);
+        observedDate(listAt);
+        const times = [at, projectAt, listAt].map(t => Date.parse(t));
+        assert.ok(Math.max(...times) - Math.min(...times) <= 72 * 36e5, "看房网三页核对时间相隔超过 72 小时");
+        const project = { code, name, district, zone: plate, estate };
+        const base = `${code}-kfang-estate-${estate}`;
+        assert.ok(kfangRentProject(readPage(base + ".html"), project), name + " 的住宅小区不符");
+        const card = kfangRentCards(readPage(base + "-rentals.html"), project)?.find(t => t.unit.id === id);
+        assert.ok(card, name + " 的整租列表未核实房源");
+        const info = kfangRentDetail(readPage(`${code}-kfang-rent-${id}.html`), card, observedDate(at));
+        assert.ok(info && info.rooms === row.rooms && info.area === row.area && info.amount === row.price &&
+          Object.entries(card.unit).every(([k, v]) => info[k] === v), name + " 的整租报价、用途或户型不符");
+        const file = `kfang-rentals/${code}.json`;
+        if (!out.has(file)) out.set(file, []);
+        out.get(file).push({ ...info, at });
+        continue;
+      }
       assert.ok(id && kfangSaleLink(code, item) === url && kfangSaleLink(code, item, true) === row.detail,
         "看房网挂牌与交易信息编号须一致");
       const card = kfangCard(readPage(`${code}-kfang-${id}.html`), code, id);

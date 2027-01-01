@@ -28,14 +28,15 @@ function assertPublicFields(doc) {
     const keys = fields.split(" ");
     for (const key of Object.keys(obj)) assert.ok(keys.includes(key), "不应发布的样本字段 " + key);
   }
-  only(doc, "schema code city osm period notices homes");
+  only(doc, "schema code city osm period qPeriod notices homes");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
-    only(note.issues, "ask rent datedRent tenure salePlace saleName noProject centanet ijSale ijArea ijRent ijPlace");
+    only(note.issues, "ask rent datedRent tenure salePlace saleName phaseMix noProject centanet ijSale ijArea ijRent ijPlace");
   }
   only(doc.period, "start end last");
+  only(doc.qPeriod, "start end last districts");
   for (const h of doc.homes) {
-    only(h, "name sk ids center xfl offerName deal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased");
+    only(h, "name sk ids center xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased");
     for (const part of h.partSales || []) only(part, "name count channels value meanArea");
     only(h.usage, "kind note source url location");
     only(h.trend, "name zone id month points value at");
@@ -43,12 +44,20 @@ function assertPublicFields(doc) {
     for (const g of h.ijRents || []) only(g, "name slug option rooms value count meanArea first last at");
     for (const [source, fields] of [["centanet", "slug page option"], ["contract", "id more"], ["ijSale", "slug option place"]]) {
       const stats = "value count meanArea first last " + fields;
-      only(h[source], "name at singleBand bands " + (source === "centanet" ? "zone " : "") + stats);
-      for (const row of h[source]?.bands || []) only(row, "band " + stats);
+      const fieldsForGroup = "name at singleBand bands " + (source === "centanet" ? "zone " : "") + stats;
+      only(h[source], "quarter " + fieldsForGroup);
+      only(h[source]?.quarter, fieldsForGroup);
+      for (const group of [h[source], h[source]?.quarter]) {
+        for (const row of group?.bands || []) only(row, "band " + stats);
+        if (source === "ijSale") {
+          for (const item of [group, ...group?.bands || []]) only(item?.place, "section id zone at sold date");
+        }
+      }
     }
-    for (const group of [h.ijSale, ...h.ijSale?.bands || []]) only(group?.place, "section id zone at sold date");
-    only(h.deal, "name value count channels meanArea partialPlate omitted bands");
-    for (const row of h.deal?.bands || []) only(row, "band count value channels meanArea");
+    for (const g of [h.deal, h.qDeal]) {
+      only(g, "name value count channels meanArea partialPlate omitted bands");
+      for (const row of g?.bands || []) only(row, "band count value channels meanArea");
+    }
     only(h.saleGuide, "street page number value");
     only(h.guide, "street values page");
     only(h.village, "street values page");
@@ -69,7 +78,7 @@ function assertPublicFields(doc) {
       for (const b of view.ask?.bands || []) only(b, "band " + ask);
       for (const q of [view.ask, ...(view.ask?.bands || [])]) only(q?.example, "area rooms amount date total");
       for (const q of [view.rent, ...leaseGroups(view)]) {
-        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba example first last" + (q === view.rent ? " largeOnly" : " areas low band bands"));
+        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang example first last" + (q === view.rent ? " largeOnly" : " areas low band bands"));
         if (q?.agency) assert.ok(Number.isInteger(q.byStation), "缺少地铁周边整租的来源条数");
         only(q?.areas, "count min median max");
         for (const x of [q?.example, q?.low]) only(x, "amount area rooms source id date gPage detailAt");
@@ -98,7 +107,7 @@ function offerReferences(h, code, now) {
         // Station results can include several different communities.
         if (x.source === "agency" && x.id.startsWith("subway/")) continue;
         if (x.source === "agency") refs.add("agency-rentals/" + code + "/" + x.id.split("/")[0]);
-        else refs.add((x.source === "fang" ? "fang-zf/" + code : x.source) + "/" + x.id);
+        else refs.add((["fang", "kfang"].includes(x.source) ? x.source + "-zf/" + code : x.source) + "/" + x.id);
       }
     }
   }
@@ -130,7 +139,7 @@ function verifyHomeMarkets(root, json, osm) {
     assert.ok(HomeMarket.valid(doc, code, city), code + " 小区数据字段或数值异常");
     assertPublicFields(doc);
     assert.equal(doc.osm, osm.timestamp.slice(0, 10), "地块版本已更新，请复核小区样本");
-    if (doc.period) assert.ok(doc.period.end <= now, "未来的成交记录");
+    for (const p of [doc.period, doc.qPeriod]) if (p) assert.ok(p.end <= now, "未来的成交记录");
     const records = new Map(), serials = new Set();
     const addresses = agencyAddresses(code);
     const uses = usageRecords(code);
@@ -139,12 +148,12 @@ function verifyHomeMarkets(root, json, osm) {
       const key = keyFor(district, h.name, code);
       assert.ok(!records.has(key), "重复小区 " + h.sk + " " + h.name);
       records.set(key, h);
-      for (const [index, source] of [h.deal?.name, h.contract?.name, h.centanet?.name, h.trend?.name, h.offerName].entries()) {
+      for (const [index, source] of [h.deal?.name, h.qDeal?.name, h.contract?.name, h.centanet?.name, h.trend?.name, h.offerName].entries()) {
         if (!source || normalizeCommName(source) === normalizeCommName(h.name)) continue;
         assert.ok(code === "sz" && h.ids.length === 1 && aliases.some(a => a.id === h.ids[0] &&
           a.district === district && a.name === h.name && a.evidence.startsWith("https://") &&
-          (a.source === source && (!a.dealOnly || index === 0 && a.also?.length >= 2) ||
-           index === 0 && a.salesName === source && a.also?.length)),
+          (a.source === source && (!a.dealOnly || index < 2 && a.also?.length >= 2) ||
+           index < 2 && a.salesName === source && a.also?.length)),
         "未确认的别名 " + h.name);
       }
       const linked = new Set(h.ids.map(id => "osm/" + id));
@@ -172,7 +181,7 @@ function verifyHomeMarkets(root, json, osm) {
         assert.ok(h.trend.at <= now, "月度参考核对日期异常");
         linked.add("monthly/" + code + "/" + h.trend.id);
       }
-      for (const group of [h.ijSale, ...h.ijSale?.bands || []]) if (group?.place) {
+      for (const group of [h.ijSale, ...h.ijSale?.bands || [], h.ijSale?.quarter, ...h.ijSale?.quarter?.bands || []]) if (group?.place) {
         assert.ok(group.place.at <= now, "成交位置核对日异常");
       }
       for (const item of [h.ijSale, ...h.ijRents || []].filter(Boolean)) {
@@ -194,7 +203,7 @@ function verifyHomeMarkets(root, json, osm) {
       }
       if (h.xfl) linked.add("house/" + h.xfl);
       for (const ref of offerReferences(h, code, now)) linked.add(ref);
-      if (h.deal) linked.add("sz/" + district + "/" + normalizeCommName(h.deal.name));
+      for (const d of [h.deal, h.qDeal]) if (d) linked.add("sz/" + district + "/" + normalizeCommName(d.name));
       for (const source of linked) {
         assert.ok(!identifiers.has(source), "多处引用同一报价 " + source);
         identifiers.add(source);

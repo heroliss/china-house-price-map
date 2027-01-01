@@ -136,6 +136,9 @@ function withRentEstimate(comp, market, r, price, hint, regional, estimatedSale)
 }
 
 function parcelBasis(c) {
+  if (HomeMarket.isDeal(c?.priceSource) && c.market?.quarterKey === HomeMarket.saleQuarter.key) {
+    return [HomeMarket.saleQuarter.label, HomeMarket.saleAreas[c.market.saleBand], "成交样本"].filter(Boolean).join(" ");
+  }
   if (c?.priceSource === "ask" && HomeMarket.saleAreas[c.market?.saleBand]) {
     return HomeMarket.saleAreas[c.market.saleBand] + " 在售挂牌";
   }

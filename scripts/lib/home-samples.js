@@ -5,7 +5,10 @@ const { spellingSubset } = require("./sz-deals");
 const { szRentalZones } = require("../../src/municipal_math");
 const { listingDistrict } = require("./market-areas");
 const { noteSpread } = require("./price-notices");
+const { celineProject } = require("./home-offers");
+const { validKfangRent } = require("./kfang-rentals");
 const { validKfangUnit } = require("./kfang-sales");
+const { confirmedProject, checkProjectOutline, fangLocalName } = require("./project-sites");
 const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, saleEdition, validSaleGuide, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
 
 const label = x => typeof x === "string" && x === x.trim() && x.length > 0 && x.length <= 64 && !/[|\p{Cc}]/u.test(x);
@@ -585,6 +588,32 @@ function reviewedRentals(item, code, proofs, skip) {
   return rows;
 }
 
+// The rental detail has no user-visible listing date. Its site timestamp
+// can reject a stale page, never promote one into a dated group. Require
+// one site per name and one name per site within this source.
+function kfangRentalGroups(rows, code, excluded, reserve) {
+  const groups = new Map(), sites = new Map(), mixed = new Set(excluded);
+  for (const row of rows) {
+    const at = observedDate(row.at);
+    assert.ok(row.code === code && validKfangRent(row, at), "看房网整租的小区、用途、核对时间或房源有误");
+    reserve("kfang-zf/" + row.id);
+    const key = keyFor(row.district, row.name, code);
+    const other = sites.get(row.estate);
+    if (other && other !== key) {
+      mixed.add(other);
+      mixed.add(key);
+    }
+    sites.set(row.estate, key);
+    if (!groups.has(key)) groups.set(key, { estate: row.estate, zone: row.zone, name: row.name, items: [] });
+    const group = groups.get(key);
+    if (group.estate !== row.estate || group.zone !== row.zone || group.name !== row.name) mixed.add(key);
+    const { id, amount, area, rooms } = row;
+    group.items.push({ source: "kfang", id, amount, area, rooms, at });
+  }
+  for (const key of mixed) groups.delete(key);
+  return groups;
+}
+
 function addKfangSales(rows, code, excluded, reserve, asks) {
   const estates = new Map(), groups = new Map(), mixed = new Set();
   for (const row of rows) {
@@ -600,7 +629,10 @@ function addKfangSales(rows, code, excluded, reserve, asks) {
       mixed.add(key);
     }
     estates.set(row.estate, key);
-    if (excluded.has(key)) continue;
+    if (excluded.has(key) && !confirmedProject(code, key, "kfang", row)) {
+      mixed.add(key);
+      continue;
+    }
     if (!groups.has(key)) groups.set(key, { estate: row.estate, zone: row.zone, items: [] });
     const group = groups.get(key);
     if (group.estate !== row.estate || group.zone !== row.zone) mixed.add(key);
@@ -623,7 +655,7 @@ const disputedSales = new Map([
   ["8_1024642210", { key: "南山|招商海琴花园", issue: "saleName", at: "2027-01-01" }],
 ]);
 
-function collectOffers({ code, checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
+function collectOffers({ code, checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -640,6 +672,14 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     for (const t of [...info.sale, ...info.rent]) {
       assert.ok(validId(t.id), "房源编号无效");
       reserve("offer/" + t.id);
+    }
+    // The two catalogues mix phases at 海境界. Neither reassign the
+    // units by floor area nor let unlabelled offers enter a phase.
+    // https://news.szhome.com/306009.html
+    if (code === "sz" && (info.id === "6782470497050296589" || info.id === "6581417086545821956")) {
+      noteSpread(checks, keyFor("南山", "海境界家园一期"), "phaseMix", "2027-01-01");
+      noteSpread(checks, keyFor("南山", "海境界家园二期"), "phaseMix", "2027-01-01");
+      continue;
     }
     if (!xfl.has(key)) xfl.set(key, info);
     else if (xfl.get(key)?.id !== info.id) xfl.set(key, null);
@@ -663,7 +703,9 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
         day(t.date) && day(t.updated) && t.date <= t.updated, "整租目录字段不符");
       reserve("celine/" + t.id);
       if (t.updated > at || Date.parse(at) - Date.parse(t.date) > 183 * 86400000) continue;
-      const key = keyFor(t.region, t.name, code);
+      const name = celineProject(t);
+      if (!name) continue;
+      const key = keyFor(t.region, name, code);
       if (!rentals.has(key)) rentals.set(key, []);
       rentals.get(key).push({ at, source: "celine", id: t.id, date: t.date, amount: t.price, area: t.size, rooms: t.rooms });
     }
@@ -702,11 +744,12 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
   }
   addKfangSales(kfang, code, excluded, reserve, asks);
   const fangGroups = new Map(), uncertain = new Set(excluded), detached = new Set();
+  const fangProjects = new Map(), mismatched = new Set();
   for (const raw of fang) {
     const item = fangListing(raw, code);
     if (!item) continue;
     reserve("fang/" + raw.kind + "/" + raw.id);
-    const key = keyFor(portalDistrict(code, raw.district, raw.zone), raw.name, code);
+    const key = keyFor(portalDistrict(code, raw.district, raw.zone), fangLocalName(code, raw), code);
     if (raw.building || uses?.get(key)?.reference.kind === "独栋住宅" && raw.kind === "esf") {
       const site = uses?.get(key);
       assert.ok(site?.reference.kind === "独栋住宅" && site.name === raw.name &&
@@ -717,6 +760,14 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     if (dispute) {
       if (key === dispute.key) noteSpread(checks, key, dispute.issue, dispute.at);
       continue;
+    }
+    if (raw.estateId) {
+      const other = fangProjects.get(raw.estateId);
+      if (other && other !== key) {
+        mismatched.add(other);
+        mismatched.add(key);
+      }
+      fangProjects.set(raw.estateId, key);
     }
     if (!fangGroups.has(key)) fangGroups.set(key, []);
     fangGroups.get(key).push({ raw, item, bucket: raw.kind === "zf" ? rentals : asks });
@@ -733,7 +784,8 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     const sameLocation = sale && rows.every(({ raw }) => raw.name === sale.name && !raw.sourceName &&
       (raw.district === sale.district && raw.zone === sale.zone ||
        raw.kind === "zf" && raw.district + "区" === sale.district && raw.zone === "区" + sale.zone));
-    if (uncertain.has(key)) continue;
+    if (mismatched.has(key)) { uncertain.add(key); continue; }
+    if (excluded.has(key) && !rows.every(t => confirmedProject(code, key, "fang", t.raw))) continue;
     let keep = rows;
     if (estates.size > 1) { uncertain.add(key); continue; }
     if (zones.size > 1 && !sameLocation) {
@@ -768,6 +820,7 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
       }
     }
   }
+  const backup = kfangRentalGroups(kfangRentals, code, excluded, reserve);
   const output = new Map();
   function group(item, ...keys) {
     const rent = keys.flatMap(k => rentals.get(k) || []);
@@ -776,6 +829,12 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     if (item) {
       if (!skipSales.has(item.id)) offers.push(...verifiedSales(item, proofs, code));
       rent.push(...reviewedRentals(item, code, leaseProofs, skipRents));
+    }
+    // Never pool two undated channels or fill an intentionally withheld
+    // spread with another quote. Use one separately checked fallback.
+    if (!rent.length && backup.size && keys.every(k => !uses?.has(k) && !checks?.get(k)?.rent)) {
+      const candidates = keys.map(k => backup.get(k)).filter(Boolean);
+      if (candidates.length === 1) rent.push(...candidates[0].items);
     }
     // A matching complex name is insufficient for a detached listing.
     // Only the separately reviewed building type may enter its unit price.
@@ -810,10 +869,10 @@ function collectOffers({ code, checks, uses, guides, saleGuides, listings, apart
     if (r) row.rent = r;
     if (Object.keys(layouts).length) row.layouts = layouts;
     windowTotals(row, kept);
-    if (xflSaleCount(row.ask) || row.unphased?.some(xflSaleCount) || [r, ...Object.values(layouts)].some(q => q && !hasDates(q))) row.xfl = item.id;
+    if (xflSaleCount(row.ask) || row.unphased?.some(xflSaleCount) || [r, ...Object.values(layouts)].some(q => q && !q.kfang && !hasDates(q))) row.xfl = item.id;
     return r || row.layouts || row.ask || row.unphased ? row : null;
   }
-  for (const key of new Set([...xfl.keys(), ...rentals.keys(), ...asks.keys()])) {
+  for (const key of new Set([...xfl.keys(), ...rentals.keys(), ...asks.keys(), ...backup.keys()])) {
     const row = group(xfl.get(key), key);
     if (row) output.set(key, row);
   }
@@ -866,7 +925,7 @@ function trendPrices(facts, code, excluded = new Set()) {
   return index;
 }
 
-function linkMarket(homes, scale, { checks, notices, records, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, spellings, aliases = new Map(), combined = new Map() }) {
+function linkMarket(homes, scale, { checks, notices, records, quarter, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, spellings, aliases = new Map(), combined = new Map() }) {
   const result = [];
   const occupied = new Set(homes.map(h => h.sk.split("|")[1] + "|" + h.norm));
   for (const { sk, norm, points } of homes) {
@@ -880,15 +939,17 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
     // These names only describe one dwelling type in the sales register.
     // Do not transfer the association to listings, guides or other portals.
     const alias = a?.dealOnly ? null : alternativeKey;
-    const typed = a?.dealOnly && name === a.name && alternativeKey && records.get(alternativeKey);
-    // Some portals use the registered name for listings, but prefix the
-    // developer on sales. Require an additional, reviewed spelling for
-    // this exact parcel and never sum the groups or borrow occupied names.
-    const extra = alias && a.salesKey && !occupied.has(a.salesKey) ? a.salesKey : null;
-    const alternative = extra && records.get(extra);
-    const deal = records.get(k) || (alias && records.get(alias)) ||
-      (typed && typed.name === a.source && !typed.partialPlate && typed) ||
-      (alternative?.name === a?.salesName && alternative) || spellingSubset(spellings?.get(k), name);
+    // Never derive the quarter's price or count from a longer median.
+    // Each window must resolve to the same reviewed site independently.
+    function saleGroup(rows, names) {
+      const typed = a?.dealOnly && name === a.name && alternativeKey && rows.get(alternativeKey);
+      const extra = alias && a.salesKey && !occupied.has(a.salesKey) ? rows.get(a.salesKey) : null;
+      return rows.get(k) || (alias && rows.get(alias)) ||
+        (typed && typed.name === a.source && !typed.partialPlate && typed) ||
+        (extra && extra.name === a.salesName && extra) || spellingSubset(names?.get(k), name);
+    }
+    const deal = saleGroup(records, spellings);
+    const qDeal = quarter && saleGroup(quarter.records, quarter.spellings);
     const original = (portal) => {
       const alt = alias && portal?.get(alias);
       return portal?.get(k) || (alt && alt.name === a.source && alt);
@@ -900,6 +961,7 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
         { street: historical.street, page: historical.page, values: historical.values } : null;
     const other = alias && (combined.get(k) || (!offers.has(k) && offers.get(alias)));
     const offer = other || offers.get(k);
+    if (offer) checkProjectOutline(sk, k, name, ids, other && alias);
     const platform = boards?.get(k);
     const board = platform?.name === name ? platform.record : null;
     const historic = villages?.get(k);
@@ -956,14 +1018,14 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
       }
       if (Object.keys(issues).length) notices.push({ id: ids[0], sk, name, issues });
     }
-    if (!deal && !contract && !trade && !independent && !guide && !saleGuide && !offer && !shared && !board && !trend && !village && !program && !special) continue;
-    const h = { sk, name, ids, ...(deal ? { deal } : {}), ...(contract ? { contract } : {}),
+    if (!deal && !qDeal && !contract && !trade && !independent && !guide && !saleGuide && !offer && !shared && !board && !trend && !village && !program && !special) continue;
+    const h = { sk, name, ids, ...(deal ? { deal } : {}), ...(qDeal ? { qDeal } : {}), ...(contract ? { contract } : {}),
       ...(trade ? { centanet: trade } : {}), ...independent, ...(board ? { board } : {}), ...(trend ? { trend } : {}), ...offer,
       ...(shared ? { shared } : {}), ...(other ? { offerName: a.source } : {}), ...(guide ? { guide } : {}),
       ...(saleGuide ? { saleGuide } : {}), ...(village ? { village } : {}), ...(program ? { program } : {}),
       ...(special ? { usage: special.reference } : {}) };
     if (special?.parts) {
-      assert.ok(!h.ask && !h.deal && !h.contract && !h.centanet && !h.ijSale && !h.board,
+      assert.ok(!h.ask && !h.deal && !h.qDeal && !h.contract && !h.centanet && !h.ijSale && !h.board,
         name + " 的分期用途不同，需重新核对分期后再计入售价");
       // Context only. Even adjacent phases can have different property uses.
       // Fail a refresh if a phase now has a separate polygon or source name.

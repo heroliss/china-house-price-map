@@ -109,6 +109,7 @@ function initLayerControls() {
     sampleScopes.resale = sampleScopes.estRent = sampleScopes.room = "auto";
     datedLeasesOnly = false;
     saleDays = leaseDays = roomDays = 0;
+    quarterOnly = false;
     rentalSize = dealSize = -1;
     if (sampleMetric()) setSampleScope("auto");
     else syncMarketScope();
@@ -194,9 +195,9 @@ function parcelShown(c) {
 let lastParcelView = null;
 function visibleParcels(vb = visibleContentBounds()) {
   const enabled = fineModeEnabled && state.scale >= osmThreshold();
-  const signature = [enabled, metricMode, rentLayout, timelineActive, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
+  const signature = [enabled, metricMode, rentLayout, timelineActive, sampleViewKey(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
   if (lastParcelView?.signature === signature) return lastParcelView;
-  const compounds = [], pins = [], seen = new Set();
+  const compounds = [], pins = [], seen = new Set(), repeatedSamples = [];
   const saleHistory = sampleMetric() === "resale";
   const unpricedList = [], guideList = [], signed = [], references = new Set();
   let outlines = 0, withheld = 0, sampledOutlines = 0, checkedOutlines = 0;
@@ -233,14 +234,18 @@ function visibleParcels(vb = visibleContentBounds()) {
       if (c.market?.ids && homeIsSample(c)) ids.push("home:" + c.market.ids[0]);
       const duplicate = ids.some(id => seen.has(id));
       for (const id of ids) seen.add(id);
-      if (duplicate) continue;
+      if (duplicate) {
+        if (homeIsSample(c)) repeatedSamples.push(c.market?.name || item?.n || c.n);
+        continue;
+      }
       compounds.push(c);
     }
     for (const pin of visibleCommunityPins.values()) {
       if (scopeAllowsPins() && inside(pin.pt) && !seen.has(pin.key)) pins.push(pin);
     }
   }
-  lastParcelView = { signature, compounds, pins, outlines, guideList, signed, unpricedList, unpriced: unpricedList.length, withheld, sampledOutlines, checkedOutlines };
+  lastParcelView = { signature, compounds, pins, outlines, guideList, signed, unpricedList,
+    unpriced: unpricedList.length, withheld, sampledOutlines, checkedOutlines, repeatedSamples };
   return lastParcelView;
 }
 

@@ -597,6 +597,10 @@ ${readSources(STYLES)}
           <select id="marketScope"></select>
         </div>
         ${config.marketIndexHtml ? `<button type="button" class="popJumpBtn" id="marketIndexBtn" data-market-index aria-haspopup="dialog"><span>各城小区样本</span><span>查看分布 ›</span></button>` : ""}
+        <div id="layerDealTime" class="bgSegRow" hidden>
+          <label for="layerDealPeriod">成交时段</label>
+          <select id="layerDealPeriod"></select>
+        </div>
         <div id="layerRentalSize" class="bgSegRow" hidden>
           <label for="rentalSizeChoice">整租面积</label>
           <select id="rentalSizeChoice" aria-label="整租挂牌面积，含起始面积，不含上限"></select>
@@ -988,6 +992,7 @@ ${readSources(STYLES)}
             </select>
           </div>
           <div class="quoteFilter" id="saleSizeFilter" hidden>
+            <select id="dealPeriod" class="layoutChoice" aria-label="成交时段" hidden></select>
             <label for="saleSize">成交面积</label>
             <select id="saleSize" class="layoutChoice"></select>
           </div>

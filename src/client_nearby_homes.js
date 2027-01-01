@@ -17,6 +17,7 @@ function nearbyMapLink(item, region, tab) {
   const repeated = ["observed3", "verified3", "deals3"].includes(scope);
   const channel = (source === "ask" ? "verified" : "deals") + (repeated ? "3" : "");
   q.set("evidence", lease ? scope === "layout3" || scope === "multi" ? "layout3" : "layout" : retain ? scope : channel);
+  if (quarterActive() && HomeMarket.isDeal(source)) q.set("quarter", HomeMarket.saleQuarter.key);
   if (!lease && activeSaleBand() >= 0) q.set("saleBand", String(activeSaleBand()));
   if (offerDays() && (lease || source === "ask")) q.set("days", String(offerDays()));
   if (lease) {
@@ -140,7 +141,7 @@ function comparableHomesHtml(comp) {
   if (!candidates?.length) return "";
   const selected = { sk: region.sk, id: comp.osmId, norm: normalizeCommName(comp.name) };
   const lease = rentMap(), room = roomMap(), scope = activeSampleScope();
-  const peers = offerDays() || activeSaleBand() >= 0 ? candidates.map(t => ({ ...t, home: offersInView(t.home) })) : candidates;
+  const peers = quarterActive() || offerDays() || activeSaleBand() >= 0 ? candidates.map(t => ({ ...t, home: offersInView(t.home) })) : candidates;
   const rows = HomeMarket.nearHomes(peers, selected, t => haversineKm(...comp.center, t.lon, t.lat),
     lease ? rentLayout : "", scope, activeRentalBand(), Infinity);
   if (!rows.length) return "";
@@ -148,13 +149,13 @@ function comparableHomesHtml(comp) {
   const request = room ? "合租单间" : pairedView() ? "买租样本" : lease ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租" :
     series.deals ? "成交与挂牌" : rows[0].source === "ask" ? "挂牌" : "成交";
   const sample = lease ? rentalOffer(comp.market) : comp.isMatched;
-  const key = [comp.osmId, sampleMetric(), scope, rentLayout, activeHomeBand(), offerDays()].join("/");
+  const key = [comp.osmId, sampleMetric(), sampleViewKey(), rentLayout, activeHomeBand(), offerDays()].join("/");
   const monthly = lease && monthlyQuote(comp.market) && HomeMarket.hasDates(sample) ? sample : null;
   nearHomeModels.set(comp, { key, lease, room, region, series, monthly, home: comp.market,
     minimum: ["multi", "layout3", "deals3", "verified3", "observed3", "paired3"].includes(scope) ? 3 : 1 });
   const text = room ? "合租挂牌会注明房间，主次卧价格可能不同。" : pairedView() ? "整租与买卖记录可能不是同一套。" :
     lease ? "只列有日期的同室数整租，面积和装修可能不同。" :
-    (saleBandText() ? "只列" + saleBandText() + "。" : "") + (series.deals ? "综合每个小区选一组，成交与挂牌可能覆盖同一小区。" : "");
+    (quarterActive() ? "成交仅含" + quarterLabel() + "。" : "") + (saleBandText() ? "只列" + saleBandText() + "。" : "") + (series.deals ? "综合每个小区选一组，成交与挂牌可能覆盖同一小区。" : "");
   const tabs = series.deals ? [["all", "综合"], ["deals", "成交"], ["offers", "挂牌"]].map(([tab, label]) =>
     `<button type="button" data-near-tab="${tab}">${label} ${series[tab].length}</button>`).join("") : "";
   return `<details class="nearHomes" data-home-id="${comp.osmId}"${sample ? "" : " open"}>

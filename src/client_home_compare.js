@@ -22,6 +22,7 @@ function comparisonCandidate(r) {
     basis: detail?.isXf ? "新房参考" : comp ? localBasis(comp.evidence) || parcelBasis(comp) : "平台样本",
     date: comp && !comp.unitPrice ? "" : saleDate(comp) || (record ? sampleDay(record.at) : detail?.sampleDate || r.period || r.priceDate),
     sk: comp?.market?.sk, ijRents: comp?.market?.ijRents,
+    quarter: comp?.market?.quarterKey === HomeMarket.saleQuarter.key ? HomeMarket.saleQuarter.label : "",
     windowLabel: comp?.market?.windowLabel, windowEnd: comp?.market?.windowEnd,
     trend: comp?.market?.trend, guide: comp?.market?.guide, saleGuide: comp?.market?.saleGuide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
     usage: comp?.market?.usage, program: comp?.market?.program, village: comp?.market?.village,
@@ -38,7 +39,7 @@ function homeCompareActions(r) {
   if (!candidate) return "";
   const saved = homeComparisons.get(candidate.key);
   if (saved && (saved.price !== candidate.price || saved.basis !== candidate.basis || saved.date !== candidate.date ||
-      saved.windowLabel !== candidate.windowLabel || saved.windowEnd !== candidate.windowEnd ||
+      saved.quarter !== candidate.quarter || saved.windowLabel !== candidate.windowLabel || saved.windowEnd !== candidate.windowEnd ||
       saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.saleGuide !== candidate.saleGuide || saved.partSales !== candidate.partSales || saved.unphased !== candidate.unphased || saved.listing !== candidate.listing ||
       saved.wide?.multiple !== candidate.wide?.multiple || saved.usage !== candidate.usage ||
       saved.program !== candidate.program || saved.village !== candidate.village || saved.bands !== candidate.bands || saved.offers !== candidate.offers || saved.shared !== candidate.shared || saved.rentEstimate !== candidate.rentEstimate || saved.layouts !== candidate.layouts || saved.yieldRate !== candidate.yieldRate)) {
@@ -163,6 +164,7 @@ function comparedHomeRows() {
     ["所在区域", h => [!h.r ? "区域待核实" : h.r.city === h.r.name ? h.r.city : h.r.city + " · " + h.r.name]],
     ["单价参考", h => [h.price ? fmt(h.price) + " 元/㎡" : "—", h.basis + (h.count ? " · " + h.count + " 条" : "") + (h.date ? " · " + h.date : "")]],
   ];
+  if (homes.some(h => h.quarter)) rows.push(["成交时段", h => [h.quarter || "未限定季度"]]);
   if (homes.some(h => h.windowLabel)) rows.push(["挂牌日期筛选", h =>
     h.windowLabel ? [h.windowLabel, h.windowEnd ? "截至 " + h.windowEnd : ""] : ["未缩短期限"]]);
   if (homes.some(h => h.wide)) rows.push(["单价差异提示", h => h.wide ?

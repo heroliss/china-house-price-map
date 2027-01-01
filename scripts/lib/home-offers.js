@@ -130,6 +130,19 @@ function catalogueDistrict(area, name) {
 
 // Celine is a single broker. The catalogue provides displayed dates,
 // district, name, layout and floor area on each public card.
+// The catalogue can omit a phase stated on the individual listing.
+// Require the same unit and terms as the independently checked detail.
+// https://www.shenzhenhome.com/zh/listings/383 (二期), /382 (三期)
+function celineProject(t) {
+  if (t.region !== "南山") return t.name;
+  if (t.id === "1171" || t.id === "1629") return null; // conflicting or omitted section
+  if (t.name !== "南海玫瑰园") return t.name;
+  if (t.rooms !== 4 || t.date !== "2026-11-12" || t.updated !== t.date) return null;
+  if (t.id === "383" && t.size === 128 && t.price === 24500) return "南海玫瑰园二期";
+  if (t.id === "382" && t.size === 244 && t.price === 52000) return "南海玫瑰园三期";
+  return null;
+}
+
 function celineOffers(html) {
   const content = publicHtml(html);
   if (!/<title>[^<]*Celine 深圳租房<\/title>/.test(content)) throw Error("深圳整租目录页面不符");
@@ -152,8 +165,14 @@ function celineOffers(html) {
         !new RegExp("(?:^|[^0-9])" + rooms + "室").test(text) ||
         (size !== null && !new RegExp("(?:^|[^0-9.])" + String(size).replace(".", "\\.") + "㎡").test(text)) ||
         !text.includes("¥" + price.toLocaleString("en-US") + " /月")) continue;
+    const row = { id, region, name, price, size, rooms, date: dates[1], updated: dates[2] };
+    const project = celineProject(row);
+    const title = visibleText(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i.exec(body)?.[1] || text.split("🏘️")[0]);
+    const sections = title.match(/[一二三四五六七八九十\d]+期|[东西南北A-F一二三四五六七八九十]区/g) || [];
+    if (!project || sections.some(s => !project.includes(s)) ||
+        (project !== name && !title.includes(project))) continue;
     seen.add(id);
-    rows.push({ id, region, name, price, size, rooms, date: dates[1], updated: dates[2] });
+    rows.push(row);
   }
   if (!rows.length) throw Error("目录中没有可核对的整租记录");
   return rows;
@@ -485,12 +504,17 @@ function fangMobilePage(html, row, city) {
   const main = [...text.matchAll(/(?:^|\s)(\d{3,6}) 元\/月 .{0,160}?([1-8])室(?:\d厅)?(?:\d卫)? 整租 ([\d.]+)㎡ 面积/g)];
   const dates = [...text.matchAll(/(20\d\d-\d\d-\d\d)更新/g)];
   const fees = [...text.matchAll(/(?:^|\s)(\d{3,6}) 租金\(元\/月\)/g)];
+  // An advert can say 105 平米 in the headline but 131.25㎡ in
+  // the facts table. Never derive a unit rent from conflicting areas.
+  const headline = title.slice(prefix.length);
+  const advertised = [...headline.matchAll(/(?:^|[^\d.])(\d{2,3}(?:\.\d+)?)\s*(?:平方米|平米|㎡|m²|平(?!方))/gi)];
+  const headlinePhase = headline.split(name).slice(1).some(s => /^\s*[(（]?(?:第?[一二三四五六七八九十\d]+期|[东西南北]区)/.test(s));
+  if (headlinePhase || advertised.some(x => Math.abs(Number(x[1]) - Number(main[0]?.[3])) > 1)) return null;
   const stated = title.match(/(\d+(?:\.\d+)?)\s*元\/月/);
   if (!rooms || /合租|分租|床位出租|隔断间|房间出租|主卧出租|次卧出租/.test(text) ||
       main.length !== 1 || main[0][2] !== rooms[1] || dates.length !== 1 ||
       fees.length !== 1 || fees[0][1] !== main[0][1] ||
       (stated && Number(stated[1]) !== Number(main[0][1]))) return null;
-  const stamp = " " + name + " " + (address ? address + " " : "") + dates[0][0];
   // A footer can repeat the bare details link. Only one section may
   // actually contain a location, following the unit and its fee table.
   const sections = text.split(" " + name + " 小区详情");
@@ -498,6 +522,20 @@ function fangMobilePage(html, row, city) {
   const tokens = located[0]?.trim().split(" ") || [];
   const place = tokens[0] === district + plate ||
     (tokens[0] === district && tokens[1] === plate && (!tokens[2] || /^(?:建成|建筑类型|小区测评)$/.test(tokens[2])));
+  // Street intersections sometimes occur between the project and date.
+  // Require an exact repeat on the same project's linked location card.
+  // A landmark alone also needs the independently checked directory row.
+  let location = address;
+  if (!location && estateId && located.length === 1) {
+    const addresses = [...located[0].matchAll(/(?:^| )地址：([^ ]+)(?= |$)/g)];
+    const addressText = addresses.length === 1 && addresses[0][1];
+    if (addressText && /^[\u3400-\u9fff0-9A-Za-z-]{4,36}$/u.test(addressText) &&
+        !/合租|短租|转租|分租|室友|隔断|单间|公寓出租|不详|待定|附近楼盘/.test(addressText) &&
+        (/[路街道巷弄里][\u3400-\u9fff0-9A-Za-z-]{1,23}$/u.test(addressText) ||
+          (row.directory === estateId && /(?:花园|广场|中心|城|公园|站)旁$/.test(addressText))) &&
+        text.slice(0, dates[0].index).endsWith(" " + name + " " + addressText + " ")) location = addressText;
+  }
+  const stamp = " " + name + " " + (location ? location + " " : "") + dates[0][0];
   if (text.indexOf(stamp) < main[0].index + main[0][0].length ||
       dates[0].index >= fees[0].index || fees[0].index >= sections[0].length ||
       located.length !== 1 || !located[0].startsWith(" ") || !place) return null;
@@ -505,4 +543,4 @@ function fangMobilePage(html, row, city) {
     date: dates[0][1], dateBasis: "更新", use: "住宅整租" };
 }
 
-module.exports = { publicHtml, visibleText, fangDesktopPage, fangMobilePage, signedPage, contractPage, anjukeOffer, apartmentOffer, celineOffers, offerPage, saleProof, rentProof };
+module.exports = { publicHtml, visibleText, fangDesktopPage, fangMobilePage, signedPage, contractPage, anjukeOffer, apartmentOffer, celineProject, celineOffers, offerPage, saleProof, rentProof };

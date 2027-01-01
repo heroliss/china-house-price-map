@@ -6,10 +6,23 @@ const { withSaleBands } = require("./sale-bands");
 const { day, noEstimate, validContract } = require("../../src/market_math");
 const { observedDate, keyFor } = require("./home-samples");
 
+// A boundary between two marketing areas can run through one estate.
+// Retain only the individual contract attested in every other area.
+// An unrelated row in the same rotating sidebar is not corroboration.
+function sameTradeAcrossAreas(trade, areas, blocks) {
+  const missing = new Set(areas);
+  missing.delete(trade.zone);
+  for (const { name, zone, rows } of blocks) {
+    const row = rows.get(trade.signature);
+    if (name === trade.name && row?.rooms === trade.rooms && row.total === trade.total) missing.delete(zone);
+  }
+  return !missing.size;
+}
+
 function contractBlocks(pages, code, excluded = new Set()) {
   const identifiers = new Map(), zones = new Map(), signatures = new Map();
   const candidates = [], ambiguous = new Set(excluded);
-  const conflicting = new Set(), mobile = new Map();
+  const conflicting = new Set(), mobile = new Map(), facts = new Map();
   for (const page of pages) {
     const { name, district, zone, id, prices, residential } = page;
     assert.ok(page.code === code && [name, district, zone].every(v =>
@@ -26,8 +39,8 @@ function contractBlocks(pages, code, excluded = new Set()) {
       ambiguous.add(identifiers.get(id));
     }
     identifiers.set(id, key);
-    if (zones.has(key) && zones.get(key) !== zone) ambiguous.add(key);
-    zones.set(key, zone);
+    if (!zones.has(key)) zones.set(key, new Set());
+    zones.get(key).add(zone);
     if (noEstimate(name) || /写字楼|商铺|商住|办公|酒店|商业|别墅|商厦|宿舍|车位|厂房/.test(name)) ambiguous.add(key);
     const rows = new Map();
     for (const r of prices) {
@@ -45,16 +58,20 @@ function contractBlocks(pages, code, excluded = new Set()) {
       const signature = [date, area, unit].join("|");
       if (signatures.has(signature) && signatures.get(signature) !== key) conflicting.add(signature);
       signatures.set(signature, key);
+      const previous = facts.get(signature);
+      if (previous && (previous.total !== total ||
+          previous.rooms != null && rooms != null && previous.rooms !== rooms)) conflicting.add(signature);
+      if (!previous || rooms != null) facts.set(signature, r);
       rows.set(signature, r);
     }
     if (!signed) {
-      candidates.push({ key, id, name, at, rows });
+      candidates.push({ key, id, name, at, zone, rows });
       continue;
     }
     const trades = mobile.get(key) || [];
     const [[signature, price]] = rows;
     if (trades.some(t => t.name !== name || (t.id === id && t.signature !== signature))) ambiguous.add(key);
-    trades.push({ signature, ...price, name, at, id });
+    trades.push({ signature, ...price, name, at, id, zone });
     mobile.set(key, trades);
   }
 
@@ -69,11 +86,15 @@ function contractBlocks(pages, code, excluded = new Set()) {
   // Reserve one link per distinct contract. Do not inflate the group if
   // the same date, area and quoted price reappear with a different page id.
   for (const [key, trades] of mobile) {
+    const areas = zones.get(key);
+    const blocks = areas.size > 1 ? candidates.filter(t => t.key === key) : null;
+    if (blocks && (mixedBlocks.has(key) || blocks.some(t => t.name !== trades[0].name))) continue;
     const rows = new Map(), at = trades.map(t => t.at).sort().at(-1);
     for (const t of trades.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))) {
       if (conflicting.has(t.signature) || rows.has(t.signature) ||
           Date.parse(at) - Date.parse(t.at) > 7 * 86400000 ||
           Date.parse(at) - Date.parse(t.date) > 365 * 86400000) continue;
+      if (blocks && !sameTradeAcrossAreas(t, areas, blocks)) continue;
       rows.set(t.signature, t);
       if (rows.size === 4) break;
     }
@@ -84,7 +105,8 @@ function contractBlocks(pages, code, excluded = new Set()) {
 
   const result = new Map();
   for (const { key, id, name, at, rows, more } of candidates) {
-    if (ambiguous.has(key) || (!id.startsWith("EX_") && mixedBlocks.has(key))) continue;
+    if (ambiguous.has(key) ||
+        (!id.startsWith("EX_") && (mixedBlocks.has(key) || zones.get(key).size > 1))) continue;
     const clean = [...rows.values()];
     const count = clean.length;
     if (!count) continue;

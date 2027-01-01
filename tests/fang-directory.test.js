@@ -113,3 +113,26 @@ test("珠海按高栏港下属已核对镇归入金湾，其他片区、其他�
   assert.equal(portalDistrict("zh", "高栏港", "港区"), "高栏港");
   assert.equal(portalDistrict("gz", "高栏港", "平沙"), "高栏港");
 });
+
+test("整租更新日前的路口或地标须与本小区地址逐字一致，不能借用周边推荐", () => {
+  const fill = a => rent.replace(name + " " + date, name + " " + a + " " + date) + " 小区位置 地址：" + a;
+  for (const a of ["招商东路与后海滨路的交汇处", "蛇口工业八路南端西则", "花园城旁"]) {
+    const page = fill(a);
+    const item = check(lease, page).out.get("fang/sz.json")[0];
+    assert.equal(item.estateId, directory);
+    assert.equal(item.amount, 5120);
+    assert.equal(item.address, undefined);
+    for (const bad of [page.replace("地址：" + a, "地址：其他路口"), page.replace(reverse, ""),
+      page + " 地址：" + a, page.replace("小区位置", "周边新房")]) assert.throws(() => check(lease, bad));
+  }
+  assert.throws(() => check({ ...lease, directory: undefined }, fill("花园城旁")));
+  assert.throws(() => check(lease, fill("蛇口工业路转租")));
+});
+
+test("房天下整租核对标题中的分期和面积，不能拿冲突面积计算单价", () => {
+  const labelled = wording => rent.replace("_整租5120", "_" + wording + "整租5120");
+  for (const word of ["示例花园 二期", "示例花园（北区）", "精装修105平米", "顶层70.50㎡", "朝东77 平方米"]) {
+    assert.throws(() => check(lease, labelled(word)));
+  }
+  assert.equal(check(lease, labelled("精装65.45㎡")).out.get("fang/sz.json")[0].area, 65);
+});

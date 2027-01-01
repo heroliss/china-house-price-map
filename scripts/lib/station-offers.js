@@ -53,9 +53,19 @@ function stationPage(html, { code, station, id, at, sale = false, shared = false
         !/共找到|## [^# ]+二手房 |二手房房源 默认排序/.test(text), "天津出售列表的站名或排序冲突");
       heading = "# " + value + "二手房";
     }
-    const header = heading || "## " + station + "二手房";
-    const segment = text.includes(header) ? text.slice(text.indexOf(header)) : "";
-    const rows = saleRows(segment, segment.split("## ").slice(heading ? 1 : 2), "", "", observedDate(at), id, code, heading);
+    let segment;
+    if (heading) {
+      segment = text.slice(text.indexOf(heading));
+    } else {
+      // Both H1 and H2 occur. Start after a single result count next
+      // to the expected stop. A headline alone can be a recommendation.
+      const starts = [...text.matchAll(/(?:^| )(#{1,2}) ([^# ]{2,75})二手房 共找到[1-9]\d*套二手房房源 默认排序 总价 单价 面积 最新发布 /g)];
+      assert.ok(starts.length === 1 && [station, parts[0]].includes(starts[0][2]) &&
+        text.split(/共找到\d+套二手房房源/).length === 2, "车站出售列表的标题、套数或排序不符");
+      const start = starts[0];
+      segment = text.slice(start.index + start[0].indexOf(start[2]));
+    }
+    const rows = saleRows(segment, segment.split("## ").slice(1), "", "", observedDate(at), id, code, heading);
     assert.ok(segment.includes("默认排序") && rows.length && rows.length <= 40, "没有可核对的近期车站出售挂牌");
     return { code, station, id, at, rows };
   }
@@ -67,7 +77,7 @@ function stationPage(html, { code, station, id, at, sale = false, shared = false
   "车站名称或出租页标题不符");
   const day = observedDate(at);
   const text = visibleText(body.replace(/<h2\b[^>]*>/gi, " ## ")).replace(/&middot;|&#183;/gi, "·");
-  const cards = text.split(/猜你喜欢|同价位小区|周边在租|同商圈小区|附近房源|推荐房源|相关房源|为你推荐/)[0].split("## ");
+  const cards = text.split(/没有找到符合条件|猜你喜欢|同价位小区|周边在租|同商圈小区|附近房源|推荐房源|相关房源|相似房源|为[您你]推荐/)[0].split("## ");
   const seen = new Set(), rows = [];
   for (const card of cards) {
     if (card.includes(shared ? "整租" : "合租") ||

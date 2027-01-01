@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { recentCoverage } = require("../scripts/lib/home-coverage");
+const { recentCoverage, quarterCoverage } = require("../scripts/lib/home-coverage");
 const Market = require("../src/market_math");
 const home = { ids: [721], name: "示例花园", center: [11392380, 2249370] };
 const group = (n, first, last = first) => ({ count: n, istay: n, first, last, at: "2026-12-31" });
@@ -63,4 +63,23 @@ test("各城 30 天和 90 天的挂牌数与地图筛选一致，定位链接须
       smaller = q;
     }
   }
+});
+
+test("季度城市表仅使用当季证据，面积和笔数跳转条件一致", () => {
+  const qDeal = { count: 4, singleBand: 1 }, annual = { count: 17, singleBand: 0 };
+  const q = { ...group(2, "2026-10-01", "2026-12-31"), singleBand: 4 };
+  const homes = [
+    { ...home, deal: annual, qDeal, contract: q },
+    { ...home, deal: annual, ids: [12] },
+    { ...home, ids: [13], contract: { ...group(5, "2026-08-01", "2026-12-31"), quarter: q } },
+    { ...home, ids: [14, 15], ijSale: { ...q, singleBand: 2 } },
+    { ...home, ids: [16], contract: group(9, "2026-10-01", "2026-12-31") },
+  ];
+  const n = quarterCoverage(homes, Market.saleQuarter);
+  assert.deepEqual([n.deals, n.deals3, n.band0, n.band1, n.band2, n.band3, n.band4], [4, 2, 0, 1, 1, 0, 2]);
+  assert.equal(n.band2Url, "");
+  assert.match(n.band4Url, /evidence=deals&quarter=2026Q4&saleBand=4&lng=/);
+  assert.match(n.deals3Url, /evidence=deals3&quarter=2026Q4&lng=/);
+  assert.equal(quarterCoverage(homes).band1, 0);
+  assert.equal(homes[0].deal.count, 17);
 });

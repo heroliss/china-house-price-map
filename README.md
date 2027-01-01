@@ -6,11 +6,12 @@
 
 ## 先找有价格依据的小区
 
-在「图层 → 各城小区样本」查看分城市的专项采样情况。切换「挂牌 90 天」或「挂牌 30 天」，可查看各城市有近期报价的小区数。点表头可排序，点带下划线的数字会按同样条件打开示例街区。不同城市的采样范围不同。下面以深圳南山同一视野为例。
+在「图层 → 各城小区样本」查看分城市的专项采样情况。「季度成交」按成交时段和面积分组。「挂牌 90 天」和「挂牌 30 天」显示有近期报价的小区数。点表头可排序，点带下划线的数字会按同样条件打开示例街区。不同城市的采样范围不同。下面以深圳南山同一视野为例。
 
 | 想看什么 | 怎么读 |
 | --- | --- |
 | [成交至少 3 笔](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals3) | 单一来源的公开成交中位数。多平台可能记录同一次交易，各渠道分列 |
+| [2026 年四季度成交](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals&quarter=2026Q4) · [至少 3 笔](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals3&quarter=2026Q4) | 在「成交」中切换时段。逐笔记录按签约日期筛选，深圳经纪成交使用这个季度的独立汇总。可叠加面积筛选，来源未分档时只计入不限面积 |
 | [60–90 ㎡成交](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals&saleBand=1) | 只比较有实际面积或对应分组的成交。含 60 ㎡，不含 90 ㎡。逐套挂牌也可按面积筛选 |
 | [近 90 天出售挂牌](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=verified&days=90) · [至少 3 条](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=verified3&days=90) | 按各小区核对日回看，在所选日期和面积内重新计数。房源可能已撤下 |
 | [60–90 ㎡ 两居整租](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=two&evidence=layout&dated=1&days=90&rentBand=1) | 有面积和日期的同室数整套月租，60 ㎡ 含、90 ㎡ 不含。多套取中位数 |

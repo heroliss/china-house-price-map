@@ -5,6 +5,7 @@ const marketCache = new Map(), marketPending = new Map(), marketVisible = new Se
 const priceNotices = new Map();
 const comparableByDistrict = new Map();
 const nearbyByDistrict = new Map();
+let brokerQuarterScope = "";
 const marketFile = code => `data/home-markets/${code}.json`;
 let marketVersion = 0;
 function ensureHomeMarket(code) {
@@ -17,12 +18,12 @@ function ensureHomeMarket(code) {
       if (!doc) return;
       const entries = new Map(), districts = new Map(), examples = new Map();
       for (const h of doc.homes) {
-        const record = { ...h, code, period: doc.period, norm: normalizeCommName(h.name) };
+        const record = { ...h, code, period: doc.period, qPeriod: doc.qPeriod, norm: normalizeCommName(h.name) };
         for (const id of h.ids) entries.set(id, record);
         if (!h.center) continue;
         const sample = HomeMarket.neighborhoodSample(h);
         const [lon, lat] = wgs84ToGcj02Coord(h.center[0] / 1e5, h.center[1] / 1e5);
-        if (HomeMarket.canLocate(h) || HomeMarket.canLocate(h, "room")) {
+        if (HomeMarket.canLocate(h) || HomeMarket.canLocate(h, "room") || h.qDeal && HomeMarket.canLocate({ ...h, deal: h.qDeal })) {
           if (!examples.has(h.sk)) examples.set(h.sk, []);
           examples.get(h.sk).push({ lon, lat, home: record });
         }
@@ -33,6 +34,7 @@ function ensureHomeMarket(code) {
       for (const [sk, list] of districts) comparableByDistrict.set(sk, list);
       for (const [sk, list] of examples) nearbyByDistrict.set(sk, list);
       for (const note of doc.notices || []) priceNotices.set(note.id, note);
+      if (code === "sz") brokerQuarterScope = HomeMarket.quarterScope(doc.qPeriod);
       marketCache.set(code, entries);
     }).finally(() => {
       marketPending.delete(code);
@@ -102,7 +104,7 @@ const sampleMenus = {
   room: { auto: "综合", layout: "仅单间挂牌", layout3: "单间 ≥3" },
   estRent: { auto: "综合", direct: "挂牌折算", multi: "折算 ≥3", layout: "同室数", layout3: "同室 ≥3" },
 };
-let datedLeasesOnly = false;
+let datedLeasesOnly = false, quarterOnly = false;
 let saleDays = 0, leaseDays = 0, roomDays = 0;
 const offerViews = new WeakMap();
 let rentalSize = -1, dealSize = -1;
@@ -112,7 +114,11 @@ const roomMap = () => rentMap() && rentLayout === "room";
 const sampleMetric = () => roomMap() ? "room" : !timelineActive && ["resale", "estRent"].includes(metricMode) ? metricMode : "";
 const activeSampleScope = () => sampleScopes[sampleMetric()] || "auto";
 const verifiedScope = (key = activeSampleScope()) => key === "verified" || key === "verified3";
-const saleScope = (key = activeSampleScope()) => verifiedScope(key) || ["deals", "deals3", "observed", "observed3"].includes(key);
+const dealScope = (key = activeSampleScope()) => key === "deals" || key === "deals3";
+const quarterActive = () => quarterOnly && dealScope();
+const quarterLabel = () => quarterActive() ? HomeMarket.saleQuarter.label : "";
+const sampleViewKey = () => activeSampleScope() + (quarterActive() ? "/" + HomeMarket.saleQuarter.key : "");
+const saleScope = (key = activeSampleScope()) => verifiedScope(key) || dealScope(key) || ["observed", "observed3"].includes(key);
 const saleSizeLabel = () => verifiedScope() ? "挂牌面积" :
   activeSampleScope().startsWith("observed") ? "买卖面积" : "成交面积";
 const activeSaleBand = () => saleScope() ? dealSize : -1;
@@ -122,14 +128,14 @@ const offerDays = () => roomMap() ? roomDays : datedFilter() ? leaseDays : verif
 const offerWindowLabel = () => offerDays() ? (roomMap() ? "合租" : rentMap() ? "整租" : "在售") + " · 核对前 " + offerDays() + " 天" : "";
 
 function offersInView(h) {
-  const days = offerDays(), band = activeSaleBand();
-  if (!h || (!days && band < 0)) return h;
+  const days = offerDays(), band = activeSaleBand(), quarterly = quarterActive();
+  if (!h || (!days && !quarterly && band < 0)) return h;
   const kind = roomMap() ? "room" : rentMap() ? "rent" : "ask";
-  const slot = kind + days + "/" + band;
+  const slot = (quarterly ? HomeMarket.saleQuarter.key : kind + days) + "/" + band;
   if (!offerViews.has(h)) offerViews.set(h, new Map());
   const cache = offerViews.get(h);
   if (!cache.has(slot)) {
-    const recent = HomeMarket.forWindow(h, days, kind);
+    const recent = quarterly ? HomeMarket.forSaleQuarter(h) : HomeMarket.forWindow(h, days, kind);
     const filtered = HomeMarket.forSaleBand(recent, band);
     if (days) {
       filtered.windowLabel = offerWindowLabel();
@@ -220,6 +226,7 @@ function setSampleScope(value, preserveDates = false) {
   if (metric === "estRent" && value === "auto" && !preserveDates) datedLeasesOnly = false;
   if (metric === "estRent" && !datedLeasesOnly) leaseDays = 0;
   if (metric === "resale" && !verifiedScope(value)) saleDays = 0;
+  if (metric === "resale" && !dealScope(value)) quarterOnly = false;
   if (metric === "estRent" && !value.startsWith("layout")) rentalSize = -1;
   sampleScopes[metric] = value;
   if (metric === "resale" && !saleScope()) dealSize = -1;
@@ -254,6 +261,23 @@ function syncMarketScope() {
       el.onchange = () => setRentLayout(el.value);
     }
     el.value = rentLayout;
+  }
+  const showQuarter = dealScope();
+  document.getElementById("layerDealTime").hidden = !showQuarter;
+  for (const id of ["dealPeriod", "layerDealPeriod"]) {
+    const field = document.getElementById(id);
+    field.hidden = !showQuarter;
+    if (!showQuarter) continue;
+    if (!field.options.length) {
+      field.add(new Option("全部成交时段", ""));
+      field.add(new Option(HomeMarket.saleQuarter.label, HomeMarket.saleQuarter.key));
+      field.onchange = () => {
+        quarterOnly = field.value === HomeMarket.saleQuarter.key;
+        setSampleScope(activeSampleScope(), true);
+      };
+    }
+    field.value = quarterActive() ? HomeMarket.saleQuarter.key : "";
+    field.classList.toggle("active", quarterActive());
   }
   const deals = saleScope(), sizing = deals || listedRent() && !roomMap();
   const layer = document.getElementById("layerRentalSize");
@@ -307,10 +331,14 @@ function outlineCoverage(view) {
   const ratio = Math.round(100 * samples / outlines);
   const estimated = outlines - samples - unpriced;
   const why = withheld ? "含 " + withheld + " 处单栋、宿舍、专项住房、混合用途或城中村等，缺少适用价格时只显示轮廓。" : "";
+  const duplicates = view.repeatedSamples || [];
+  const names = [...new Set(duplicates.filter(Boolean))];
+  const where = names.length ? "（" + names.slice(0, 3).map(escapeHtml).join("、") + (names.length > 3 ? "等" : "") + "）" : "";
+  const note = duplicates.length ? `<p>同一小区跨多个地块。列表已去掉 ${duplicates.length} 处重复样本${where}，地图保留所有轮廓。</p>` : "";
   return `<div class="outlineStats">
     <b>视野住宅轮廓 · ${outlines} 处</b>
     <p>${samples} 处有样本（${ratio}%），${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${why}</p>
-    <p>轮廓按地块代表点计数。价格列表略去暂无价格的地块、合并同一小区的重复样本，也可能包含仅有坐标的样本。</p>
+    <p>按地块代表点统计轮廓。列表略去暂无价格的地块，按小区去重，也可能包含仅有坐标的样本。</p>${note}
   </div>`;
 }
 
@@ -384,7 +412,9 @@ function paintSampleBreakdown(c, view, items) {
     activeSampleScope() === "auto" ?
       `优先选有日期的报价，再优先用${layout}整套月租。只知道单价时按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算，标“≈”。` :
       `整租单价按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算。选“${layout}月租”可直接看同室数挂牌。` :
-    (saleBandText() ?
+    (quarterActive() ?
+      `仅统计 ${HomeMarket.saleQuarter.start} 至 ${HomeMarket.saleQuarter.end} 的成交${saleBandText() ? "，限 " + saleBandText() : ""}。逐笔记录按签约日期筛选。${brokerQuarterScope || "深圳经纪统计使用该季度的独立汇总。"}各渠道可能只覆盖部分日期，挂牌和租金另列。` :
+      saleBandText() ?
       `只看 ${saleBandText()} 的成交或逐套挂牌，含下限、不含上限。缺少实标面积或可核对面积分组的记录已排除。` :
       pairedView() ?
       "同一小区有成交或逐套出售挂牌，也有标注日期和面积的整租挂牌。两组房源可能不同，单价分别取中位数。" :
@@ -508,14 +538,19 @@ function refreshSampleChoices(items) {
     rentMap() && scope === "auto" ? `${RENT_LAYOUTS[rentLayout].short} ${c.monthly} · 折算 ${c.converted}` :
     rentMap() ? "按 " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡ 折算" :
     pairedView() ? "成交或挂牌 ＋ 整租" :
-    scope === "verified3" ? "挂牌 ≥3 条" : scope === "verified" ? "逐套核对" : scope.startsWith("deals") ? "成交" :
+    scope === "verified3" ? "挂牌 ≥3 条" : scope === "verified" ? "逐套核对" : dealScope(scope) ? (scope === "deals3" ? "成交 ≥3 笔" : "成交") :
       [c.paintedDeals && `成交 ${c.paintedDeals}`, c.paintedOffers && `挂牌 ${c.paintedOffers}`,
         c.direct > c.paintedDeals + c.paintedOffers && `参考 ${c.direct - c.paintedDeals - c.paintedOffers}`]
         .filter(Boolean).join(" · ") || "暂无小区样本";
   const allSamples = sampleFilterOn() || !layerPrefs.estimates;
+  const repeated = footprints?.repeatedSamples?.length;
+  const merged = repeated ? " · 去重 " + repeated + " 处" : "";
+  const separator = rentMap() ? repeated ? "\n" : " · " : c.direct ? "\n主价 · " : "\n";
+  const sparse = !c.small ? "" : pairedView() ? `${c.small} 个仅 1–2 条买卖记录` :
+    (c.small === c.direct ? "均为" : c.small + " 个仅") + (dealScope(scope) ? " 1–2 笔" : " 1–2 条");
   const tally = !c.total ? (footprints?.unpriced ? "当前视野暂无统一价格，展开上方列表核对。" : "当前筛选没有可用样本") :
-    allSamples ? `${c.direct} 个小区 · ${saleBandText() ? saleBandText() + " " : ""}${method}${c.small ? " · " + c.small + (pairedView() ? " 个仅 1–2 条买卖记录" : " 个仅 1–2 条") : ""}` :
-    `列表样本 ${c.direct}/${c.total}${rentMap() ? " · " : c.direct ? "\n主价 · " : "\n"}${method}`;
+    allSamples ? `${c.direct} 个小区 · ${saleBandText() ? saleBandText() + " " : ""}${method}${sparse ? " · " + sparse : ""}` :
+    `列表样本 ${c.direct}/${c.total}${merged}${separator}${method}`;
   summary.textContent = busy ? "正在核对小区成交与租售报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
   if (!blocked && !document.getElementById("sampleBreakdown").hidden) paintSampleBreakdown(c, footprints, items);
 }

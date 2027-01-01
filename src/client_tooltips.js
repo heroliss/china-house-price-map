@@ -96,7 +96,7 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
     '</div>';
 }
 
-const homeTipKey = () => [marketVersion, metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays()].join(":");
+const homeTipKey = () => [marketVersion, metricMode, rentLayout, sampleViewKey(), activeHomeBand(), datedFilter(), offerDays()].join(":");
 function showRichCommunityTooltip(event, ctx) {
   if (!ctx || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "comm", clientX: event.clientX, clientY: event.clientY, ctx };

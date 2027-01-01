@@ -17,7 +17,7 @@ const { refreshFang, refreshRentals } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
-const { buildTransactions } = require("./lib/sz-deals");
+const { buildTransactions, reviewedQuarter } = require("./lib/sz-deals");
 const { previousLeases, confirmLeases } = require("./lib/previous-leases");
 const { stationIndex, stationLeases, stationSales, stationRooms } = require("./lib/station-offers");
 const { collectRooms, separateTenure } = require("./lib/shared-rooms");
@@ -56,6 +56,15 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
     console.log(code, "片区对平", tx.checked, "/", tx.total, "未覆盖", JSON.stringify(tx.missing),
       "未合并的多组同名", tx.skipped.length);
     assert.ok(tx.checked >= tx.total * .95, "分组覆盖不足，保留旧版");
+  }
+  const quarterly = code === "sz" ? files(path.join(folder, "quarter", "open"), /^\d{4}-.*\.json$/) : [];
+  let quarter;
+  if (quarterly.length) {
+    // This is a separate query, with its own end date and area checks.
+    const scope = path.join(folder, "quarter", "districts.json");
+    quarter = reviewedQuarter(quarterly, HomeMarket.saleQuarter, fs.existsSync(scope) ? readJson(scope) : undefined);
+    console.log(code, HomeMarket.saleQuarter.label, "片区对平", quarter.checked, "/", quarter.total,
+      "未覆盖", JSON.stringify(quarter.missing), "未合并的多组同名", quarter.skipped.length);
   }
   const prefix = HomeMarket.listingCode(code);
   const xfl = path.join(folder, "xfl", prefix);
@@ -133,7 +142,11 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
       let salesKey;
       if (salesName !== undefined) {
         salesKey = keyFor(district, salesName);
-        assert.ok(salesName.length >= 3 && salesKey !== key && !sources.has(salesKey) && also.length,
+        // The sales table and the listing can use different parentheses
+        // around the same phase. Both literal spellings remain in the audit.
+        const widthOnly = salesKey === from && salesName !== source &&
+          salesName.replaceAll("（", "(").replaceAll("）", ")") === source;
+        assert.ok(salesName.length >= 3 && salesKey !== key && (widthOnly || !sources.has(salesKey)) && also.length,
           "成交别名与报价别名重复，或缺少补充依据");
         sources.add(salesKey);
       }
@@ -177,8 +190,10 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const rentalPages = path.join(folder, "agency-rentals", code + ".json");
   const agencySales = fs.existsSync(salePages) ? readJson(salePages) : [];
   const agencyRentals = fs.existsSync(rentalPages) ? readJson(rentalPages) : [];
+  const kfangRentals = path.join(folder, "kfang-rentals", code + ".json");
   const offers = collectOffers({ code, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
+    kfangRentals: fs.existsSync(kfangRentals) ? readJson(kfangRentals) : [],
     anjuke, previous, stationRows, stationSales: nearbySales, wuba: rentals("wuba"),
     agencySales, agencyRentals,
     apartments: files(path.join(folder, "stay", code + "-facts")) });
@@ -198,7 +213,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const areaReview = path.join(folder, "review", "agency-area", code + ".json");
   if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
   const addresses = agencyAddresses(code, excluded);
-  return { ...tx, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, guides, saleGuides, villages, programs, uses, aliases, combined };
+  return { ...tx, quarter, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, guides, saleGuides, villages, programs, uses, aliases, combined };
 }
 
 function locateCities(cities, projection) {
@@ -207,7 +222,7 @@ function locateCities(cities, projection) {
     const districts = new Map();
     regions.set(city, districts);
     if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
-    for (const group of [data.records, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
+    for (const group of [data.records, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
       data.programs, data.uses, data.aliases, data.boards, data.trends, data.spellings]) {
       if (!group) continue;
       for (const k of group.keys()) {
@@ -304,7 +319,13 @@ function guardReplacement(old, doc) {
   for (const k of ["observed", "robust", "dated", "shared", "deals", "broker", "contracts", "centanet", "ijSales", "ijRents", "boards", "trends", "listings", "rent", "leases", "layouts", "historic", "saleGuides", "villages", "programs", "uses"]) {
     if (prev[k] && current[k] < prev[k] * .9) throw Error(city + " " + k + "样本数大幅下降，请在独立目录复核");
   }
-  if (old.period && (!doc.period || doc.period.last < old.period.last)) throw Error(city + " 的成交数据日期倒退");
+  const districts = doc.qPeriod?.districts;
+  if (old.qPeriod && districts && !old.qPeriod.districts?.every(d => districts.includes(d))) {
+    throw Error(city + " 的季度统计范围缩小");
+  }
+  for (const key of ["period", "qPeriod"]) {
+    if (old[key] && (!doc[key] || doc[key].last < old[key].last)) throw Error(city + " 的成交数据日期倒退");
+  }
 }
 
 // Keep one canonical encoding for import, verification and publication.
@@ -333,10 +354,10 @@ function importMarkets(folder, output, codes) {
     const notices = [];
     const homes = linkMarket(located.get(city), projection.scale, { ...data, notices });
     const doc = { schema: 1, code, city, osm: date, ...(data.period ? { period: data.period } : {}),
-      ...(notices.length ? { notices } : {}), homes };
+      ...(data.quarter ? { qPeriod: data.quarter.period } : {}), ...(notices.length ? { notices } : {}), homes };
     assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
-    assert.ok(homes.every(h => !h.deal || normalizeCommName(h.name) === normalizeCommName(h.deal.name) ||
-      data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0]), "小区名称冲突");
+    assert.ok(homes.every(h => [h.deal, h.qDeal].every(d => !d || normalizeCommName(h.name) === normalizeCommName(d.name) ||
+      data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0])), "小区名称冲突");
     const file = path.join(output, code + ".json");
     if (fs.existsSync(file)) {
       const old = readJson(file);

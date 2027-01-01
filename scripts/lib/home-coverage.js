@@ -91,12 +91,41 @@ function recentCoverage(homes, days) {
   return result;
 }
 
+const quarterColumns = [
+  ["deals", "全部", "不限面积成交"],
+  ["deals3", "成交<br>≥3", "单一来源成交至少三笔"],
+  ...["&lt;60", "60–<br>90", "90–<br>110", "110–<br>140", "≥140"].map((label, band) =>
+    ["band" + band, label, Market.saleAreas[band] + "成交"]),
+];
+
+function quarterCoverage(homes, qPeriod) {
+  const groups = Object.fromEntries(quarterColumns.map(([key]) => [key, []]));
+  for (const h of homes) {
+    const q = Market.forSaleQuarter(h.qDeal ? { ...h, qPeriod } : h);
+    if (!Market.choose(q, 0, "deals")) continue;
+    groups.deals.push(q);
+    if (Market.choose(q, 0, "deals3")) groups.deals3.push(q);
+    for (let band = 0; band < Market.saleAreas.length; band++) {
+      const subset = Market.forSaleBand(q, band);
+      if (Market.choose(subset, 0, "deals")) groups["band" + band].push(q);
+    }
+  }
+  const result = {};
+  for (const [i, [key]] of quarterColumns.entries()) {
+    const mode = "metric=resale&evidence=" + (key === "deals3" ? "deals3" : "deals") +
+      "&quarter=" + Market.saleQuarter.key + (i >= 2 ? "&saleBand=" + (i - 2) : "");
+    result[key] = groups[key].length;
+    result[key + "Url"] = exampleLink(groups[key], key, mode);
+  }
+  return result;
+}
+
 function cityCoverage(directory = path.join(__dirname, "../../data/home-markets")) {
   return Market.codes.map(code => {
-    const { homes, city } = JSON.parse(fs.readFileSync(path.join(directory, code + ".json"), "utf8"));
+    const { homes, city, qPeriod } = JSON.parse(fs.readFileSync(path.join(directory, code + ".json"), "utf8"));
     if (!/^[\u3400-\u9fff]{2,6}$/.test(city)) throw Error("样本城市名称异常");
     const periods = Object.fromEntries(Market.offerWindows.map(days => [days, recentCoverage(homes, days)]));
-    return { code, city, periods, ...evidenceTotals(homes), saleUrl: exampleView(homes, "sale"),
+    return { code, city, periods, qPeriod, quarter: quarterCoverage(homes, qPeriod), ...evidenceTotals(homes), saleUrl: exampleView(homes, "sale"),
       rentUrl: exampleView(homes, "rent"), pairedUrl: exampleView(homes, "paired"), signedUrl: exampleView(homes, "signed"), roomUrl: exampleView(homes, "room") };
   });
 }
@@ -111,17 +140,19 @@ const allColumns = [
 ];
 const fmt = value => value.toLocaleString("zh-CN");
 function coverageTable(rows, days) {
-  const cols = days ? recentColumns : allColumns;
+  const quarter = days === "quarter";
+  const cols = quarter ? quarterColumns : days ? recentColumns : allColumns;
+  const period = quarter ? Market.saleQuarter.label : days ? "核对前 " + days + " 天" : "全部样本";
   const total = key => rows.reduce((n, r) => n + r[key], 0);
   const cell = (r, [key, , title, link]) => {
     const url = days ? r[key + "Url"] : link && r[link];
     const n = fmt(r[key]);
     if (!url) return `<td>${n}</td>`;
-    const label = r.city + (days ? "核对前" + days + "天" : "") + title + "，" + n + " 个小区，在新窗口查看样例片区";
+    const label = r.city + (days ? period : "") + title + "，" + n + " 个小区，在新窗口查看样例片区";
     return `<td><a href="${url.replaceAll("&", "&amp;")}" aria-label="${label}" target="_blank" rel="noopener">${n}</a></td>`;
   };
-  return `<table>
-    <caption>${days ? "核对前 " + days + " 天" : "全部样本"} · 小区数 · 点表头排序</caption>
+  return `<table${quarter ? ' class="quarterIndex"' : ""}>
+    <caption>${period} · 小区数 · 点表头排序</caption>
     <thead><tr><th scope="col"><button type="button" aria-label="恢复城市顺序">城市</button></th>${cols.map(([, text, title]) =>
       `<th scope="col"><button type="button" aria-label="按${title}的小区数排序">${text}</button></th>`).join("")}</tr></thead>
     <tbody>${rows.map(r => `<tr data-market="${r.code}"><th scope="row">${r.city}</th>${cols.map(col => cell(r, col)).join("")}</tr>`).join("")}</tbody>
@@ -143,6 +174,22 @@ function recentIndex(all, days) {
   </template>`;
 }
 
+function quarterIndex(all) {
+  const rows = all.map(r => ({ code: r.code, city: r.city, ...r.quarter }));
+  const n = k => fmt(rows.reduce((count, r) => count + r[k], 0));
+  const period = Market.saleQuarter;
+  const warning = Market.quarterScope(all.find(r => r.code === "sz")?.qPeriod);
+  return `<template data-index-window="quarter">
+    <div class="indexTotals">
+      <div><b>${n("deals")}</b>有成交的小区<span>不限面积</span></div>
+      <div><b>${n("deals3")}</b>成交 ≥3 笔<span>单一来源</span></div>
+    </div>
+    <p>${period.start} 至 ${period.end}。${warning}面积单位为㎡，例如 60–90 含 60、不含 90。点带下划线的数字，查看对应时段和面积的小区。</p>
+    ${coverageTable(rows, "quarter")}
+    <p>逐笔签约按日期筛选，深圳经纪成交用该季度独立汇总。各来源可能只覆盖部分日期。缺少分组数据只计入不限面积，同一小区可落入多个面积档，各列不能相加。</p>
+  </template>`;
+}
+
 function marketIndex(rows = cityCoverage()) {
   const total = key => rows.reduce((count, r) => count + r[key], 0);
   const rooms = rows.filter(r => r.shared && r.roomUrl).map(r =>
@@ -153,8 +200,9 @@ function marketIndex(rows = cityCoverage()) {
     <summary>${rows.length} 城小区样本 · 按城市查看</summary>
     <div class="indexPeriods" role="group" aria-label="小区样本统计范围">
       <button type="button" data-index-days="0" aria-pressed="true">全部样本</button>
-      <button type="button" data-index-days="90" aria-pressed="false">挂牌 90 天</button>
-      <button type="button" data-index-days="30" aria-pressed="false">挂牌 30 天</button>
+      <button type="button" data-index-days="90" aria-pressed="false">挂牌 <span>90 天</span></button>
+      <button type="button" data-index-days="30" aria-pressed="false">挂牌 <span>30 天</span></button>
+      <button type="button" data-index-days="quarter" aria-pressed="false">季度成交</button>
     </div>
     <div class="indexResults">
     <div class="indexTotals">
@@ -169,8 +217,9 @@ function marketIndex(rows = cityCoverage()) {
     ${total("signed") ? `<p>另有 ${fmt(total("signed"))} 个小区可查我爱我家租赁签约，整租或合租未标明。按室数单列，不计入整租统计和估算。</p><p class="signedLinks">${leases}</p>` : ""}
     </div>
     ${Market.offerWindows.map(days => recentIndex(rows, days)).join("")}
+    ${quarterIndex(rows)}
     <p>同一套房可能在多处发布。条数不等于独立房源数。小区数受可公开核对的记录和地图边界影响，不能用来比较城市之间的房源量。</p>
   </details>`;
 }
 
-module.exports = { evidenceTotals, exampleView, recentCoverage, cityCoverage, marketIndex };
+module.exports = { evidenceTotals, exampleView, recentCoverage, quarterCoverage, cityCoverage, marketIndex };

@@ -191,3 +191,24 @@ test("天津无套数的站点出售列表只收明确私产，拒绝混入公�
     result.replace("<h1>", "共找到1套<h1>"), result + result,
   ]) assert.throws(() => read(bad));
 });
+
+test("站点挂牌兼容有套数的一级标题，检索名、排序和唯一结果区必须一致", () => {
+  const sale = { ...source, code: "nanjing", station: "迈皋桥", url: "https://nj.5i5j.com/ershoufang/subway/ss823/" };
+  const body = forSale.replace("北京15", "南京地铁1").replaceAll("望京", "迈皋桥").replaceAll("h2>", "h1>");
+  const read = html => reviewPages([sale], () => html).out.get("agency-station-sales/nanjing.json")[0];
+  const expected = [["迈皋桥", "核对花园", "2026-11-15", 2, 80, 50000, 400]];
+  assert.deepEqual(read(body).rows, expected);
+  assert.deepEqual(read(body.replace("<h1>迈皋桥", "<h1>迈皋桥普通住宅")).rows, expected);
+  for (const invalid of [
+    body.replace("<h1>迈皋桥", "<h1>另一站"), body + body, body.replace("共找到3套", ""),
+    body.replace("默认排序 总价", "总价"), body.replace("最新发布", "最新发布 为您推荐"),
+    body.replace("2026-11-15", "3个月前发布"), body.replace("迈皋桥普通", "另一区普通"),
+  ]) assert.throws(() => read(invalid));
+});
+
+test("站点整租推荐区的明确报价也不能移到主列表", () => {
+  for (const header of ["为您推荐", "相似房源", "没有找到符合条件"]) {
+    assert.throws(() => page(title + header + card));
+    assert.equal(page(title + card + header + card.replace("3500", "4200")).rows.length, 1);
+  }
+});

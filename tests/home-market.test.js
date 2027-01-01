@@ -7,9 +7,9 @@ const Market = require("../src/market_math");
 const { normalizeCommName, reviewedHomeName } = require("../src/community_math");
 const { offerPage, apartmentOffer, saleProof, celineOffers } = require("../scripts/lib/home-offers");
 const { collectOffers, districtKey, boardPrices, trendPrices, anjukeListing, fangListing, selectLeases, linkMarket, keyFor, summarize, summarizeLeases, historicGuides, publicationGuides } = require("../scripts/lib/home-samples");
-const { verifyStats, buildTransactions, restoreGroups, spellingSubset } = require("../scripts/lib/sz-deals");
+const { verifyStats, reviewedQuarter, buildTransactions, restoreGroups, spellingSubset } = require("../scripts/lib/sz-deals");
 const { assertPublicFields } = require("../scripts/lib/verify-home-markets");
-const { collect, splitPeriod, readReply } = require("../scripts/collect-sz-sales");
+const { collect, splitPeriod, readReply, httpFailure } = require("../scripts/collect-sz-sales");
 const { reviewPages } = require("../scripts/review-home-pages");
 const { agencyRecords, agencyAddresses } = require("../scripts/lib/agency-records");
 const { evidenceTotals, exampleView } = require("../scripts/lib/home-coverage");
@@ -1036,7 +1036,13 @@ test("中原成交逐笔折合，重复分页与片区页只计一次，跨平�
     value: 60000, count: 3, meanArea: 86.7, first: "2026-01-15", last: end, at: end, bands: [
       { band: 1, count: 2, value: 57500, first: "2026-01-15", last: end, meanArea: 80, page: 2, slug: "shekou" },
       { band: 2, count: 1, value: 66000, first: "2026-12-01", last: "2026-12-01", meanArea: 100, page: 2, slug: "shekou" },
-    ] });
+    ], quarter: {
+      name: community, zone: plate, at: end, slug: "shekou", page: 2, count: 2, value: 63000,
+      meanArea: 90, first: "2026-12-01", last: end, bands: [
+        { band: 1, count: 1, value: 60000, first: end, last: end, meanArea: 80, page: 2, slug: "shekou" },
+        { band: 2, count: 1, value: 66000, first: "2026-12-01", last: "2026-12-01", meanArea: 100, page: 2, slug: "shekou" },
+      ],
+    } });
   assert.equal(centanetSales([first]).get(key).value, 63000);
   const filtered = { ...info, source: "shekou", zone: plate, rows: [a], option: "p2h2" };
   const byRooms = { ...filtered, option: "h2" };
@@ -1062,6 +1068,22 @@ test("中原成交逐笔折合，重复分页与片区页只计一次，跨平�
   const doc = { schema: 1, code: "sz", city: "深圳", osm: end, homes: [{ sk: "深圳|南山", ids: [13], name: community, centanet }] };
   assertPublicFields(doc);
   assert.ok(Market.valid(doc, "sz", "深圳"));
+  const quarter = Market.forSaleQuarter(doc.homes[0]);
+  assert.equal(Market.choose(quarter, 63000, "deals"), "centanet");
+  assert.equal(Market.choose(quarter, 63000, "deals3"), null);
+  assert.equal(Market.forSaleBand(quarter, 1).centanet.value, 60000);
+  assert.equal(Market.forSaleBand(doc.homes[0], 1).centanet.value, 57500);
+  for (const change of [
+    { first: "2026-09-30" }, { count: 3 }, { zone: "另一片区" }, { at: "2026-12-31" }, { name: "另一小区" },
+    { bands: [centanet.bands[0], centanet.quarter.bands[1]] }, { quarter: {} }, { page: 0 },
+  ]) {
+    const bad = structuredClone(doc);
+    Object.assign(bad.homes[0].centanet.quarter, change);
+    assert.equal(Market.valid(bad, "sz", "深圳"), false);
+  }
+  const extra = structuredClone(doc);
+  extra.homes[0].centanet.quarter.bands[0].notes = "unpublished";
+  assert.throws(() => assertPublicFields(extra));
   for (const patch of [{ slug: "../bad" }, { page: "3" }, { count: 1 }, { last: "2026-12-31" }]) {
     assert.equal(Market.validCentanet({ ...centanet, ...patch }, "sz"), false);
   }
@@ -1484,6 +1506,43 @@ test("逐笔签约详情须有可见总价与匹配的头部，跨页面按日�
   assert.throws(() => parse(html, { ...row, area: 65 }));
 });
 
+test("跨片区只采纳各区都能逐字段印证的单笔签约，不带入同页其他交易", () => {
+  const one = { ...block, zone: "乙片区", id: "EX_3158678", prices: [signature] };
+  const next = { ...one, id: "EX_3158679", prices: [{ ...signature, date: "2026-08-02" }] };
+  const linked = (...pages) => contractBlocks(pages, "sz").get(keyFor(district, community));
+  for (const pages of [[block, one, next], [next, one, block]]) {
+    const r = linked(...pages);
+    assert.equal(r.id, one.id);
+    assert.equal(r.count, 1);
+    assert.equal(r.first, signature.date);
+    assert.equal(r.last, signature.date);
+    assert.equal(r.more, undefined);
+    assert.ok(Market.validContract(r, "sz"));
+  }
+  assert.equal(linked(block, next), undefined);
+  assert.equal(linked(block, one, { ...block, zone: "丙片区", id: "3_123456788", prices: block.prices.slice(1) }), undefined);
+  assert.equal(linked({ ...block, prices: [{ ...signature, rooms: undefined }] }, one), undefined);
+  for (const patch of [{ rooms: 3 }, { total: 360.1 }, { date: "2026-03-02" }, { area: 80.01 }, { unit: 45001 }]) {
+    assert.equal(linked(block, { ...one, prices: [{ ...signature, ...patch }] }), undefined);
+  }
+  assert.equal(linked(block, { ...one, name: "示例花园" }), undefined);
+  assert.equal(linked(block, one, { ...block, id: "3_123456789", name: "示例花园二期" }), undefined);
+});
+
+test("相同签约日期面积和单价不能掩盖户型或总价冲突", () => {
+  const one = { ...block, id: "EX_3158680", prices: [signature] };
+  const next = { ...one, id: "EX_3158681", prices: [block.prices[1]] };
+  for (const patch of [{ rooms: 3 }, { total: 359.9 }]) {
+    const bad = { ...one, id: "EX_3158682", prices: [{ ...signature, ...patch }] };
+    for (const pages of [[bad, one, block], [one, block, bad]]) {
+      assert.equal(contractBlocks(pages, "sz").size, 0);
+      const r = contractBlocks([...pages, next], "sz").get(keyFor(district, community));
+      assert.equal(r.count, 1);
+      assert.equal(r.id, next.id);
+    }
+  }
+});
+
 test("跨分期共用的签约列表整组隔离，不能把两次抓取的差集当成分期独有成交", () => {
   const name = keyFor(district, community);
   const mixed = { ...block, id: "8_123456799", name: "示例花园二期", prices: [block.prices[0]] };
@@ -1904,4 +1963,67 @@ test("太原的街道前缀逐个绑定地块，重名、真实同名地块和�
   assert.throws(() => agencyAddresses(city, new Set(), [{ ...entry, evidence: [] }]), /依据/);
   price.ijRents[0].name = "滨河路住宅苑二期";
   assert.equal(linkMarket([main], 111, market).length, 0);
+});
+
+test("经纪年度统计不能伪装成季度成交，独立窗口可有不同的最后一日", () => {
+  const deal = { name: community, count: 4, value: 63000, channels: 2, meanArea: 88 };
+  const period = { start: "2026-01-01", end: "2026-12-30", last: "2026-12-21" };
+  const qPeriod = { start: "2026-10-01", end: "2026-12-31", last: "2026-12-26" };
+  const home = { name: community, sk: "深圳|南山", ids: [233], deal };
+  const base = { schema: 1, osm: "2026-12-29", city: "深圳", code: "sz", period };
+  assert.equal(Market.forSaleQuarter({ ...home, period }).deal, undefined);
+  const qDeal = { ...deal, count: 2, value: 61000 };
+  const doc = { ...base, qPeriod, homes: [{ ...home, qDeal }] };
+  assertPublicFields(doc);
+  assert.ok(Market.valid(doc, "sz", "深圳"));
+  const filtered = Market.forSaleQuarter({ ...doc.homes[0], period, qPeriod });
+  assert.equal(filtered.deal.value, 61000);
+  assert.equal(filtered.period.last, "2026-12-26");
+  assert.equal(Market.forSaleBand(filtered, 1).deal, undefined);
+  assert.equal(Market.choose(filtered, null, "deals3"), null);
+  assert.equal(home.deal.value, 63000);
+  for (const changed of [undefined, period, { ...qPeriod, last: "2027-01-01" }, { ...qPeriod, start: "2026-10-02" }]) {
+    assert.equal(Market.valid({ ...doc, qPeriod: changed }, "sz", "深圳"), false);
+  }
+  assert.equal(Market.inWindow("2027-01-02", "2027-01-01", 30), false);
+  assert.equal(Market.inWindow("2026-12-02", "2027-01-01", 30), true);
+  assert.equal(Market.inWindow("2026-12-01", "2027-01-01", 30), false);
+});
+
+test("季度只按声明的区域发布，不以缺页缩小范围或跳过未对平的有名片区", () => {
+  const add = (doc, part = plate) => {
+    const r = structuredClone(doc);
+    const row = { ...r.rows[0], district: "福田" };
+    if (row.plate) row.plate = part;
+    r.rows.push(row);
+    r.total_groups++;
+    return r;
+  };
+  const pages = [add(region[0]), add(region[1]), full];
+  assert.throws(() => reviewedQuarter(pages, period), /不足/);
+  assert.throws(() => reviewedQuarter(pages, period, ["南山", "福田"]), /仍有片区/);
+  for (const list of [[], ["南山", "南山"], ["南山区"], null]) {
+    assert.throws(() => reviewedQuarter(pages, period, list), /区名/);
+  }
+  const q = reviewedQuarter(pages, period, ["南山"]);
+  assert.equal(q.checked, 5);
+  assert.equal(q.total, 5);
+  assert.deepEqual(q.period.districts, ["南山"]);
+  const other = structuredClone(full);
+  other.filters.district = "福田";
+  other.rows.forEach(t => { t.district = "福田"; });
+  const both = pages.concat(other);
+  assert.equal(reviewedQuarter(both, period).records.size, 4);
+  const selected = reviewedQuarter(both, period, ["福田"]);
+  assert.deepEqual([...selected.records.keys()], ["福田|示例花园1期", "福田|公寓2期"]);
+  const missing = [add(region[0]), add(region[1], "未知片区"), full];
+  assert.throws(() => reviewedQuarter(missing, period, ["南山", "福田"]), /不足/);
+});
+
+test("汇总服务限流时保留安全的等待提示，不复述响应内容", () => {
+  const message = value => httpFailure({ status: 429, headers: new Headers({ "Retry-After": value }) }).message;
+  assert.match(message("120"), /HTTP 429，至少等待 120 秒/);
+  assert.match(message("Sat, 02 Jan 2027 12:00:00 GMT"), /2027-01-02T12:00:00/);
+  assert.doesNotMatch(message("bad-value"), /bad-value/);
+  assert.match(httpFailure({ status: 502 }).message, /停止本轮，不自动重试/);
 });

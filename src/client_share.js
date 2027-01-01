@@ -13,6 +13,7 @@ function publicMapUrl(includeStops) {
     q.set("signed", "1");
     if (signedRooms.value) q.set("signedRooms", signedRooms.value);
   }
+  if (quarterActive()) q.set("quarter", HomeMarket.saleQuarter.key);
   if (offerDays()) q.set("days", String(offerDays()));
   if (activeSaleBand() >= 0) q.set("saleBand", String(activeSaleBand()));
   if (activeRentalBand() >= 0) q.set("rentBand", String(activeRentalBand()));
@@ -91,7 +92,7 @@ function previewViewportLink() {
     METRIC_CONFIGS[metricMode].short,
     activeSampleScope() === "auto" ? "" : sampleMenus[sampleMetric()]?.[activeSampleScope()],
     metricMode === "estRent" ? RENT_LAYOUTS[rentLayout].short : "", rentalBandText() || saleBandText(),
-    offerWindowLabel() || (datedFilter() ? "仅有房源日期" : ""), ruleSummary(),
+    quarterLabel() || offerWindowLabel() || (datedFilter() ? "仅有房源日期" : ""), ruleSummary(),
   ].filter(Boolean).join(" · ");
   const output = scoutNode("viewShareUrl"), copy = scoutNode("copyViewShare");
   const lock = scoutNode("viewShareLock"), check = lock.querySelector("input");
@@ -146,6 +147,10 @@ async function openSharedView() {
   const days = HomeMarket.offerWindows.find(n => String(n) === q.get("days")) || 0;
   leaseDays = datedLeasesOnly ? days : 0;
   saleDays = metric === "resale" && verifiedScope(scope) ? days : 0;
+  quarterOnly = metric === "resale" && dealScope(scope) && q.get("quarter") === HomeMarket.saleQuarter.key;
+  if (metric === "resale" && dealScope(scope) && q.has("quarter") && !quarterOnly) {
+    showToast("该季度暂不可用，已显示全部成交时段");
+  }
   const saleSize = q.get("saleBand");
   dealSize = metric === "resale" && saleScope(scope) &&
     /^[0-4]$/.test(saleSize) ? Number(saleSize) : -1;
@@ -283,7 +288,7 @@ function exportParcelCsv() {
   const data = [["省份", "城市", "区域", "小区", "板块参考", label + "(" + cfg.unit + ")", "当前数值是否估算",
     "二手参考(元/㎡)", "二手价格依据", "平台原始单价(元/㎡)", "小区样本快照日", "所属区域采集日",
     "地块来源", "开放地图许可", "本次范围", "平台样本来源", "2公里内同区参考样本数", "最近样本约距(米)", "2公里内板块参考点数", "售价估算依据", "另按周边挂牌估算(元/㎡)", "另按周边挂牌估算的小区数",
-    "挂牌日期筛选", "挂牌回溯截止日", "二手来源", "二手样本数", "二手样本期间", "买卖面积筛选", "公开成交中位数(元/㎡)", "公开成交笔数", "公开成交期间", "公开成交来源", "成交平均面积(㎡)",
+    "挂牌日期筛选", "挂牌回溯截止日", "二手来源", "二手样本数", "二手样本期间", "成交时段筛选", "买卖面积筛选", "公开成交中位数(元/㎡)", "公开成交笔数", "公开成交期间", "公开成交来源", "成交平均面积(㎡)",
     "成交小区原名", "仅采用单组统计的片区", "其他写法未合并笔数",
     ...HomeMarket.saleAreas.flatMap(label => [label + "成交中位数(元/㎡)", label + "成交笔数"]),
     "平台签约中位数(元/㎡)", "平台签约笔数", "签约日期范围", "签约平均面积(㎡)", "签约小区原名", "签约核对日", "签约来源", "签约页面",
@@ -335,7 +340,7 @@ function exportParcelCsv() {
       priceLink(rec, sample), rec?.evidence?.samples, rec?.evidence?.nearest, rec?.evidence?.boards,
       localBasis(rec?.evidence), rec?.evidence?.listing?.price, rec?.evidence?.listing?.samples,
       h?.windowLabel, h?.windowEnd, priceChannel(row.pin ? row : rec), h?.[row.priceSource]?.count, saleDate(rec) || publicSampleDate(sample),
-      saleBandText() || "不限", deal?.value, deal?.count, deal ? h.period.start + " 至 " + h.period.last : "", deal ? "open深楼市（星房谈） " + openSalesLink + " · 口径 " + openSalesScope : "", deal?.meanArea,
+      quarterLabel() || "不限", saleBandText() || "不限", deal?.value, deal?.count, deal ? h.period.start + " 至 " + h.period.last : "", deal ? "open深楼市（星房谈） " + openSalesLink + " · 口径 " + openSalesScope + (h.period?.districts ? " · " + HomeMarket.quarterScope(h.period) : "") : "", deal?.meanArea,
       deal?.name, deal?.partialPlate, deal?.omitted,
       ...HomeMarket.saleAreas.flatMap((_, i) => {
         const band = deal?.bands?.find(t => t.band === i);

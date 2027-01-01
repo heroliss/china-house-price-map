@@ -241,4 +241,31 @@ function buildTransactions(data, period) {
   return { period: { start, end, last: periodEnd }, records, spellings, missing, skipped, checked: total(complete), total: total(zones.rows) };
 }
 
-module.exports = { bandGroup, bandNumber, buildTransactions, spellingSubset, restoreGroups, verifyStats, validDay };
+// The release window must be declared before importing. Never silently
+// shrink a city query when a request fails. A named regional edition must
+// reproduce every named plate, as well as >=95% of its district totals.
+function reviewedQuarter(docs, window, districts) {
+  const tx = buildTransactions(docs, window);
+  if (districts !== undefined) {
+    const all = docs.find(d => groupsOf(d) === "district" && !d.filters.district &&
+      !d.filters.plate && !d.filters.q && d.filters.date_from === window.start &&
+      d.filters.date_to === window.end && d.total_groups === d.rows.length);
+    assert.ok(Array.isArray(districts) && districts.length && districts.every(name =>
+      /^[\u3400-\u9fff]{2,4}$/.test(name) && name !== "未分区" && all.rows.some(t => t.district === name)) &&
+      new Set(districts).size === districts.length, "季度核对区名无效、重复或没有区级汇总");
+    const includes = k => districts.includes(k.split("|")[0]);
+    tx.total = total(all.rows.filter(t => districts.includes(t.district)));
+    tx.missing = tx.missing.filter(([d]) => districts.includes(d));
+    assert.ok(tx.missing.every(([, plate]) => plate === "未知片区"), "所选区仍有片区未核对");
+    tx.checked = tx.total - tx.missing.reduce((sum, a) => sum + a[2], 0);
+    for (const index of [tx.records, tx.spellings]) {
+      for (const key of index.keys()) if (!includes(key)) index.delete(key);
+    }
+    tx.skipped = tx.skipped.filter(includes);
+    tx.period.districts = [...districts];
+  }
+  assert.ok(tx.checked >= tx.total * .95, "季度成交片区对平不足，保留旧版");
+  return tx;
+}
+
+module.exports = { reviewedQuarter, bandGroup, bandNumber, buildTransactions, spellingSubset, restoreGroups, verifyStats, validDay };

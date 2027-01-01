@@ -246,7 +246,7 @@ function refreshCompoundPaint() {
   if (!renderedCompoundsByKey.size) return;
   const cfg = activeColorConfig();
   const active = selectedMicroCompound?.key || "";
-  const key = [metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, timelineActive && tlIndex, timelineActive && tlMode, layerPrefs.stepped,
+  const key = [metricMode, rentLayout, sampleViewKey(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, timelineActive && tlIndex, timelineActive && tlMode, layerPrefs.stepped,
     cfg.isDynamic, cfg.breaks.join(","), cfg.colors.join(","), active].join(":");
   if (key === lastParcelPaint) return;
   lastParcelPaint = key;
@@ -267,7 +267,7 @@ function parcelDistrictVersion() {
 }
 
 function parcelDataVersion(distVer = parcelDistrictVersion()) {
-  return `${marketVersion}:${activeSampleScope()}:${activeSaleBand()}:${offerDays()}:${microDataVersion}:${fangNormVersion}:${Boolean(streetPlatesCache)}:${distVer}`;
+  return `${marketVersion}:${sampleViewKey()}:${activeSaleBand()}:${offerDays()}:${microDataVersion}:${fangNormVersion}:${Boolean(streetPlatesCache)}:${distVer}`;
 }
 
 function renderMicroFootprintsAndPois(sharedBoxes = null) {

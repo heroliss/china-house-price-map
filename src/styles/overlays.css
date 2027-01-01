@@ -127,6 +127,7 @@
   flex: 1; padding: 5px 2px; min-height: 33px; font-size: 13px; line-height: 1.25;
   border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ink-secondary);
 }
+.indexPeriods button span { display: inline-block; white-space: nowrap; }
 .indexPeriods button:hover { background: var(--bg-hover); }
 .indexPeriods [aria-pressed="true"] {
   background: var(--bg-panel); color: var(--brand-ink); border-color: var(--brand); font-weight: 700;
@@ -165,7 +166,8 @@
 #marketIndex tfoot { font-weight: 700; }
 @media (max-width: 420px) {
   #marketIndex table { font-size: 12px; }
-  .indexPeriods button { min-height: 37px; font-size: 12px; }
+  #marketIndex .quarterIndex a { min-width: 26px; }
+  .indexPeriods button { min-height: 37px; font-size: 12px; padding-inline: 0; }
   #marketIndex :is(th, td) { padding-inline: 1px; }
 }
 #estimateReport table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }

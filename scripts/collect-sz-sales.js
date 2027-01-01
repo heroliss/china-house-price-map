@@ -28,6 +28,20 @@ function readReply(text, id) {
   return verifyStats(json.result.structuredContent);
 }
 
+// The public pool and the per-address budget are independent. Surface only
+// Retry-After, never echo the upstream body or attempt an automatic retry.
+function httpFailure({ status, headers }) {
+  const raw = headers?.get("retry-after") || "";
+  let hint = "";
+  if (status === 429 || status === 503) {
+    if (/^\d{1,7}$/.test(raw)) hint = "，至少等待 " + raw + " 秒";
+    else if (raw.endsWith(" GMT") && Number.isFinite(Date.parse(raw))) {
+      hint = "，最早恢复时间 " + new Date(raw).toISOString();
+    }
+  }
+  return new Error("open深楼市返回 HTTP " + status + hint + "，停止本轮，不自动重试");
+}
+
 async function request(args, id) {
   const body = JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call",
     params: { name: "sz_stats_aggregate", arguments: args } });
@@ -36,7 +50,7 @@ async function request(args, id) {
     headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json",
       "User-Agent": "ChinaHousePriceMap/1.0 (+https://github.com/heroliss/china-house-price-map)" },
   });
-  if (!res.ok) throw Error("open深楼市返回 HTTP " + res.status + "，停止本轮");
+  if (!res.ok) throw httpFailure(res);
   return readReply(await res.text(), id);
 }
 
@@ -169,4 +183,4 @@ if (require.main === module) {
   }).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
-module.exports = { checkPlan, collect, readReply, splitPeriod };
+module.exports = { httpFailure, checkPlan, collect, readReply, splitPeriod };

@@ -90,7 +90,7 @@ function renderLocalDirectory() {
     if ((sort === "samples" || sort === "count") && a.rank !== b.rank) return b.rank - a.rank;
     return a.distance - b.distance;
   });
-  const signature = [sort, rulesForLink(), metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), timelineActive && tlIndex, ...items.map(s => s.key)].join("|");
+  const signature = [sort, rulesForLink(), metricMode, rentLayout, sampleViewKey(), activeHomeBand(), datedFilter(), offerDays(), timelineActive && tlIndex, ...items.map(s => s.key)].join("|");
   if (signature !== directorySignature) {
     directorySignature = signature;
     directoryPage = 0;

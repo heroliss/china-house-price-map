@@ -29,7 +29,7 @@ let commuteRingMode = "auto"; // "auto" | "micro" | "street" | "urban" | "metro"
 let commuteFreeClick = true;
 let draggingCommutePin = false;
 let lastResolvedCommuteTierKey = "";
-const commutePanelKey = tier => [tier.key, userIntent, rentLayout, activeSampleScope(), activeRentalBand(), datedFilter(), offerDays(), marketVersion, microDataVersion, fangNormVersion].join(":");
+const commutePanelKey = tier => [tier.key, userIntent, rentLayout, sampleViewKey(), activeRentalBand(), datedFilter(), offerDays(), marketVersion, microDataVersion, fangNormVersion].join(":");
 
 function syncCommuteTitleBadge(tier) {
   const titleEl = document.getElementById("radiusTitleSpan");

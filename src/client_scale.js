@@ -474,7 +474,7 @@ function updateViewportAdaptiveScale(force = false) {
   }
 
   const tier = state.scale >= osmThreshold() && parcelSamples(visibleContentBounds()).length ? "micro" : state.scale >= MAP_ZOOM.streets ? "street" : "dist";
-  const metricSig = [metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), timelineActive ? tlIndex + tlMode : "", layerPrefs.estimates, layerPrefs.regional, tier].join(":");
+  const metricSig = [metricMode, rentLayout, sampleViewKey(), activeHomeBand(), datedFilter(), offerDays(), timelineActive ? tlIndex + tlMode : "", layerPrefs.estimates, layerPrefs.regional, tier].join(":");
   if (!force && !layerPrefs.stability && tier !== "micro" && colorScaleMode === "auto" && lastAutoScaleRange && lastAutoScaleRange.tier === tier && lastAutoScaleRange.metricSig === metricSig && dynamicColorCfg?._baseRef === base) {
     const prevSpan = Math.max(minS, lastAutoScaleRange.hi - lastAutoScaleRange.lo);
     if (Math.abs(lo - lastAutoScaleRange.lo) < prevSpan * 0.065 && Math.abs(hi - lastAutoScaleRange.hi) < prevSpan * 0.065) {

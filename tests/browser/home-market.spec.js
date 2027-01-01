@@ -64,6 +64,14 @@ test("地块摘要分开逐套记录与平台参考，快捷入口按相应口�
     expect(before[0]).toBeGreaterThan(160);
     await expect(check).toHaveText((renting ? "有日期的挂牌 " : "成交或逐套挂牌 ") + before[0]);
     await expect(p.locator("#parcelRest")).toHaveText((renting ? "* 未标日期 " : "仅平台参考 ") + before[1]);
+    if (renting) {
+      const repeated = await p.evaluate(() => visibleParcels().repeatedSamples);
+      expect(repeated).toContain("深铁·熙府");
+      await expect(p.locator("#sampleSummary")).toContainText("去重 " + repeated.length + " 处");
+      await p.locator("#sampleStats").click();
+      await expect(p.locator("#sampleBreakdown .outlineStats")).toContainText("深铁·熙府");
+      await p.locator("#sampleStats").click();
+    }
     await check.press("Enter");
     await expect(p.locator("#parcelEvidence")).toBeHidden();
     await expect(p.locator(renting ? "#datedOnly" : '#sampleChoices [data-home-scope="direct"]')).toBeFocused();
@@ -1436,6 +1444,70 @@ test("我爱我家成交与签约租金来自不同页面，出售地图、导�
   }
 });
 
+test("季度成交目录与地图使用同一份分组，面积和条数可叠加，链接与导出一致", async ({ app: p }) => {
+  const { homes, qPeriod } = require("../../data/home-markets/sz.json");
+  const { quarterCoverage } = require("../../scripts/lib/home-coverage");
+  const { saleQuarter } = require("../../src/market_math");
+  const q = quarterCoverage(homes, qPeriod);
+  await p.setViewportSize({ width: 320, height: 640 });
+  await p.goto("/");
+  await p.locator("#toggleDisplay").click();
+  await p.locator("#marketIndexBtn").click();
+  const box = p.locator("#marketIndex");
+  await box.locator('[data-index-days="quarter"]').click();
+  const cells = box.locator('tr[data-market="sz"] td');
+  const keys = ["deals", "deals3", "band0", "band1", "band2", "band3", "band4"];
+  expect(await cells.evaluateAll(ds => ds.map(d => Number(d.textContent.replaceAll(",", ""))))).toEqual(keys.map(k => q[k]));
+  expect(await p.locator("#mapGuide .guideBody").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+  const href = await cells.nth(3).locator("a").getAttribute("href");
+  await p.setViewportSize({ width: 1400, height: 840 });
+  await ready(p, "/" + href);
+  const period = p.locator("#dealPeriod"), size = p.locator("#saleSize");
+  await expect(period).toHaveValue(saleQuarter.key);
+  await expect(size).toHaveValue("1");
+  const actual = () => p.evaluate(() => directoryItems.map(t =>
+    [t.market.ids[0], t.priceSource, t.value, t.market[t.priceSource].count]).sort((a, b) => a[0] - b[0]));
+  const selected = await actual();
+  expect(selected.length).toBeGreaterThan(0);
+  for (const [id, source, value, count] of selected) {
+    const h = homes.find(x => x.ids[0] === id);
+    const g = source === "deal" ? h.qDeal : h[source].quarter || h[source];
+    if (source !== "deal") {
+      expect(g.first >= saleQuarter.start && g.last <= saleQuarter.end).toBe(true);
+    }
+    const row = g.singleBand === 1 ? g : g.bands.find(t => t.band === 1);
+    expect([value, count]).toEqual([row.value, row.count]);
+  }
+  const csv = await exportList(p);
+  expect(csv).toHaveLength(selected.length);
+  expect(csv.every(t => t["成交时段筛选"] === saleQuarter.label && t["买卖面积筛选"] === "60–90㎡" &&
+    (!t["公开成交笔数"] || t["公开成交期间"] === qPeriod.start + " 至 " + qPeriod.last))).toBe(true);
+  await choose(p, "deals3");
+  await expect.poll(actual).toEqual(selected.filter(t => t[3] >= 3));
+  await choose(p, "deals");
+  await expect.poll(actual).toEqual(selected);
+  const link = await viewLink(p);
+  expect(new URL(link).searchParams.get("quarter")).toBe(saleQuarter.key);
+  await ready(p, link);
+  await expect.poll(actual).toEqual(selected);
+  await p.locator("#directoryEntries .localEntry").first().click();
+  const card = p.locator("#focusedCommunity");
+  await expect(card.locator(".offerWindow").first()).toContainText(saleQuarter.label);
+  await expect(card.locator(".quarterInfo")).toHaveCount(0);
+  const neighbor = card.locator(".nearHomes a[href*='osm=']").first();
+  await expect(neighbor).toHaveAttribute("href", /quarter=2026Q4/);
+  await expect(neighbor).toHaveAttribute("href", /saleBand=1/);
+  await card.locator("#toggleHomeCompare").click();
+  expect(await p.evaluate(() => comparedHomeRows().some(t => t[0] === "成交时段"))).toBe(true);
+  await ready(p, link.replace("quarter=" + saleQuarter.key, "quarter=2026Q9"));
+  await expect(period).toHaveValue("");
+  await period.selectOption(saleQuarter.key);
+  await expect.poll(actual).toEqual(selected);
+  await choose(p, "auto");
+  await expect(period).toBeHidden();
+  expect(await p.evaluate(() => publicMapUrl(false).searchParams.has("quarter"))).toBe(false);
+});
+
 test("成交按实际面积分档，跨来源选价、笔数门槛、附近示例和分享保持同一档", async ({ app: p }) => {
   await ready(p);
   await choose(p, "deals");
@@ -1947,4 +2019,60 @@ test("逐套挂牌示例区分房源单价和面积档中位数，双页挂牌�
       }
     }
   }
+});
+
+function sampleLink(h, metric) {
+  const { wgs84ToGcj02Coord } = require("../../src/xiaoqu_parser");
+  const [lng, lat] = wgs84ToGcj02Coord(...h.center.map(x => x / 1e5));
+  const district = h.sk.split("|")[1];
+  const region = encodeURIComponent("深圳市|" + district + (district.endsWith("区") ? "" : "区"));
+  return `/?lng=${lng}&lat=${lat}&z=1280&region=${region}&metric=${metric}&osm=${h.ids[0]}`;
+}
+
+test("看房网整租能回查原房源，未标日期的整租不进入近期筛选", async ({ app: p }) => {
+  const { homes } = require("../../data/home-markets/sz.json");
+  const pick = homes.find(h => h.center && h.ids.length === 1 && h.rent?.kfang &&
+    Object.keys(h.layouts || {}).length === 1);
+  expect(pick).toBeDefined();
+  await p.setViewportSize({ width: 320, height: 680 });
+  await ready(p, sampleLink(pick, "estRent"));
+  const box = p.locator("#focusedCommunity .rentOffer .leaseExample").first();
+  await expect(box).toContainText("看房网");
+  await expect(box).toContainText("未标上架日");
+  await expect(box.locator("a")).toHaveAttribute("href", "https://m.kfang.com/sz/zufang/" + pick.rent.example.id + ".html");
+  expect(await box.evaluate(t => t.scrollWidth - t.clientWidth)).toBeLessThan(2);
+  expect(await p.evaluate(() => HomeMarket.hasDates(selectedMicroCompound.market.rent))).toBe(false);
+  // A region URL without a parcel opens the district card, which replaces
+  // the viewport list. Keep only the zoom and position for these two checks.
+  const area = new URL(sampleLink(pick, "estRent"), p.url());
+  area.searchParams.delete("region");
+  area.searchParams.delete("osm");
+  await ready(p, area + "&evidence=direct");
+  expect(await p.evaluate(id => directoryItems.some(t => t.market?.ids?.includes(id)), pick.ids[0])).toBe(true);
+  await ready(p, area + "&evidence=direct&dated=1&days=90");
+  expect(await p.evaluate(() => offerDays())).toBe(90);
+  expect(await p.evaluate(id => directoryItems.some(t => t.market?.ids?.includes(id)), pick.ids[0])).toBe(false);
+});
+
+test("季度成交在小区详情单独展示，不能用全时段笔数或冒充最后成交日", async ({ app: p }) => {
+  const { homes, qPeriod } = require("../../data/home-markets/sz.json");
+  const { saleQuarter } = require("../../src/market_math");
+  const home = homes.find(h => h.center && h.ids.length === 1 && h.sk === "深圳|南山" &&
+    h.qDeal?.count >= 3 && h.deal?.count > h.qDeal.count && !h.usage);
+  expect(home).toBeDefined();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await ready(p, sampleLink(home, "resale"));
+  const detail = p.locator("#focusedCommunity .quarterInfo");
+  await expect(detail.locator("summary")).toContainText(saleQuarter.label);
+  await detail.locator("summary").click();
+  await expect(detail).toContainText("全市记录截至 " + qPeriod.last);
+  await expect(detail).toContainText(home.qDeal.value.toLocaleString("zh-CN") + " 元/㎡");
+  await expect(detail).toContainText(home.qDeal.count + " 笔");
+  await expect(detail).toContainText("笔数不相加");
+  expect(await detail.evaluate(t => t.scrollWidth - t.clientWidth)).toBeLessThan(2);
+  await ready(p, sampleLink(home, "resale") + "&evidence=deals&quarter=" + saleQuarter.key);
+  const card = p.locator("#focusedCommunity");
+  await expect(card.locator(".offerWindow").first()).toContainText(saleQuarter.label);
+  await expect(card.locator(".quarterInfo")).toHaveCount(0);
+  expect(await p.evaluate(() => selectedMicroCompound.market.deal.count)).toBe(home.qDeal.count);
 });
