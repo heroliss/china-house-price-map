@@ -11,7 +11,8 @@ function ensureHomeCenters() {
     .then(data => {
       if (!data) return null;
       const map = new Map();
-      for (const [x, y, name, id] of data.homes) {
+      for (const [x, y, original, id] of data.homes) {
+        const name = reviewedHomeName(homeSections, original, id);
         const norm = normalizeCommName(name);
         if (!map.has(norm)) map.set(norm, []);
         const [lon, lat] = wgs84ToGcj02Coord(x / 1e5, y / 1e5);
@@ -64,13 +65,14 @@ function districtAnchors(r) {
       if (!match || match.item.id !== item.id || match.sk !== r.sk) continue;
       const d = knownDetail(item);
       let point = districtHome(r, norm);
+      if (point && specialHomeIds.has(point.id)) continue;
       if (d?.lng && d?.lat) {
         const actual = { ...projectLonLat(d.lng, d.lat), lon: d.lng, lat: d.lat };
         if (!inDistrict(geo, actual)) continue;
         point = actual;
       }
       if (!point) continue;
-      const anchor = { ...point, p: item.p };
+      const anchor = { ...point, norm, p: item.p };
       seen.add(item.id);
       result.samples.push(anchor);
       if (!result.plates.has(slug)) result.plates.set(slug, []);
@@ -81,34 +83,85 @@ function districtAnchors(r) {
   return result;
 }
 
+// Keep the original plate geometry, replacing duplicate price anchors only
+// for interpolation. The complete district, not the current viewport, is
+// used so a pan cannot change the set of peers for a given home.
+function districtPriceEvidence(r, estimates) {
+  if (estimates.has(r)) return estimates.get(r);
+  const boards = [];
+  const info = getDistrictSubItems(r);
+  if (info && !info.isOfficialOnly) {
+    const cells = computeStreetSeedsForDistrict(r, info);
+    cells?.forEach((cell, idx) => {
+      if (cell?.isReal && info.items[idx]?.period) boards.push({ x: cell.x, y: cell.y, p: info.items[idx].p });
+    });
+  }
+  const extras = comparableByDistrict.get(r.sk) || [];
+  const known = districtAnchors(r).samples;
+  const result = { boards, ...HomeMarket.splitEvidence(known, extras) };
+  estimates.set(r, result);
+  return result;
+}
+
 function estimateMicroCompoundPrice(cPt, r, latitude, estimates) {
   if (!r?.price) return null;
-  if (!estimates.has(r)) {
-    const boards = [];
-    const info = getDistrictSubItems(r);
-    if (info && !info.isOfficialOnly) {
-      const cells = computeStreetSeedsForDistrict(r, info);
-      cells?.forEach((cell, idx) => {
-        if (cell?.isReal && info.items[idx]?.period) boards.push({ x: cell.x, y: cell.y, p: info.items[idx].p });
-      });
-    }
-    estimates.set(r, { boards, samples: districtAnchors(r).samples });
-  }
-  const { boards, samples } = estimates.get(r);
+  const peers = districtPriceEvidence(r, estimates);
   const km = 111.32 * Math.cos(latitude * Math.PI / 180) / projection.scale;
-  const evidence = {};
-  evidence.price = AtlasMath.estimatePrice(r.price, cPt, samples, km, boards, evidence);
-  if (!evidence.samples && !evidence.boards) evidence.price = r.price;
-  return evidence;
+  return HomeMarket.estimateSale(r.price, cPt, peers, km, peers.boards, AtlasMath.estimatePrice);
+}
+
+const rentAnchorByDistrict = new WeakMap();
+function withRentEstimate(comp, market, r, price, hint, regional) {
+  if (!r?.sk || !price || market?.rent || market?.usage) return market;
+  const peers = comparableByDistrict.get(r.sk);
+  if (!rentAnchorByDistrict.has(r)) rentAnchorByDistrict.set(r, districtRentAnchor(monthlyRentReports, r));
+  const districtRent = !hint && !regional && !market?.program && !market?.village &&
+    !HomeMarket.noEstimate(comp.name) ? rentAnchorByDistrict.get(r) : null;
+  if (!peers?.length && !districtRent) return market;
+  const rate = hint || effectiveRentYield(r);
+  const prev = comp._leaseModel;
+  if (prev && prev.peers === peers && prev.price === price && prev.rate === rate && prev.districtRent === districtRent && prev.market === market) return prev.result;
+  const km = 111.32 * Math.cos(comp.center[1] * Math.PI / 180) / projection.scale;
+  const rentEstimate = HomeMarket.estimateRent(price, rate, comp._cPt, peers, km, normalizeCommName(comp.name), districtRent);
+  // This derived figure must never live in the market cache, count as a
+  // listing or participate in estimating another home.
+  const result = rentEstimate ? { ...market, rentEstimate } : market;
+  comp._leaseModel = { market, peers, price, rate, districtRent, result };
+  return result;
 }
 
 function parcelBasis(c) {
+  if (c?.priceSource === "ask" && HomeMarket.saleAreas[c.market?.saleBand]) {
+    return HomeMarket.saleAreas[c.market.saleBand] + " 在售挂牌";
+  }
+  if (HomeMarket.isDeal(c?.priceSource) && HomeMarket.saleAreas[c.market?.saleBand]) {
+    return HomeMarket.saleAreas[c.market.saleBand] + " 成交样本";
+  }
+  if (c?.priceSource === "deal") return "成交样本";
+  if (c?.priceSource === "contract") return "平台签约样本";
+  if (c?.priceSource === "ijSale") return "我爱我家成交样本";
+  if (c?.priceSource === "centanet") return "中原成交样本";
+  if (c?.priceSource === "ask") return "在售挂牌";
+  if (c?.priceSource === "trend") return "平台月均参考";
+  if (c?.priceSource === "board") return "平台榜单参考";
   if (c?.isMatched) return "平台样本";
-  if (!c?.evidence?.price) return "无独立价格";
+  if (!c?.evidence?.price) return c?.market?.usage?.kind || c?.market?.program?.kind || (c?.market?.village ? "城中村私宅" : "无独立价格");
   return c.evidence.samples || c.evidence.boards ? "周边估算" : "区域参考";
 }
 
+function localBasis(ev) {
+  if (ev?.basis === "deal") return "周边成交估算";
+  if (ev?.basis === "ask") return "周边挂牌估算";
+  if (ev?.basis === "platform") return "周边报价与区域均价估算";
+  return ev?.basis === "district" ? "区域参考" : "";
+}
+
 function estimateBasis(ev) {
+  if (ev?.basis === "deal" || ev?.basis === "ask") {
+    const kind = ev.basis === "deal" ? "成交或签约" : "挂牌";
+    const detail = ev.listing ? ` 另按 ${ev.listing.samples} 个小区挂牌估算约 ${ev.listing.price.toLocaleString("zh-CN")} 元/㎡。` : "";
+    return `同区 2 公里内 ${ev.samples} 个小区各有至少 3 条${kind}记录，最近${lineDistance(ev.nearest)}。按距离加权估算，本小区暂无独立售价。` + detail;
+  }
   if (!ev?.samples && !ev?.boards) return "附近缺少可定位样本，仅参考所属区域均价。";
   const sources = [];
   if (ev.samples) sources.push(`${ev.samples} 个同区小区样本（最近${lineDistance(ev.nearest)}）`);

@@ -230,9 +230,9 @@ function matchesParcel(c, query, province) {
         !String(c.name || "").toLowerCase().includes(local.name)) return false;
   }
   const price = c.price ?? c.unitPrice;
-  const value = parcelMetric(price, r, c.yieldHint ?? c.estRentYield);
+  const value = parcelMetric(price, r, c.yieldHint ?? c.estRentYield, c.market);
   if (distanceRules.size && !distanceMatches(c)) return false;
-  if (!passesMarketFilters(r, price, c.yieldHint ?? c.estRentYield)) return false;
+  if (!passesMarketFilters(r, price, c.yieldHint ?? c.estRentYield, c.market)) return false;
   if (scopeMode === "fav" && !isFav(r)) return false;
   if (activeBin >= 0 && binIndexFor(value, activeColorConfig()) !== activeBin) return false;
   if (rangeFilterDim && colorScaleMode !== "global" && dynamicColorCfg &&

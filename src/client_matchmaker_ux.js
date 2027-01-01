@@ -11,7 +11,7 @@ const RENT_LAYOUTS = {
   },
   one: {
     key: "one",
-    label: "独居一居",
+    label: "整租一居",
     short: "一居",
     desc: "约40㎡整租一室",
     eqSqm: 40,
@@ -29,18 +29,27 @@ const RENT_LAYOUTS = {
   },
   three: {
     key: "three",
-    label: "家庭三居",
+    label: "整租三居",
     short: "三居",
     desc: "约95㎡舒适三室",
     eqSqm: 95,
     breaks: [0, 1500, 2200, 3200, 4500, 6500, 9500, 14000, 90000],
     labels: ["<1.5k", "1.5k-2.2k", "2.2k-3.2k", "3.2k-4.5k", "4.5k-6.5k", "6.5k-9.5k", "9.5k-1.4万", "1.4万+"],
   },
+  four: {
+    key: "four",
+    label: "整租四居",
+    short: "四居",
+    desc: "约120㎡整租四室",
+    eqSqm: 120,
+    breaks: [0, 2000, 3000, 4000, 6000, 8500, 12000, 18000, 120000],
+    labels: ["<2k", "2k-3k", "3k-4k", "4k-6k", "6k-8.5k", "8.5k-1.2万", "1.2万-1.8万", "1.8万+"],
+  },
 };
 
 const METRIC_BEGINNER_TIPS = {
   resale: "色阶从左到右，二手参考单价递增。放大可看区县和小区，≈ 表示估算。",
-  estRent: "按房价、年租金回报率和所选户型折算月租。缺少回报率时依次参考城市和全国城市中位数。",
+  estRent: "综合模式优先有日期的整租报价，再优先同室数月租。带“≈”的数值按面积折算或根据周边、租售比估算。合租单间只估算。",
   newPrice: "新建住宅均价或按比例推算的参考值。各地供应结构和统计周期可能不同。",
   yoy: "与去年同一时期的价格比较。负值表示下降，正值表示上涨，灰色表示缺少样本。",
   rentYield: "年租金除以房价。未扣除空置、物业、税费和维护成本。",
@@ -121,8 +130,10 @@ function fmtRentShort(yuan) {
 function syncEstRentMetricConfig() {
   if (typeof METRIC_CONFIGS === "undefined" || !METRIC_CONFIGS.estRent) return;
   const cfg = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
-  METRIC_CONFIGS.estRent.title = `预估月租金 · ${cfg.label}（${cfg.desc}，元/月）`;
-  METRIC_CONFIGS.estRent.short = `月租(${cfg.short})`;
+  METRIC_CONFIGS.estRent.title = listedRent() ? `${rentCaption()} · 小区月租中位数（元/月）` :
+    activeSampleScope() === "auto" && cfg.key !== "room" ? `${cfg.short}月租参考 · 同室数挂牌或折算估租（元/月）` :
+      `月租参考 · ${cfg.label}（${cfg.desc}，元/月）`;
+  METRIC_CONFIGS.estRent.short = listedRent() ? rentCaption() : `月租(${cfg.short})`;
   METRIC_CONFIGS.estRent.breaks = cfg.breaks;
   METRIC_CONFIGS.estRent.labels = cfg.labels;
 }
@@ -166,12 +177,12 @@ function setIntentMode(nextMode, silent = false) {
   }
   if (matchmakerOpen) renderMatchmakerPanel();
   if (!silent) {
-    showToast(userIntent === "rent" ? "已切换至「租房安居」视角 · 地图与列表同步显示预估月租" : "已切换至「买房置业」视角 · 显示参考价、首付与月供测算");
+    showToast(userIntent === "rent" ? "已切换至「租房安居」视角 · 地图与列表同步显示月租参考" : "已切换至「买房置业」视角 · 显示参考价、首付与月供测算");
   }
 }
 
 function setRentLayout(nextLayout) {
-  if (!RENT_LAYOUTS[nextLayout]) return;
+  if (!Object.hasOwn(RENT_LAYOUTS, nextLayout)) return;
   rentLayout = nextLayout;
   if (comparisonVisible()) renderHomeComparison();
   if (metricMode === "estRent") resetMetricScale();

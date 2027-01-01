@@ -75,7 +75,7 @@ function renderCommunityPins(sharedBoxes = null) {
     }
   }
 
-  const candidates = [...candMap.values()].sort((a, b) => b.priority - a.priority);
+  const candidates = !scopeAllowsPins() ? [] : [...candMap.values()].sort((a, b) => b.priority - a.priority);
   for (const pin of candidates) {
     pin.dist = (pin.distId && placeById.get(pin.distId)) || containingRegion(pin.pt.x, pin.pt.y) || nearestRegionAtContentPt(pin.pt.x, pin.pt.y);
     visibleCommunityPins.set(pin.key, pin);
@@ -152,8 +152,8 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     const sp = c.projSpan || { w: 0, h: 0 };
     const spanPx = Math.max(sp.w, sp.h) * pxScale;
     const minSpanPx = state.scale >= 420 ? 17 : 12;
-    if (spanPx < (c.isMatched ? minSpanPx * 0.6 : minSpanPx)) continue;
-    cands.push({ c, spanPx, score: (c.isMatched ? 1e6 : 0) + sp.w * sp.h * 1e4 });
+    if (spanPx < (homeIsSample(c) ? minSpanPx * 0.6 : minSpanPx)) continue;
+    cands.push({ c, spanPx, score: (homeIsSample(c) ? 1e6 : 0) + sp.w * sp.h * 1e4 });
   }
   if (!cands.length) {
     if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
@@ -171,13 +171,14 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     if (norm && usedNorms.has(norm)) continue;
     const cleanN = formatSmartBadgeName(c.name, 26, c.dist?.city || "");
     if (!cleanN) continue;
-    const value = parcelText(c.unitPrice, c.dist, !c.isMatched, c.yieldHint);
-    const valStr = c.regional && value ? "区域 " + value : value;
+    const value = parcelText(c.unitPrice, c.dist, !homeIsSample(c), c.yieldHint, c.market);
+    const ref = !homeHasPrice(c) && !timelineActive && (c.market?.usage?.kind || c.market?.program?.kind || (c.market?.village && "村租参考"));
+    const valStr = ref || (homeIsRegional(c) && value ? "区域 " + value : value);
     const partsForBadge = labelParts(cleanN, valStr);
     const fullTxt = partsForBadge.text;
     if (!fullTxt) continue;
     const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 780) + 10);
-    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: c.isMatched }) : 1;
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: homeIsSample(c) }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
     const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 7.8 * sMul - pad, maxY: sy + 7.8 * sMul + pad };
@@ -191,7 +192,7 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     if (norm) usedNorms.add(norm);
     const labelMarkup = badgeLabel(partsForBadge, "compLabelVal");
     parts.push(
-      '<g class="compLabelNode' + (c.isMatched ? " matched" : c.regional ? " regional" : "") + '" data-compkey="' + escapeHtml(c.key) + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
+      '<g class="compLabelNode' + (ref ? " reference" : homeIsSample(c) ? " matched" : homeIsRegional(c) ? " regional" : "") + '" data-compkey="' + escapeHtml(c.key) + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-7.8" width="' + w + '" height="15.6" rx="4"></rect>' +
       '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
@@ -206,16 +207,28 @@ function refreshCompoundPaint() {
   if (!renderedCompoundsByKey.size) return;
   const cfg = activeColorConfig();
   const active = selectedMicroCompound?.key || "";
-  const key = [metricMode, rentLayout, timelineActive && tlIndex, timelineActive && tlMode, layerPrefs.stepped,
+  const key = [metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, timelineActive && tlIndex, timelineActive && tlMode, layerPrefs.stepped,
     cfg.isDynamic, cfg.breaks.join(","), cfg.colors.join(","), active].join(":");
   if (key === lastParcelPaint) return;
   lastParcelPaint = key;
   for (const c of renderedCompoundsByKey.values()) {
     const node = c._node;
-    const fill = metricColorForUnitPrice(c.unitPrice, c.dist, true, c.yieldHint);
+    node.classList.toggle("matched", homeIsSample(c));
+    node.classList.toggle("regional", homeIsRegional(c));
+    node.classList.toggle("scopeHidden", !scopePass(c));
+    node.classList.toggle("noValue", !homeHasPrice(c));
+    const fill = metricColorForUnitPrice(c.unitPrice, c.dist, true, c.yieldHint, c.market);
     if (node.getAttribute("fill") !== fill) node.setAttribute("fill", fill);
     node.classList.toggle("active", active === c.key);
   }
+}
+
+function parcelDistrictVersion() {
+  return places.length + ":" + [...coveredProvinces].join(",");
+}
+
+function parcelDataVersion(distVer = parcelDistrictVersion()) {
+  return `${marketVersion}:${activeSampleScope()}:${activeSaleBand()}:${offerDays()}:${microDataVersion}:${fangNormVersion}:${Boolean(streetPlatesCache)}:${distVer}`;
 }
 
 function renderMicroFootprintsAndPois(sharedBoxes = null) {
@@ -224,6 +237,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
 
   if (!fineModeEnabled || state.scale < minCompScale || !microCellCache.size) {
     lastParcelView = null;
+    marketVisible.clear();
     renderedCompoundsByKey.clear();
     renderedPoisByKey.clear();
     lastMicroPolySig = "";
@@ -237,8 +251,8 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   const vb = visibleContentBounds();
   const inv = 1 / state.scale;
   const budgetFactor = getEffectiveLabelBudgetFactor();
-  const distVer = places.length + ":" + [...coveredProvinces].join(",");
-  const polySig = `${microDataVersion}:${fangNormVersion}:${Boolean(streetPlatesCache)}:${distVer}`;
+  const distVer = parcelDistrictVersion();
+  const polySig = parcelDataVersion(distVer);
   const polyCacheHit = Boolean(
     lastMicroPolySig === polySig &&
     lastMicroPolyBounds &&
@@ -250,6 +264,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
 
   if (!polyCacheHit) {
     lastParcelView = null;
+    marketVisible.clear();
     renderedCompoundsByKey.clear();
     const padX = (vb.maxX - vb.minX) * 0.18;
     const padY = (vb.maxY - vb.minY) * 0.18;
@@ -285,16 +300,26 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
           comp._matchDist = nearDist?.id;
           comp._matchVer = fangNormVersion;
         }
-        const matched = comp._match;
+        const market = marketFor(comp.osmId, comp.name, nearDist);
+        const platform = comp._match?.item?.p || comp._match?.detail?.price || null;
+        const use = saleChoice(market, platform);
+        // Keep an alternate source available in the card while a filter is
+        // active. A hidden polygon must never inherit a fabricated quote.
+        const source = use || HomeMarket.choose(market, platform);
+        const matched = source === "platform" ? comp._match : null;
         const zoneHit = typeof resolveStreetZoneAtContentPt === "function" ? resolveStreetZoneAtContentPt(nearDist, cPt.x, cPt.y) : null;
-        const matchedPrice = matched?.item?.p || matched?.detail?.price || null;
+        const matchedPrice = matched ? platform : market?.[source]?.value || null;
         const anchored = zoneHit?.cell?.isReal;
         const publicRef = estateByOsm.get(comp.osmId);
         // Regional HK figures cover private homes only. Even if the public list
         // fails to load, don't assign private-market values to unidentified homes.
         const separate = nearDist?.stat?.key === "hk" || !!publicRef;
-        const evidence = matchedPrice || separate ? null : estimateMicroCompoundPrice(cPt, nearDist, comp.center[1], estimates);
+        const noEstimate = !matchedPrice && !separate ?
+          (market?.usage?.kind || market?.program?.kind || (market?.village ? "城中村私宅" :
+            specialHomeIds.has(comp.osmId) ? "需核对住房用途" : HomeMarket.noEstimate(comp.name))) : "";
+        const evidence = matchedPrice || separate || noEstimate ? null : estimateMicroCompoundPrice(cPt, nearDist, comp.center[1], estimates);
         const unitPrice = matchedPrice || evidence?.price || null;
+        const yieldHint = comp._match?.detail?.estRentYield || null;
         const regional = !!evidence && !evidence.samples && !evidence.boards;
         renderedCompoundsByKey.set(cKey, {
           key: cKey,
@@ -307,12 +332,14 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
           dist: nearDist,
           plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (anchored ? zoneHit.plateIdx : -1),
           plateName: matched?.plateName || (anchored ? zoneHit.plate?.n : "") || "",
-          unitPrice, evidence, regional, publicRef,
-          priceSource: matchedPrice ? "matched" : regional ? "regional" : unitPrice ? "micro-est" : "none",
+          unitPrice, evidence, regional, publicRef, noEstimate,
+          market: separate ? market : withRentEstimate(comp, market, nearDist, unitPrice, yieldHint, regional),
+          fangQuote: comp._match?.item || null,
+          priceSource: matchedPrice ? (matched ? "matched" : source) : regional ? "regional" : unitPrice ? "micro-est" : "none",
           matchedItem: matched?.item || null,
           matchDistrict: matched?.sk || "",
           matchedDetail: matched?.detail || null,
-          yieldHint: matched?.detail?.estRentYield || null,
+          yieldHint,
           isMatched: Boolean(matchedPrice),
         });
         polyParts.push('<path class="resCompound' + (matchedPrice ? " matched" : regional ? " regional" :

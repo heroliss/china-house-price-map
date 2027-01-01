@@ -36,11 +36,20 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
   if (!unitPrice || unitPrice <= 0) return "";
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const yld = opts.rentYield || effectiveRentYield(r) || medianCityYield;
-  const localRent = !opts.rentYield && r?.stat?.lease;
-  const yldLabel = localRent ? "¥" + (localRent.raw * localRent.rate).toFixed(1) + "/㎡" :
+  const offer = rentalOffer(opts.market);
+  const nearby = homeRentEstimate(opts.market);
+  const localRent = !offer && !opts.rentYield && r?.stat?.lease;
+  const yldLabel = monthlyQuote(opts.market) ? fmt(offer.count) + " 条" : offer ? "¥" + offer.value + "/㎡" : nearby ? rentEstimateBasis(nearby) : localRent ? "¥" + (localRent.raw * localRent.rate).toFixed(1) + "/㎡" :
     yld ? yld.toFixed(2) + "%" : "暂无";
   const lCfg = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
-  const mRent = estMonthlyRentFromUnit(unitPrice, yld);
+  const mRent = monthlyForHome(unitPrice, r, yld, opts.market);
+  const leaseLabel = monthlyQuote(opts.market) ? lCfg.short + "挂牌" : offer ? lCfg.eqSqm + "㎡ 折算" : "估算" + escapeHtml(lCfg.short || "两居");
+  if (opts.market?.usage) {
+    const rent = isRent && mRent > 0;
+    const value = isRent && !rent ? "暂无对应整租" : rent ?
+      "¥" + fmt(mRent) + "<small>/月 · " + leaseLabel + "</small>" : fmt(unitPrice) + "<small>元/㎡</small>";
+    return '<div class="tipHeroBox"><div class="tipHeroPrice">' + value + '</div></div>';
+  }
   const totWan = ((unitPrice * calcArea) / 10000).toFixed(1);
   const downWan = ((unitPrice * calcArea * calcDown) / 10000).toFixed(1);
   const mp = Math.round(calcMonthlyPayment(unitPrice * calcArea * (1 - calcDown), calcRate, 30));
@@ -63,16 +72,18 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
 
   if (isRent) {
     return '<div class="tipHeroBox">' +
-        '<div class="tipHeroPrice">¥' + fmt(mRent) + '<small>/月 · 估算' + escapeHtml(lCfg.short || "两居") + '</small></div>' +
+        '<div class="tipHeroPrice">¥' + fmt(mRent) + '<small>/月 · ' + leaseLabel + '</small></div>' +
         '<div class="tipHeroSub"><b>若押一付三 ¥' + fmt(mRent * 4) + '</b>租金占 30% 时月收入 ¥' + fmt(safeSal || 0) + '</div>' +
       '</div>' +
       meterHtml +
       '<div class="tipGrid">' +
-         '<div>' + (localRent ? "住宅参考 · 月租单价" : "二手参考 · 年租售比") + '<b>' + fmt(unitPrice) + '元/㎡ · ' + yldLabel + '</b></div>' +
-        '<div>同面积月供 · 月供/月租<b>¥' + fmt(eqMort) + ' · ' + (mToR ? mToR + "x" : "--") + '</b></div>' +
+         '<div>' + (monthlyQuote(opts.market) ? "二手参考 · 同室数挂牌" : offer ? "二手参考 · 整租挂牌单价" : nearby ? "二手参考 · 估租依据" : localRent ? "住宅参考 · 月租单价" : "二手参考 · 年租售比") + '<b>' + fmt(unitPrice) + '元/㎡ · ' + yldLabel + '</b></div>' +
+        (monthlyQuote(opts.market) ?
+          '<div>整套月租范围<b>¥' + fmt(offer.min) + (offer.min === offer.max ? " · 单一报价" : "–" + fmt(offer.max)) + '</b></div>' :
+          '<div>同面积月供 · 月供/月租<b>¥' + fmt(eqMort) + ' · ' + (mToR ? mToR + "x" : "--") + '</b></div>') +
       '</div>';
   }
-  const yldTitle = localRent ? "月租单价 · " + localRent.area : opts.rentYield ? "年租金回报率" : r?.rentYield ? "区域年租金回报率" : "估租采用的年回报率";
+  const yldTitle = offer ? "整租挂牌 · " + offer.count + " 条" : nearby ? (nearby.samples ? "周边整租估算" : "区级月报估算") : localRent ? "月租单价 · " + localRent.area : opts.rentYield ? "年租金回报率" : r?.rentYield ? "区域年租金回报率" : "估租采用的年回报率";
   const chgSub = opts.chgStr ? ` · ${escapeHtml(opts.chgStr)}` : "";
   return '<div class="tipHeroBox">' +
       '<div class="tipHeroPrice">' + fmt(unitPrice) + '<small>元/㎡' + chgSub + '</small></div>' +
@@ -80,16 +91,17 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
     '</div>' +
     meterHtml +
     '<div class="tipGrid">' +
-      '<div>30年月供 · 估算' + escapeHtml(lCfg.short || "两居") + '月租<b>¥' + fmt(mp) + ' · 租¥' + fmt(mRent) + '</b></div>' +
+      '<div>30年月供 · ' + leaseLabel + '月租<b>¥' + fmt(mp) + ' · 租¥' + fmt(mRent) + '</b></div>' +
       '<div>' + escapeHtml(yldTitle) + '<b>' + escapeHtml(yldLabel) + '</b></div>' +
     '</div>';
 }
 
+const homeTipKey = () => [marketVersion, metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays()].join(":");
 function showRichCommunityTooltip(event, ctx) {
   if (!ctx || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "comm", clientX: event.clientX, clientY: event.clientY, ctx };
   const qCell = Number.isFinite(ctx.lng) ? `${Math.round(ctx.lng * 500)}:${Math.round(ctx.lat * 500)}` : "";
-  const tipKey = `comm:${ctx.key}:${ctx.publicRef?.price || ctx.price || 0}:${qCell}:${ctx.detail?.schemaV || 0}:${typeof microDataVersion !== "undefined" ? microDataVersion : 0}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  const tipKey = `comm:${homeTipKey()}:${ctx.key}:${ctx.publicRef?.price || ctx.price || 0}:${qCell}:${ctx.detail?.schemaV || 0}:${typeof microDataVersion !== "undefined" ? microDataVersion : 0}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
   if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
     positionTooltip(event.clientX, event.clientY, false);
     return;
@@ -102,7 +114,10 @@ function showRichCommunityTooltip(event, ctx) {
   const crumbParts = [r?.city?.replace(/市$/, ""), r?.name !== r?.city ? r?.name : "", ctx.plateName].filter(Boolean);
   const badgeHtml = commuteDistBadgeHtml(ctx.lng, ctx.lat);
   const plateDiff = unitPrice && r?.price ? (((unitPrice - r.price) / r.price) * 100) : null;
-  const rightTag = reference ? (reference.key === "hk" ? "资助房成交" : "印花税申报") : (det?.rating ? det.rating + "分 · " : "") + parcelBasis(ctx);
+  const offer = userIntent === "rent" && rentalOffer(ctx.market);
+  const chosen = ctx.market?.[ctx.priceSource];
+  const wide = !rentMap() && HomeMarket.wideSpread(ctx.market, ctx.fangQuote?.p ?? ctx.fangQuote?.price);
+  const rightTag = offer ? "整租挂牌 · " + offer.count + " 条" : reference ? (reference.key === "hk" ? "资助房成交" : "印花税申报") : (det?.rating ? det.rating + "分 · " : "") + parcelBasis(ctx);
 
   const specTags = [];
   if (det?.year) specTags.push(`${det.year}年 (${Math.max(0, new Date().getFullYear() - det.year)}年楼龄)`);
@@ -119,6 +134,10 @@ function showRichCommunityTooltip(event, ctx) {
     : null;
 
   const samples = [];
+  if (offer) {
+    const ex = offer.example;
+    samples.push(`整租 ${ex.rooms}室 ${ex.area ? ex.area + "㎡ " : ""}¥${fmt(ex.amount)}/月`);
+  }
   if (det?.saleSamples?.[0]) { const s = det.saleSamples[0]; samples.push(`在售 ${s.layout} ${s.area}㎡ ${s.totalWan}万`); }
   if (det?.rentSamples?.[0]) { const rt = det.rentSamples[0]; samples.push(`整租 ${rt.layout} ¥${fmt(rt.monthly)}/月`); }
   if (det?.dealSamples?.[0]) { const dl = det.dealSamples[0]; samples.push(`近成交 ${dl.date.slice(2)} ${dl.layout} ${dl.totalWan}万`); }
@@ -129,13 +148,25 @@ function showRichCommunityTooltip(event, ctx) {
     '<div class="tipCrumb"><span>' + escapeHtml(crumbParts.join(" › ") || "小区详情") + '</span>' + badgeHtml + '</div>' +
     '<div class="tipTitleRow"><strong>' + escapeHtml(ctx.name) + '</strong><span class="tipBadge ' + (det?.rating >= 8.5 ? "good" : "") + '">' + escapeHtml(rightTag) + '</span></div>' +
     (det?.address ? '<div style="font-size:11px;color:#9eb9ca;margin-bottom:4px">📍 ' + escapeHtml(det.address) + '</div>' : '') +
-    (reference ? estateTooltip(reference) : unitPrice ? buildBuyRentGridHtml(unitPrice, r, { showRelMeter: true, chgStr: ctx.mom || (plateDiff !== null ? `较区${plateDiff >= 0 ? "+" : ""}${plateDiff.toFixed(0)}%` : ""), rentYield: det?.estRentYield }) : '<div class="tipFoot">暂无可用价格</div>') +
+    (reference ? estateTooltip(reference) : unitPrice ? buildBuyRentGridHtml(unitPrice, r, { showRelMeter: true, chgStr: ctx.mom || (plateDiff !== null ? `较区${plateDiff >= 0 ? "+" : ""}${plateDiff.toFixed(0)}%` : ""), rentYield: ctx.yieldHint || det?.estRentYield, market: ctx.market }) :
+      offer ? '<div class="tipFoot">整租挂牌 · ' + leaseDateLabel(offer) + '</div>' :
+      ctx.market?.partSales ? "" :
+      ctx.market?.program ? '<div class="tipFoot">有专项住房资料，点击核对适用范围</div>' :
+      ctx.market?.village ? '<div class="tipFoot">有 2022 年城中村参考租金，仅供历史对照</div>' :
+      '<div class="tipFoot">暂无可用价格</div>') +
+    (ctx.market?.partSales ? '<div class="tipSec"><b>分期成交 · 分别核对</b>' +
+      ctx.market.partSales.map(t => `<br>${escapeHtml(t.name)} · ${fmt(t.value)} 元/㎡（${t.count} 笔）`).join("") + '</div>' :
+      ctx.market?.usage ? '<div class="tipFoot">' + escapeHtml(ctx.market.usage.kind) + ' · 点击核对项目及适用房源</div>' : '') +
+    (rentMap() && ctx.market?.ijRents ? '<div class="tipFoot">另有租赁签约 · 未注明整租或合租</div>' : '') +
+    (rentMap() && ctx.market?.guide ? '<div class="tipFoot">可对照 ' + rentalGuide(ctx.market).year + ' 年官方参考租金</div>' : '') +
+    (wide ? '<div class="tipFoot">价差较大 · ' + escapeHtml(spreadHint(wide)) + '</div>' : '') +
     (specTags.length ? '<div class="tipTags">' + specTags.slice(0, 6).map(t => '<span class="tipTag">' + escapeHtml(t) + '</span>').join("") + '</div>' : '') +
     (samples.length ? '<div class="tipSec"><b>挂牌/成交：</b>' + escapeHtml(samples.join(" · ")) + '</div>' : '') +
     renderLivingChipsHtml(lc) +
     '<div class="tipFoot"><span>' + (reference ? "点击查看公开记录" : "点击查看小区与附近配套") + '</span><span>' +
-    (reference ? "单独统计" : ctx.isMatched ? "平台样本，需核对楼盘" :
-      ctx.evidence?.samples ? "附近有 " + ctx.evidence.samples + " 个参考样本" : ctx.evidence?.boards ? "参考附近板块" : unitPrice ? "仅参考区域均价" : "无独立价格") + '</span></div>';
+    (reference ? "单独统计" : offer ? leaseDateLabel(offer) : ctx.priceSource === "trend" ? chosen.month + " · 平台月均" :
+       ctx.priceSource === "board" ? chosen.date + " · 平台榜单" : chosen ? chosen.count + " 条" + (chosen.count < 3 ? " · 样本较少" : " · 单价中位数") : ctx.isMatched ? "平台样本，需核对楼盘" :
+      ctx.evidence?.samples ? localBasis(ctx.evidence) + " · " + ctx.evidence.samples + " 个小区" : ctx.evidence?.boards ? "参考附近板块" : unitPrice ? "仅参考区域均价" : "无独立价格") + '</span></div>';
   positionTooltip(event.clientX, event.clientY, true);
 }
 
@@ -144,7 +175,8 @@ function nearbyHomesHtml(lon, lat, view = visibleParcels(), interactive = false)
   const radiusKm = 1.2;
   const homes = new Map();
   function add(name, price, lng, latitude, estimate, record) {
-    if (distanceRules.size && !matchesParcel(record, "", provFilter.value)) return;
+    if (!matchesParcel(record, search.value.trim().toLowerCase(), provFilter.value)) return;
+    if (rentMap()) price = monthlyForHome(price, record.dist, record.yieldHint ?? record.estRentYield, record.market);
     if (!name || !(price > 0) || !Number.isFinite(price)) return;
     const km = haversineKm(lon, lat, lng, latitude);
     if (!Number.isFinite(km) || km > radiusKm) return;
@@ -153,25 +185,26 @@ function nearbyHomesHtml(lon, lat, view = visibleParcels(), interactive = false)
     if (old && (old.km < km || (old.km === km && !old.estimate))) return;
     homes.set(key, { name, price, km, estimate, record });
   }
-  for (const pin of view.pins) add(pin.name, pin.price, pin.lng, pin.lat, false, pin);
-  for (const c of view.compounds) add(c.name, c.unitPrice, c.center[0], c.center[1], !c.isMatched, c);
+  for (const pin of view.pins) add(pin.name, pin.price, pin.lng, pin.lat, rentMap(), pin);
+  for (const c of view.compounds) add(c.name, c.unitPrice, c.center[0], c.center[1], !homeIsSample(c), c);
   if (!homes.size) return "";
   const items = [...homes.values()].sort((a, b) => a.km - b.km).slice(0, 3);
   const rows = items.map(c => {
-    const value = (c.record.regional ? "区域 " : c.estimate ? "≈" : "") + fmtWan(c.price, 2) + "/㎡";
+    const prefix = c.estimate ? (c.record.regional ? "区域 " : "≈") : monthlyQuote(c.record.market) ? "报·" : rentMap() ? "折·" : c.record.priceSource === "contract" ? "签约·" : HomeMarket.isDeal(c.record.priceSource) ? "成交 " : "挂牌 ";
+    const value = prefix + (rentMap() ? fmtRentShort(c.price) : fmtWan(c.price, 2) + "/㎡");
     const html = `<span>${escapeHtml(c.name)} · ${Math.round(c.km * 1000)} m</span><b>${value}</b>`;
     return interactive && c.record.key
       ? `<button class="tipRow" type="button" data-near-home="${escapeHtml(c.record.key)}" data-near-pin="${!c.record.center}">${html}</button>`
       : `<div class="tipRow">${html}</div>`;
   }).join("");
   const note = items.some(c => c.estimate && !c.record.regional) ? " · ≈ 估算" : "";
-  return `<div class="tipSec"><b>视野内二手参考 · 直线 ${radiusKm} km 内${note}</b>${rows}</div>`;
+  return `<div class="tipSec"><b>视野内${listedRent() ? rentCaption() : rentMap() ? RENT_LAYOUTS[rentLayout].short + "月租参考" : "二手参考"} · 直线 ${radiusKm} km 内${note}</b>${rows}</div>`;
 }
 
 function showRichMetroTooltip(event, st) {
   if (!st || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "metro", clientX: event.clientX, clientY: event.clientY, st };
-  const tipKey = `metro:${st.key}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  const tipKey = `metro:${homeTipKey()}:${st.key}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
   if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
     positionTooltip(event.clientX, event.clientY, false);
     return;
@@ -217,7 +250,7 @@ function showRichMetroLineTooltip(event, city, line) {
 function showRichPoiTooltip(event, poi) {
   if (!poi || lastPointerType === "touch") return;
   lastTooltipRenderCtx = { type: "poi", clientX: event.clientX, clientY: event.clientY, poi };
-  const tipKey = `poi:${poi.key}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
+  const tipKey = `poi:${homeTipKey()}:${poi.key}:${typeof userIntent !== "undefined" ? userIntent : "buy"}:${commuteActive ? "c" : ""}`;
   if (tooltip.style.display === "block" && tooltipPlaceId === tipKey) {
     positionTooltip(event.clientX, event.clientY, false);
     return;

@@ -175,7 +175,13 @@ test("从估算小区直达两种误差说明，关闭指南恢复小区和触�
   await trigger.click();
   const report = p.locator("#estimateReport");
   await expect(report.locator("summary")).toBeInViewport();
-  await expect(report.locator("tbody tr")).toHaveCount(2);
+  const rankings = report.locator("table").filter({ hasText: "整个板块" });
+  await expect(rankings.locator("tbody tr")).toHaveCount(2);
+  const markets = report.locator("table").filter({ hasText: "核对目标" });
+  await expect(markets).toContainText("成交或签约");
+  await expect(markets).toContainText("优先挂牌估算");
+  await expect(markets).toContainText("整租单价");
+  await expect(report).toContainText("有发布或更新日期的整租");
   await expect(report).toContainText("整个板块");
   await expect(report).toContainText("真实成交");
   await p.keyboard.press("Escape");

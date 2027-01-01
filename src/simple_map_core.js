@@ -14,6 +14,7 @@ const CLIENT_FILES = [
   "map_geometry.js",
   "atlas_math.js",
   "community_math.js",
+  "market_math.js",
   "estate_math.js",
   "metro_math.js",
   "client_data.js",
@@ -25,6 +26,10 @@ const CLIENT_FILES = [
   "client_trends.js",
   "client_communities.js",
   "client_home_anchors.js",
+  "client_home_market.js",
+  "client_home_evidence.js",
+  "client_home_reference.js",
+  "client_nearby_homes.js",
   "client_facility_areas.js",
   "client_context.js",
   "client_lines.js",
@@ -573,7 +578,20 @@ ${readSources(STYLES)}
           <button type="button" data-fill-mode="steps" class="scaleModeBtn">分档</button>
           <button type="button" data-fill-mode="smooth" class="scaleModeBtn">渐变</button>
         </div></div>
-        <label class="estimateSwitch"><input type="checkbox" id="showEstimates" checked><span>显示无平台样本的小区估算 <small>≈</small></span></label>
+        <div id="layerRentType" class="bgSegRow" hidden>
+          <label for="layerLayout">租住户型</label>
+          <select id="layerLayout" class="layoutChoice"></select>
+        </div>
+        <div id="layerSampleFilter" class="bgSegRow" hidden>
+          <label for="marketScope">小区样本</label>
+          <select id="marketScope"></select>
+        </div>
+        ${config.marketIndexHtml ? `<button type="button" class="popJumpBtn" id="marketIndexBtn" data-market-index aria-haspopup="dialog"><span>各城小区样本</span><span>查看分布 ›</span></button>` : ""}
+        <div id="layerRentalSize" class="bgSegRow" hidden>
+          <label for="rentalSizeChoice">整租面积</label>
+          <select id="rentalSizeChoice" aria-label="整租挂牌面积，含起始面积，不含上限"></select>
+        </div>
+        <label class="estimateSwitch"><input type="checkbox" id="showEstimates" checked><span>显示没有直接样本的估算 <small>≈</small></span></label>
         <label class="estimateSwitch childSwitch" title="附近没有可定位的价格样本或板块时，沿用所属区域的参考价格"><input type="checkbox" id="showRegional" checked><span>包含仅有区域参考价的小区</span></label>
         <label class="estimateSwitch"><input type="checkbox" id="showOutlines" checked><span>无价住宅轮廓 <small>灰色</small></span></label>
         <label class="estimateSwitch"><input type="checkbox" id="showBackdrop" checked><span>公园、水域及工业等用地</span></label>
@@ -659,7 +677,7 @@ ${readSources(STYLES)}
       <div class="metricTabs" role="tablist" aria-label="地图指标切换">
         <button class="metricTab active" role="tab" aria-selected="true" data-metric="resale" title="各地二手住宅参考均价，月度样本优先">二手参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="newPrice" title="各地在售新建住宅参考均价">新房均价</button>
-        <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="按所选租住户型估算整月房租（元/月）">月租参考</button>
+        <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="整租按同室数挂牌月租、面积折算或周边估算（元/月）">月租参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="yoy" title="与去年同期相比的房价涨跌幅">同比涨跌</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="rentYield" title="年租金除以房价的现金流回报率">租金回报</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="priceToIncome" title="当地普通家庭买一套90㎡住宅所需年数">房价收入比</button>
@@ -697,7 +715,7 @@ ${readSources(STYLES)}
           <span id="scoutLabel">选房周边</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <button type="button" id="distanceReset" hidden>清除条件</button>
-        <button type="button" id="coverageToggle" aria-pressed="false" aria-controls="coverageLegend" title="区分平台样本、估算与没有价格的住宅">
+        <button type="button" id="coverageToggle" aria-pressed="false" aria-controls="coverageLegend" title="区分成交、挂牌、估算与没有价格的住宅">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></svg>数据覆盖
         </button>
         <button type="button" id="pickSite" title="没找到小区时，选一个位置查看周边并加入对比" aria-label="自选看房点" aria-pressed="false">
@@ -705,6 +723,11 @@ ${readSources(STYLES)}
         </button>
         <button type="button" id="retryNearby" hidden title="重新加载未能读取的地图数据" aria-label="重试加载周边数据">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0 0 4"/></svg><span>重试</span>
+        </button>
+      </div>
+      <div id="scoutQuick" class="hudCard" hidden>
+        <button type="button" id="scoutAll" aria-label="恢复综合标记，保留距离条件" title="恢复综合标记，保留距离条件">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
       </div>
       <button type="button" id="estateLauncher" class="hudCard" hidden aria-haspopup="dialog"></button>
@@ -719,6 +742,7 @@ ${readSources(STYLES)}
       <section id="scoutPanel" class="scoutSheet hudCard" aria-label="选房周边" hidden>
         <div class="scoutHead"><b>选房周边</b><button type="button" class="linkBtn" id="shareViewport" aria-haspopup="dialog">分享视野</button><button type="button" id="scoutClose" class="linkBtn">收起</button></div>
         <div id="scoutGroups" role="group" aria-label="周边类别"></div>
+        <div id="scoutKey" role="group" aria-label="图例，点击单独显示此类设施" hidden></div>
         <div id="distanceChips" hidden></div>
         <select id="scoutKind" aria-label="选择具体设施"></select>
         <div id="distanceControls" hidden>
@@ -775,8 +799,8 @@ ${readSources(STYLES)}
         <g id="detailLabels">${svgRegions.filter(r => r.price).map(r => `<text class="detailLabel" data-id="${r.id}" x="${r.cx}" y="${r.cy}" data-min-scale="${r.labelMinScale}" text-anchor="middle">${detailLabelText(r)}</text>`).join("")}</g>
         <g id="dynamicLabels"></g>
         <g id="compoundLabelLayer"></g>
-        <g id="microPoiLayer"></g>
         <g id="metroStationLayer"></g>
+        <g id="microPoiLayer"></g>
         <g id="streetPlateLayer"></g>
         <g id="communityPinLayer"></g>
         <g id="estateMarkers"></g>
@@ -789,9 +813,10 @@ ${readSources(STYLES)}
     <section id="coverageLegend" class="hudCard" aria-label="数据覆盖图例" hidden>
       <div class="scoutHead"><b>住宅数据覆盖</b><button type="button" id="coverageClose" class="linkBtn">返回价格</button></div>
       <div class="coverageGrid">
-        <span class="hasSample">平台样本 <b id="coverageSample"></b></span><span class="hasEstimate">周边估算 <b id="coverageEst"></b></span>
+        <span class="hasSample"><strong id="coverageLabel">直接样本</strong> <b id="coverageSample"></b></span><span class="hasEstimate">周边估算 <b id="coverageEst"></b></span>
         <span class="hasRegional">区域参考 <b id="coverageRegional"></b></span>
         <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
+        <span class="hasLand" title="名称疑似单栋编号、宿舍、专项住房或机构，缺少独立报价时保留轮廓" hidden>暂不估价 <b id="coverageWithheld"></b></span>
         <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
       </div>
       <div id="coverageStatus" role="status"></div>
@@ -891,12 +916,78 @@ ${readSources(STYLES)}
         <div class="quickTitle">
           <strong id="directoryCount"></strong>
           <select aria-label="小区排序" id="directorySort">
-            <option value="samples">平台样本优先</option>
+            <option value="samples">有样本优先</option>
+            <option value="count" id="countSort" hidden>样本多的在前</option>
+          <option value="lease" id="leaseSort" hidden>整租单价从低到高</option>
             <option value="asc">数值从低到高</option>
             <option value="desc">数值从高到低</option>
             <option value="near">离地图中心最近</option>
             <option value="proximity" id="distanceSort" hidden>离配套最近</option>
           </select>
+        </div>
+        <div id="sampleControls" hidden>
+          <div class="sampleOptions">
+            <select id="sampleLayout" class="layoutChoice" aria-label="小区租住户型" hidden></select>
+            <select id="sampleSize" class="layoutChoice" aria-label="小区挂牌面积，含起始面积，不含上限" hidden></select>
+            <div id="sampleChoices" role="group" aria-label="小区数据来源"></div>
+          </div>
+          <div class="quoteFilter" id="saleEvidence" hidden>
+            <label for="saleEvidenceChoice">价格依据</label>
+            <select id="saleEvidenceChoice" class="layoutChoice">
+              <option value="direct">全部样本，含平台参考价</option>
+              <option value="observed">仅成交或逐套挂牌</option>
+              <option value="observed3">成交或逐套挂牌，单项 ≥3 条</option>
+              <option value="paired">买租同看 · 整租有日期</option>
+              <option value="paired3">买租同看 · 双方各 ≥3 条</option>
+            </select>
+          </div>
+          <div class="quoteFilter" id="saleSizeFilter" hidden>
+            <label for="saleSize">成交面积</label>
+            <select id="saleSize" class="layoutChoice"></select>
+          </div>
+          <div class="quoteFilter" id="saleReview" hidden>
+            <label><input id="verifiedOnly" type="checkbox"> 只看逐套核对过日期和单价的挂牌</label>
+            <span id="verifiedSummary"></span>
+            <select id="saleDays" class="layoutChoice" aria-label="在售挂牌日期范围" hidden></select>
+          </div>
+          <div class="quoteFilter" id="leaseTime" hidden>
+            <label><input id="datedOnly" type="checkbox"> 只看标有发布或更新日期的挂牌</label>
+            <span id="dateSummary"></span>
+            <select id="leaseDays" class="layoutChoice" aria-label="整租发布或更新日期范围" hidden></select>
+          </div>
+          <div id="parcelTally" hidden>
+            <b id="parcelSampled"></b><span id="parcelEstimated"></span>
+            <button type="button" class="linkBtn" id="unpricedToggle" aria-controls="unpricedPanel" aria-expanded="false"></button>
+          </div>
+          <div id="unpricedPanel" hidden>
+            <p id="unpricedNote"></p>
+            <div id="unpricedList" class="referenceList" role="group" aria-labelledby="unpricedToggle"></div>
+          </div>
+          <div class="sampleCaption">
+            <span id="sampleSummary"></span>
+            <button type="button" class="linkBtn" id="sampleStats" aria-expanded="false" aria-controls="sampleBreakdown" hidden>覆盖明细</button>
+            <button type="button" class="linkBtn" id="retryHomes" hidden>重试</button>
+          </div>
+          <div id="sampleBreakdown" hidden></div>
+          <details id="signedDirectory" class="rentReferences" hidden>
+            <summary id="signedHeading"></summary>
+            <p>我爱我家公开签约，按房屋室数分组。未区分整租与合租，单独列出，不计入整租挂牌或估算。</p>
+            <div class="signedTools">
+              <input type="search" id="signedSearch" autocomplete="off" aria-label="筛选租赁签约小区" placeholder="查签约小区">
+              <select class="layoutChoice" id="signedRooms" aria-label="签约房屋室数">
+                <option value="">全部室数</option>
+                ${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${n} 室</option>`).join("")}
+              </select>
+              <button type="button" id="exportSigned" class="linkBtn">导出签约</button>
+            </div>
+            <div id="signedList" class="referenceList" role="group" aria-labelledby="signedHeading"></div>
+          </details>
+          <details id="guideDirectory" class="rentReferences" hidden>
+            <summary id="guideHeading"></summary>
+            <p>每平方米月租，按住宅类型分列。仅作历史对照，不计入当前挂牌、估租或预算。</p>
+            <input type="search" id="guideSearch" autocomplete="off" aria-label="筛选历史租金小区或街道" placeholder="查小区名或街道">
+            <div id="guideList" class="referenceList" role="group" aria-labelledby="guideHeading"></div>
+          </details>
         </div>
         <div id="distanceTitle" hidden></div>
         <div id="directoryEntries"></div>
@@ -973,6 +1064,7 @@ ${readSources(STYLES)}
   <p id="viewShareRules"></p>
   <p id="viewShareDescription">链接含地图中心坐标、缩放、指标和周边条件。预算、自填信息及通勤设置不会写入。若地图中心是私人地址，请先移到附近街区。</p>
   <label id="viewShareLock"><input type="checkbox" checked> 在链接中锁定当前分档</label>
+  <p id="viewShareLockHint" hidden></p>
   <input id="viewShareUrl" type="text" readonly aria-label="视野链接">
   <div class="siteCommands">
     <button type="button" id="closeViewShare" class="miniBtn">关闭</button>
@@ -1007,6 +1099,7 @@ ${readSources(STYLES)}
       <p>内地挂牌快照统计期 · ${esc(config.pricePeriod || "各来源独立统计")}</p>
       <p>最近合并的行情采集于 ${esc(config.updateLine)}。${config.retainedSources ? "部分来源本次未能更新，已保留原记录。" : "各地采集日期请看区域详情。"}</p>
     </div>
+    ${config.marketIndexHtml || ""}
     <h3>从城市看到小区</h3>
     <ol>
       <li>搜索城市、区县或小区，点「定位」。滚轮、双指或 ＋ / − 可缩放，地图获得焦点后用方向键移动。</li>
@@ -1017,12 +1110,16 @@ ${readSources(STYLES)}
     <h3>放大到街区后</h3>
     <p>「选房周边」可筛公交地铁、购物、学校、医疗、公园和环境设施。例如设为靠近地铁出入口 800 米，再排除 200 米内有高速路的小区。最多叠加四项，须同时满足。点标记可查来源和附近小区。「分享视野」可预览包含中心坐标和周边条件的链接。灰线表示道路，金色为高速与干线，虚线为铁路与轨道，蓝线为水系。</p>
     <p>筛选按小区代表点到已标记位置的直线距离，有用地轮廓时也看最近边界，路轨、海岸和河流按线段测距。通勤圈未考虑绕路。排除条件只能排除已标注的设施。请另核实入学资格、实际出入口、窗外视野、排放和噪声。</p>
-    <p>「数据覆盖」按住宅轮廓的代表点计数。一个小区可能分为多个地块，价格列表按平台编号去重。灰色轮廓缺少价格依据，不参与估算、分档和中位数。</p>
+    <p>「数据覆盖」按住宅轮廓的代表点计数。一个小区可能分为多个地块，列表会合并同一小区的分块。灰色轮廓可能是缺价、特殊用途或暂时无法核实的住宅，不参与估算、分档和中位数。</p>
     <p>「一二手价差」只比较同一期的二手房与新房均价。详情中的两家平台报价按同月比较，缺少同月值时保留各自月份。当前月价格仍可能修订。</p>
+    <h3>怎样看小区样本</h3>
+    <p>二手价可切到「仅样本」再选「成交或逐套挂牌」，排除小区参考价和估算。需要多条依据时选「单项 ≥3 条」。成交按渠道分别计数，避免把不同平台上同一笔交易重复相加。</p>
+    <p>租金可按室数和面积只看整套月租。勾选有日期的挂牌后可缩短回溯天数。逐套出售挂牌也能按日期筛选。天数从小区的核对日倒推，过期、未标日的报价不计入筛选后的价格与数量。更新日不等于首发日，页面可能已经下架。</p>
+    <p>打开「覆盖明细」可看当前列表里各来源的小区数和实际填色依据。挂牌是房东或经纪人的开价。成交取自公开统计与平台签约记录，不能代表全部交易。条数少、房型或用途混杂时，建议再核对原页面。</p>
     <h3>哪些数字是估算</h3>
-    <p>「市均」或「上级」表示沿用所属城市、县市或大片区的数据。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，有样本表示有位置或同城同名匹配，需核对地址和分期。没有独立样本时，结合本区均价、两公里内的板块参考点和同区小区样本估算。挂牌、平台均价、估算和实际成交价可能有较大差异。</p>
+    <p>「市均」或「上级」表示沿用所属城市、县市或大片区的数据。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，新补充的记录按区划、名称和轮廓编号匹配，仍需核对地址和分期。缺少小区样本时，参考同区周边的多笔成交、挂牌或平台参考价，再结合本区均价和附近板块估算。挂牌、平台均价、估算和实际成交价可能有较大差异。</p>
     <p>综合排名不含沿用上级的价格，按名称搜索仍可找到这些区域。板块的「目录参考」表示区县目录未标统计月，不用于小区估算或涨跌对比。板块虚线标出参考点周围最多 2 公里的范围。位置参考区内同名地名、地铁站或小区坐标。无法定位的板块只在搜索和详情中显示。宽视野可能只加载部分住宅轮廓，放大后可继续查看。</p>
-    <p>区县缺少独立指标时参考所属城市。月租通常由单价、面积和年租金回报率推算，未扣空置、税费与维护成本。港澳台部分地区有公开租金数据。广州等地的年度参考表单独列出。时间轴保留缺失月份，详情里的月度样本与当前快照可能采用不同口径。</p>
+    <p>区县缺少独立指标时参考所属城市。没有整租报价时，优先参考同区 2 公里内有多条整租挂牌的小区，样本不足时结合售价、租金回报率和可用的区级租金估算。部分挂牌未注明日期。回报率未扣空置、税费与维护成本。港澳台部分地区有公开租金数据。广州等地的年度参考表单独列出。时间轴保留缺失月份，详情里的月度样本与当前快照可能采用不同口径。</p>
     <p>找不到小区时，放大地图后用「选点」比较自选位置的周边。自填名称、单价和月租只在当前页面保留，导出对比时包含名称与报价。香港资助房和澳门大厦申报均价用紫色标记，可按简繁体名称查找。它们保留原币，不进入主图色阶。</p>
     ${config.estimateReportHtml || ""}
     <details>
@@ -1062,6 +1159,10 @@ const viewPresets = ${jsonForScript(config.viewPresets || [])};
 const detailSources = ${jsonForScript(config.detailSources || [])};
 const trendsUrl = ${jsonForScript(trendsUrl)};
 const streetPlatesUrl = ${jsonForScript(streetPlatesUrl)};
+const monthlyRentReports = ${jsonForScript(require("../data/area_rents.json"))};
+const homeSections = new Map(${jsonForScript([...require("../scripts/lib/home-anchors").homeSections])});
+const specialHomeIds = new Set(${jsonForScript(require("../data/home-markets/sz.json").homes
+    .filter(h => h.program || h.village || h.usage).flatMap(h => h.ids))});
 const osmCatalog = ${jsonForScript(require("./osm-catalog.json"))};
 const metroUrl = ${jsonForScript(config.metroUrl || "data/china_metro.json")};
 const projection = ${jsonForScript({ minX: projection.minX, minY: projection.minY, maxX: projection.maxX, maxY: projection.maxY, scale: projection.scale, ox: projection.ox, oy: projection.oy })};

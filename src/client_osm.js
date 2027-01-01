@@ -18,7 +18,10 @@ function decodeOsmTile(data, modern) {
   const res = [], pois = [];
   for (const row of data.res) {
     const compound = AtlasOsm.decodeArea(row, modern, wgs84ToGcj02Coord, AtlasGeo.ringCenter);
-    if (compound?.name) res.push(compound);
+    if (compound?.name) {
+      compound.name = reviewedHomeName(homeSections, compound.name, compound.osmId);
+      res.push(compound);
+    }
   }
   for (const row of data.pois) {
     if (!Array.isArray(row)) continue;
@@ -194,7 +197,8 @@ async function searchOsmNames(q) {
     const term = terms[i];
     for (const entry of rows) {
       if (!Array.isArray(entry)) continue;
-      const [x, y, name, id] = entry;
+      const [x, y, rawName, id] = entry;
+      const name = reviewedHomeName(homeSections, rawName, id);
       if (typeof name !== "string" || !name.toLowerCase().startsWith(term.name) ||
           !Number.isSafeInteger(id) || seen.has(id) || !AtlasGeo.validPoint(x / 1e5, y / 1e5)) continue;
       const [lon, lat] = wgs84ToGcj02Coord(x / 1e5, y / 1e5);
@@ -229,6 +233,9 @@ async function goToOsmHome(hit) {
       source && loadDetailSource(source),
       ensureStreetPlatesLoaded(), ensureHomeCenters(),
       code && ensureCityShard(code),
+      // A shared filter may hide the target until its market file arrives.
+      // Wait for the same pending request that powers the map and directory.
+      code && ensureHomeMarket(code),
       showOsmView(...gcj02ToWgs84Client(hit.lon, hit.lat), true)
     ]);
   } finally {

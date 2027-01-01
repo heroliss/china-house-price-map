@@ -14,13 +14,22 @@ function directoryRecord(sample) {
 }
 
 function renderLocalDirectory() {
+  syncMarketScope();
   const hide = activeId || !fineModeEnabled || !kpiViewportLinked || state.scale < osmThreshold() ||
     search.value.trim() || scopeMode === "city";
   const samples = hide ? [] : parcelSamples(visibleContentBounds());
   const applicable = timelineActive ? tlMode !== "cumChg" : ["resale", "newPrice", "estRent"].includes(metricMode);
-  directoryPanel.hidden = hide || (!samples.length && (!distanceRules.size || !applicable));
+  const scopeActive = sampleFilterOn();
+  const onlyOutlines = !hide && !samples.length && fullSampleView() && visibleParcels().unpriced;
+  directoryPanel.hidden = hide || (!samples.length && !onlyOutlines && !scopeActive && !marketOffline() && (!distanceRules.size || !applicable));
   if (directoryPanel.hidden) { directoryItems = currentDirectory = []; return; }
   const mid = svgToContent(svgCenterPoint());
+  const countOption = document.getElementById("countSort");
+  countOption.hidden = !sampleMetric();
+  if (countOption.hidden && directorySort.value === "count") directorySort.value = "samples";
+  const paired = pairedView();
+  document.getElementById("leaseSort").hidden = !paired;
+  if (!paired && directorySort.value === "lease") directorySort.value = "samples";
   const sort = directorySort.value;
   const nearIdx = [...distanceRules.values()].findIndex(m => m > 0);
   const items = [];
@@ -28,19 +37,29 @@ function renderLocalDirectory() {
     if (!matchesParcel(s, "", provFilter.value)) continue;
     const rec = directoryRecord(s);
     const point = rec?.cPt || rec?.pt;
-    const value = parcelMetric(s.price, s.dist, s.yieldHint);
+    const value = parcelMetric(s.price, s.dist, s.yieldHint, s.market);
     if (!point || !Number.isFinite(value)) continue;
     const d = (point.x - mid.x) ** 2 + (point.y - mid.y) ** 2;
-    items.push({ ...s, value, distance: d, nearby: distanceMatches(rec) });
+    // Resolve a layout and its area band once per item, never in the comparator.
+    const quote = s.estimated ? null : rentMap() ? rentalOffer(s.market) : s.market?.[s.priceSource];
+    const observations = quote?.count || 0;
+    const rank = s.estimated ? -1 : (rentMap() && HomeMarket.hasDates(quote) ? 3 : 0) +
+      (observations >= 3 ? 2 : observations ? 1 : 0);
+    const wide = !s.estimated && sampleMetric() && (rentMap() ?
+      HomeMarket.quoteSpread(quote, quote === s.market?.rent ? "rent" : "layout") :
+      HomeMarket.wideSpread(s.market, rec.fangQuote?.p ?? rec.fangQuote?.price));
+    items.push({ ...s, value, distance: d, nearby: distanceMatches(rec), observations, rank, wide });
   }
   items.sort((a, b) => {
     if (sort === "proximity" && nearIdx >= 0) return a.nearby[nearIdx] - b.nearby[nearIdx] || a.distance - b.distance;
+    if (sort === "lease") return a.market.rent.value - b.market.rent.value || a.value - b.value;
     if (sort === "asc") return a.value - b.value || a.distance - b.distance;
     if (sort === "desc") return b.value - a.value || a.distance - b.distance;
-    if (sort === "samples" && !!a.estimated !== !!b.estimated) return a.estimated ? 1 : -1;
+    if (sort === "count" && a.observations !== b.observations) return b.observations - a.observations;
+    if ((sort === "samples" || sort === "count") && a.rank !== b.rank) return b.rank - a.rank;
     return a.distance - b.distance;
   });
-  const signature = [sort, rulesForLink(), metricMode, timelineActive && tlIndex, ...items.map(s => s.key)].join("|");
+  const signature = [sort, rulesForLink(), metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), timelineActive && tlIndex, ...items.map(s => s.key)].join("|");
   if (signature !== directorySignature) {
     directorySignature = signature;
     directoryPage = 0;
@@ -48,7 +67,8 @@ function renderLocalDirectory() {
   const offset = directoryPage * directoryPageSize;
   const count = items.length;
   directoryItems = items;
-  exportParcels.disabled = !count;
+  refreshSampleChoices(items);
+  exportParcels.disabled = !count || marketBusy();
   currentDirectory = items.slice(offset, offset + directoryPageSize);
   const cfg = activeColorConfig();
   const prefix = timelineActive ? tlMonths[tlIndex] : cfg.short;
@@ -62,18 +82,23 @@ function renderLocalDirectory() {
   title.textContent = ruleSummary() + " · " + caution +
     (!blocked && areaRulesActive() ? " · 含最近用地范围" : "");
   const markup = currentDirectory.map((s, i) => {
-    const approximate = s.estimated || timelineActive || metricMode !== "resale";
-    const color = metricColorForUnitPrice(s.price, s.dist, true, s.yieldHint);
+    const warning = s.wide ? `<em class="priceAlert" title="${escapeHtml(spreadHint(s.wide))}">价差</em>` : "";
+    const small = s.observations > 0 && s.observations < 3;
+    const approximate = s.estimated || timelineActive || (metricMode !== "resale" && !monthlyQuote(s.market));
+    const color = metricColorForUnitPrice(s.price, s.dist, true, s.yieldHint, s.market);
     const formatted = metricMode === "estRent" && !timelineActive ? "¥" + fmt(s.value) + "/月" : fmt(s.value) + " 元/㎡";
+    const lease = paired && s.market?.rent;
     return `<button type="button" class="localEntry" data-entry="${i}">
       <i style="background:${color}"></i>
-      <span title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
-      <small class="${s.estimated ? "" : "hasSample"}">${s.regional ? "区域参考" : s.estimated ? "估算" : "有样本"}</small>
+      <span title="${escapeHtml(s.name)}">${warning}${escapeHtml(s.name)}</span>
+      <small class="${s.estimated ? "" : small ? "smallSample" : "hasSample"}"${small ? ' title="样本不足 3 条，仅作个案参考"' : ""}>${sampleTag(s)}</small>
       <b>${approximate ? "≈" : ""}${formatted}</b>
+      ${lease ? `<span class="pairedLease"><span>整租挂牌 ${lease.count} 条 · 最新 ${lease.last}</span>
+        <strong>¥${lease.value} /㎡·月</strong></span>` : ""}
       ${nearIdx >= 0 && s.nearby?.length ? `<span class="nearDistances">${[...distanceRules.keys()].flatMap((kind, i) =>
         s.nearby[i] == null ? [] : [escapeHtml(ruleLabel(kind)) + " " + formatScoutDistance(s.nearby[i])]).join(" · ")}</span>` : ""}</button>`;
   }).join("") || '<p class="filterHelp">' + (distanceRules.size && (pending || blocked) ?
-    "暂无法判断哪些小区符合条件。" : "视野内没有符合当前筛选的小区。") + '</p>';
+    "暂无法判断哪些小区符合条件。" : onlyOutlines ? "未定价地块不参与排序和导出。" : "视野内没有符合当前筛选的小区。") + '</p>';
   if (directoryList._last !== markup) {
     directoryList._last = markup;
     const focus = document.activeElement?.dataset?.entry;

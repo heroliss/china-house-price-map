@@ -119,6 +119,28 @@
 }
 
 
+#marketIndex .indexTotals {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 9px;
+  margin: 12px 0 8px; color: var(--ink); font-size: 13px;
+}
+.indexTotals div { padding: 8px 10px; border-radius: 9px; background: var(--bg-subtle); font-variant-numeric: tabular-nums; }
+.indexTotals b { display: block; font-size: 21px; color: var(--brand-ink); line-height: 1.25; }
+.indexTotals span { display: block; font-size: 12px; color: var(--ink-secondary); }
+#marketIndex table {
+  width: 100%; border-collapse: collapse; color: var(--ink); font-size: 13px;
+  line-height: 1.35; font-variant-numeric: tabular-nums;
+}
+#marketIndex caption { text-align: left; padding: 5px 0; color: var(--ink-secondary); }
+#marketIndex :is(th, td) { text-align: right; padding: 5px 3px; border-bottom: 1px solid var(--line); }
+#marketIndex th:first-child { text-align: left; }
+#marketIndex a { display: inline-block; min-width: 32px; padding: 7px 1px; margin: -4px 0;
+  text-decoration: underline; text-underline-offset: 3px; color: var(--brand-ink); font-weight: 650; }
+#marketIndex tbody tr:is(:hover, :focus-within) { background: color-mix(in srgb, var(--brand-ink) 6%, transparent); }
+#marketIndex tfoot { font-weight: 700; }
+@media (max-width: 420px) {
+  #marketIndex table { font-size: 12px; }
+  #marketIndex :is(th, td) { padding-inline: 1px; }
+}
 #estimateReport table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
 #estimateReport :is(th, td) { text-align: right; border-bottom: 1px solid var(--line); padding: 6px 3px; }
 #estimateReport th:first-child { text-align: left; }

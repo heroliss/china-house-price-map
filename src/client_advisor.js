@@ -78,29 +78,40 @@ function housingSummary(r, isRent) {
   if (!r?.price) return null;
   const plate = selectedPlateInfo?.distId === r.id ? selectedPlateInfo : null;
   const xq = selectedCommunityDetail?.regionId === r.id ? selectedCommunityDetail : null;
-  const compound = !xq && selectedMicroCompound?.dist?.id === r.id ? selectedMicroCompound : null;
-  const targetPrice = xq?.price || compound?.unitPrice || plate?.p || r.price;
+  const compound = selectedMicroCompound?.dist?.id === r.id ? selectedMicroCompound : null;
+  // A village or a public-housing notice may have rents but no sale
+  // evidence. Keep the area's sale price out of that home's calculator.
+  const targetPrice = compound ? compound.unitPrice : xq?.price || plate?.p || r.price;
   const targetName = xq?.name || compound?.name || plate?.n || (r.city === r.name ? r.name : r.city + r.name);
-  const estimated = !!compound || (!xq?.price && !plate?.p && isInherited(r));
-  const verdict = isRent ? "租金推算" : (estimated ? "估算参考" : "平台参考");
+  const offer = rentalOffer(compound?.market);
+  if (!targetPrice && !(isRent && offer)) return null;
+  const estimated = isRent ? !offer : compound ? !compound.isMatched : !xq?.price && !plate?.p && isInherited(r);
+  const verdict = isRent ? (offer ? rentCaption(compound?.market) : "租金推算") :
+    compound ? parcelBasis(compound) : estimated ? "估算参考" : "平台参考";
   const verdictCls = estimated ? "levelBadge inherited" : "levelBadge district";
   const cards = [];
   const layout = RENT_LAYOUTS[rentLayout];
   const area = isRent ? layout.eqSqm : calcArea;
-  const annualYield = xq?.estRentYield || effectiveRentYield(r);
-  const monthlyRent = estMonthlyRentFromUnit(targetPrice, annualYield);
+  const annualYield = xq?.estRentYield || compound?.yieldHint || effectiveRentYield(r);
+  const monthlyRent = monthlyForHome(targetPrice, r, annualYield, compound?.market);
   const monthlyPayment = Math.round(calcMonthlyPayment(targetPrice * area * (1 - calcDown), calcRate, 30));
   const assumptions = `首付 ${Math.round(calcDown * 100)}%，年利率 ${calcRate}%，30 年等额本息。未计税费及其他持有成本。`;
   if (isRent && monthlyRent) {
-    const quote = !xq?.estRentYield && r.stat?.lease;
-    const basis = xq?.estRentYield ? "小区样本" : r.rentYield ? "区域参考" : cityOf(r)?.rentYield ? "所在城市" : "全国城市中位数";
+    const nearby = homeRentEstimate(compound?.market);
+    const quote = !xq?.estRentYield && !compound?.yieldHint && r.stat?.lease;
+    const basis = xq?.estRentYield || compound?.yieldHint ? "小区样本" : r.rentYield ? "区域参考" : cityOf(r)?.rentYield ? "所在城市" : "全国城市中位数";
     cards.push({
-      icon: "cash", tag: layout.label, title: `估算月租 ¥${fmt(monthlyRent)}`,
-      detail: (quote ? `按 ${quote.area}住宅月租单价与 ${area}㎡ 等效面积折算。` :
+      icon: "cash", tag: layout.label, title: `${monthlyQuote(compound?.market) ? "挂牌" : offer ? "折算" : "估算"}月租 ¥${fmt(monthlyRent)}`,
+      detail: (monthlyQuote(compound?.market) ? `按 ${offer.count} 条${layout.short}整租的月租中位数计算，面积与楼层可能不同。` :
+        offer ? `取 ${offer.count} 条整租挂牌的单价${offer.count > 1 ? "中位数" : ""} ${offer.value} 元/㎡·月，按 ${area}㎡ 折算。未限定户型。` :
+        nearby ? `按 ${area}㎡ 估算，参考${rentEstimateBasis(nearby)}${nearby.samples ? "及租售比" : ""}。` :
+        quote ? `按 ${quote.area}住宅月租单价与 ${area}㎡ 等效面积折算。` :
         `按 ${area}㎡ 等效面积、${basis}年租金回报率 ${annualYield.toFixed(2)}% 推算。`) +
+        (offer && !HomeMarket.hasDates(offer) ? "房源未标发布日期，先核实是否仍可租。" : "") +
         `若押一付三，首次需约 ¥${fmt(monthlyRent * 4)}，另核实中介等费用。`,
-    }, {
-      icon: "val", tag: "现金流", title: `相同面积购房月供约 ¥${fmt(monthlyPayment)}`,
+    });
+    if (targetPrice) cards.push({
+      icon: "val", tag: "现金流", title: `${area}㎡ 购房月供约 ¥${fmt(monthlyPayment)}`,
       detail: assumptions + "月供含归还本金，不能直接视作租金成本。",
     });
   } else {
@@ -290,12 +301,23 @@ function renderBuyingAdviceUI(r) {
 
       const contextPacket = {
         intent: isRent ? "租房居住" : "买房置业",
-        limitations: "价格为挂牌或估算，租金为推算，距离为直线距离，样本不完整。禁止推断成交、入学资格、实际行程、窗景、污染、噪声等级或收益。",
+        limitations: "区域价格为挂牌或估算。小区成交为公开样本，挂牌未必有效，月租需区分同室数挂牌、整租挂牌折算、周边整租、区级月报及租售比推算。距离为直线距离，样本不完整。禁止推断全量成交、入学资格、实际行程、窗景、污染、噪声等级或收益。",
         source: r.source, priceDate: r.priceDate, inherited: isInherited(r), newPriceEstimated: !!r.newPriceEstimated,
         region: { province: r.province, city: cityNameFor(r), name: r.name, resalePrice: r.price, newPrice: r.newPrice, yoy: r.yoy, rentYield: r.rentYield, estMonthlyRent2BR: typeof estPlaceMonthlyRent === "function" ? estPlaceMonthlyRent(r, "two") : null, priceToIncome: r.priceToIncome, drawdownFromPeakPct: r.drawdownPct },
         selectedStreetPlate: selectedPlateInfo?.distId === r.id ? { name: selectedPlateInfo.n, price: selectedPlateInfo.p, mom: selectedPlateInfo.m } : null,
         topCommunitiesInPlate: activePlateCommunities.slice(0, 8).map(c => ({ name: c.n, price: c.p, mom: c.m })),
         selectedCommunity: selectedCommunityDetail ? { name: selectedCommunityDetail.name, price: selectedCommunityDetail.price, year: selectedCommunityDetail.year, plotRatio: selectedCommunityDetail.plotRatio, greenRate: selectedCommunityDetail.greenRate, archType: selectedCommunityDetail.archType, water: selectedCommunityDetail.water, power: selectedCommunityDetail.power, parking: selectedCommunityDetail.parking, parkingCount: selectedCommunityDetail.parkingCount, households: selectedCommunityDetail.households, subScores: selectedCommunityDetail.subScores, propertyFee: selectedCommunityDetail.propertyFee, estRentYield: selectedCommunityDetail.estRentYield, livingCircle1200m: selectedCommunityDetail.lng && selectedCommunityDetail.lat ? livingSummaryForAdvisor(selectedCommunityDetail.lng, selectedCommunityDetail.lat) : null } : null,
+        selectedParcel: selectedMicroCompound?.dist?.id === r.id ? {
+          name: selectedMicroCompound.name, resale: selectedMicroCompound.unitPrice, basis: parcelBasis(selectedMicroCompound),
+          samplePeriod: saleDate(selectedMicroCompound), source: priceChannel(selectedMicroCompound),
+          sampleCount: selectedMicroCompound.market?.[selectedMicroCompound.priceSource]?.count,
+          ...(rentalOffer(selectedMicroCompound.market) ? { wholeLease: {
+            ...(monthlyQuote(selectedMicroCompound.market) ? { bedrooms: RENT_LAYOUTS[rentLayout].short, medianMonthly: rentalOffer(selectedMicroCompound.market).value } :
+              { monthlyPerSqm: rentalOffer(selectedMicroCompound.market).value }),
+            count: rentalOffer(selectedMicroCompound.market).count, observed: rentalOffer(selectedMicroCompound.market).at,
+            source: leaseSources(rentalOffer(selectedMicroCompound.market)),
+          } } : {}),
+        } : null,
         nearbyAreas25km: (diag.alts || []).map(a => ({ name: `${a.cand.city}${a.cand.name}`, distKm: Number(a.dKm.toFixed(1)), price: a.cand.price, savePct: a.savePct })),
       };
 

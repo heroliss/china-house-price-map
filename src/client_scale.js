@@ -168,9 +168,9 @@ function interpolateColorFromCfg(val, cfg, smooth = false) {
   return `rgb(${r},${g},${bl})`;
 }
 
-function metricColorForUnitPrice(unitPrice, dist = null, useSteps = false, yieldHint = null) {
+function metricColorForUnitPrice(unitPrice, dist = null, useSteps = false, yieldHint = null, market = null) {
   const cfg = activeColorConfig();
-  const value = parcelMetric(unitPrice, dist, yieldHint);
+  const value = parcelMetric(unitPrice, dist, yieldHint, market);
   if (!Number.isFinite(value)) return "var(--missing-color)";
   return useSteps && layerPrefs.stepped ? cfg.colors[binIndexFor(value, cfg)] : interpolateColorFromCfg(value, cfg, useSteps);
 }
@@ -236,7 +236,7 @@ function collectVisibleMetricSamples() {
   const vals = [];
   if (fineModeEnabled && state.scale >= osmThreshold()) {
     for (const s of parcelSamples(vb)) {
-      const value = parcelMetric(s.price, s.dist, s.yieldHint);
+      const value = parcelMetric(s.price, s.dist, s.yieldHint, s.market);
       if (Number.isFinite(value)) vals.push(value);
     }
   }
@@ -474,7 +474,7 @@ function updateViewportAdaptiveScale(force = false) {
   }
 
   const tier = state.scale >= osmThreshold() && parcelSamples(visibleContentBounds()).length ? "micro" : state.scale >= MAP_ZOOM.streets ? "street" : "dist";
-  const metricSig = [metricMode, rentLayout, timelineActive ? tlIndex + tlMode : "", layerPrefs.estimates, layerPrefs.regional, tier].join(":");
+  const metricSig = [metricMode, rentLayout, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), timelineActive ? tlIndex + tlMode : "", layerPrefs.estimates, layerPrefs.regional, tier].join(":");
   if (!force && !layerPrefs.stability && tier !== "micro" && colorScaleMode === "auto" && lastAutoScaleRange && lastAutoScaleRange.tier === tier && lastAutoScaleRange.metricSig === metricSig && dynamicColorCfg?._baseRef === base) {
     const prevSpan = Math.max(minS, lastAutoScaleRange.hi - lastAutoScaleRange.lo);
     if (Math.abs(lo - lastAutoScaleRange.lo) < prevSpan * 0.065 && Math.abs(hi - lastAutoScaleRange.hi) < prevSpan * 0.065) {
@@ -687,21 +687,21 @@ function updateKPIs(filteredList, opts = {}) {
     });
   }
 
-  if ((local.length || (close && distanceRules.size && (timelineActive ? tlMode !== "cumChg" :
+  if ((local.length || (close && (distanceRules.size || sampleFilterOn()) && (timelineActive ? tlMode !== "cumChg" :
       ["resale", "newPrice", "estRent"].includes(metricMode)))) && scopeMode !== "city") {
     let regional = 0, estimates = 0;
     const nums = [];
     for (const s of local) {
       if (filtered && !matchesParcel(s, q, prov)) continue;
-      const value = parcelMetric(s.price, s.dist, s.yieldHint);
+      const value = parcelMetric(s.price, s.dist, s.yieldHint, s.market);
       if (!Number.isFinite(value)) continue;
       nums.push(value);
       if (s.estimated) estimates++;
       if (s.regional) regional++;
     }
-    const context = timelineActive ? "折算 · " + (tlMonths[tlIndex] || "") : metricMode === "resale" ? "" : "推算";
+    const context = timelineActive ? "折算 · " + (tlMonths[tlIndex] || "") : metricMode === "resale" ? "" : listedRent() ? rentCaption() : rentMap() ? RENT_LAYOUTS[rentLayout].short + "月租参考" : "推算";
     display((filtered ? "筛选后" : osmPartial || osmUnavailable ? "已加载" : "视野内") + " · 小区" + context + (regional ? "（含 " + fmt(regional) + " 个区域参考）" : ""),
-      [medianName, "平台样本", regional ? "估算与沿用" : "周边估算", "合计"],
+      [medianName, rentMap() ? "整租挂牌" : "成交或报价", regional ? "估算与沿用" : "周边估算", "合计"],
       [fmtMedian(medianNum(nums)), fmt(nums.length - estimates), fmt(estimates), fmt(nums.length)]);
     if (!opts.skipDistBar) updateLegendDistBar(null, nums);
     return;

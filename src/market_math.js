@@ -1,0 +1,952 @@
+// Public snapshots are tied to a district, a name AND reviewed OSM polygons.
+// Price, period, sample size and source identity travel together.
+const HomeMarket = (() => {
+  const layoutKeys = ["one", "two", "three", "four"];
+  const listingCode = code => ({
+    huizhou: "hui", wuhan: "wh", nanjing: "nj", suzhou: "su", xian: "xa", wuxi: "wx", taiyuan: "ty",
+  })[code] || code;
+  // Left-closed ranges, in square metres, as reported by the source.
+  const saleAreas = ["60㎡以下", "60–90㎡", "90–110㎡", "110–140㎡", "140㎡起"];
+  const areaBand = sqm => Number.isFinite(sqm) && sqm > 0 ?
+    [60, 90, 110, 140, Infinity].findIndex(n => sqm < n) : -1;
+  // A shard can reuse the same few observation dates tens of thousands
+  // of times. Cache only validated calendar days, with a fixed upper bound.
+  const dates = new Map();
+  function epoch(value) {
+    const saved = dates.get(value);
+    if (saved !== undefined) return saved;
+    if (typeof value !== "string" || !/^\d{4}-\d\d-\d\d$/.test(value)) return NaN;
+    const stamp = Date.parse(value);
+    if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== value) return NaN;
+    if (dates.size < 2048) dates.set(value, stamp);
+    return stamp;
+  }
+  const day = value => Number.isFinite(epoch(value));
+  const text = value => typeof value === "string" && !!value.trim() && value.length <= 120;
+  const within = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+  const positive = n => Number.isSafeInteger(n) && n > 0;
+  const id = v => typeof v === "string" && /^\d{12,21}$/.test(v);
+  const fangId = v => typeof v === "string" && /^[38]_\d{8,12}$/.test(v);
+  const apartment = v => typeof v === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(v);
+  const sale = t => positive(t?.count) && positive(t.value) && within(t.value, 1000, 400000);
+  const period = p => day(p?.start) && day(p.last) && day(p.end) && p.start <= p.last && p.last <= p.end;
+  const observed = r => day(r.at) && (r.since === undefined ||
+    (day(r.since) && r.since < r.at && epoch(r.at) - epoch(r.since) <= 7 * 86400000));
+  const range = r => within(r.min, 1, r.value) && within(r.max, r.value, 400000);
+
+  const dateRange = (r, days) => day(r.first) && day(r.last) && r.first <= r.last && r.last <= r.at &&
+    (r.count !== 1 || r.first === r.last) && epoch(r.at) - epoch(r.first) <= days * 86400000;
+  const updatedCount = q => (q.fang || 0) + (q.anjuke || 0);
+  const datedCount = q => q.istay + (q.celine || 0) + updatedCount(q);
+  const dateBasis = x => !x?.date ? "" : ["fang", "anjuke"].includes(x.source) ? "更新" : "发布";
+  const reviewedCities = new Set("sz sh bj gz dg huizhou fs hz cd zh zs nanjing wuhan cq suzhou xian hf xm tj wuxi taiyuan".split(" "));
+  const isReviewedCity = code => reviewedCities.has(code);
+  const anjukeId = v => typeof v === "string" && /^\d{14,18}$/.test(v);
+  function fangSaleLink(code, ask) {
+    if (!isReviewedCity(code) || ask?.source !== "fang" || !fangId(ask.id)) return "";
+    return ask.desktop ? `https://${code}.esf.fang.com/chushou/${ask.id}.htm` :
+      `https://m.fang.com/esf/${code}/${ask.id}.html`;
+  }
+
+  function anjukeLink(code, offer) {
+    if (!isReviewedCity(code) || !anjukeId(offer?.id)) return "";
+    return `https://${listingCode(code)}.zu.anjuke.com/${offer.gPage ? "gfangyuan" : "fangyuan"}/${offer.id}`;
+  }
+
+  const hasDates = q => !!q && positive(q.count) && datedCount(q) === q.count;
+
+  function validExample(r, allowUnknown = false, x = r?.example) {
+    if (!positive(r?.count) || !observed(r) || !Number.isInteger(r.istay) || !within(r.istay, 0, r.count) ||
+        (r.celine !== undefined && (!positive(r.celine) || r.celine > r.count)) ||
+        (r.fang !== undefined && (!positive(r.fang) || r.fang > r.count)) ||
+        (r.anjuke !== undefined && (!positive(r.anjuke) || r.anjuke > r.count)) ||
+        (datedCount(r) !== 0 && !hasDates(r)) ||
+        !(allowUnknown && ["istay", "celine"].includes(x?.source) && x.area === null || within(x?.area, 15, 600)) || !positive(x.amount) || !within(x.amount, 300, 200000) ||
+        !positive(x.rooms) || x.rooms > 8 || (x.rooms === 1 && x.area >= 150)) return false;
+    if (x.gPage !== undefined && (x.source !== "anjuke" || x.gPage !== true)) return false;
+    if (x.source === "xfl") return id(x.id) && !hasDates(r) && x.date == null && r.first === undefined && r.last === undefined;
+    if (!day(x.date) || !dateRange(r, 183) || x.date < r.first || x.date > r.last) return false;
+    if (x.source === "anjuke") return r.anjuke > 0 && anjukeId(x.id);
+    if (x.source === "fang") return r.fang > 0 && fangId(x.id);
+    return x.source === "istay" ? r.istay > 0 && apartment(x.id)
+      : x.source === "celine" && r.celine > 0 && typeof x.id === "string" && /^\d{1,8}$/.test(x.id);
+  }
+  function validRent(r) {
+    if (!validExample(r) || !within(r.min, 5, r.value) || !within(r.max, r.value, 500) ||
+        !within(r.value, 5, 500) || (r.count === 1 && r.min !== r.max)) return false;
+    return within(r.example.amount / r.example.area, r.min - .06, r.max + .06);
+  }
+
+  // The standalone example already gives the full area range for a single
+  // listing. With more listings never infer other areas from the example.
+  function layoutAreas(group) {
+    if (group?.count !== 1) return group?.areas || null;
+    const a = group.example?.area;
+    return a == null ? null : { count: 1, min: a, median: a, max: a };
+  }
+
+  function validAreas(group) {
+    if (group.count === 1) return group.areas === undefined;
+    const a = group.areas, x = group.example.area;
+    if (a === undefined) return x === null && hasDates(group);
+    if (!a || !positive(a.count) || a.count > group.count ||
+        !within(a.min, 15, a.median) || !within(a.median, a.min, a.max) || !within(a.max, a.median, 600) ||
+        (a.count === 1 && a.min !== a.max) ||
+        (a.count === 2 && a.median !== (a.min + a.max) / 2) ||
+        (!hasDates(group) && a.count !== group.count)) return false;
+    return x === null ? a.count < group.count : within(x, a.min, a.max);
+  }
+
+  // Bounds are inclusive on the left. Unknown areas never enter a band.
+  // A group entirely inside one band needs no duplicate rows on disk.
+  function layoutBand(g, band = -1) {
+    if (!g || band === -1) return g || null;
+    if (!Number.isInteger(band) || band < 0 || band >= saleAreas.length) return null;
+    if (g.bands) return g.bands.find(t => t.band === band) || null;
+    const a = layoutAreas(g);
+    return a?.count === g.count && areaBand(a.min) === band && areaBand(a.max) === band ? g : null;
+  }
+
+  function validRentBands(g, key, rent) {
+    if (g.bands === undefined) return true;
+    const a = layoutAreas(g);
+    if (!a || !Array.isArray(g.bands) || !g.bands.length || g.bands.length > saleAreas.length ||
+        (a.count === g.count && areaBand(a.min) === areaBand(a.max))) return false;
+    let last = -1, total = 0;
+    const sources = { istay: 0, celine: 0, fang: 0, anjuke: 0 };
+    const ids = new Set();
+    for (const b of g.bands) {
+      if (!b || b.bands !== undefined || !Number.isInteger(b.band) || b.band <= last ||
+          b.band >= saleAreas.length || !validLayouts({ layouts: { [key]: b }, rent }, true)) return false;
+      const m = layoutAreas(b);
+      if (!m || m.count !== b.count || areaBand(m.min) !== b.band || areaBand(m.max) !== b.band ||
+          m.min < a.min || m.max > a.max || b.min < g.min || b.max > g.max ||
+          hasDates(b) !== hasDates(g) || b.at > g.at || (b.since || b.at) < (g.since || g.at) ||
+          (hasDates(b) && (b.first < g.first || b.last > g.last))) return false;
+      for (const x of [b.example, b.low]) {
+        if (!x) continue;
+        if (ids.has(x.id)) return false;
+        ids.add(x.id);
+      }
+      for (const src of Object.keys(sources)) {
+        sources[src] += b[src] || 0;
+        if (sources[src] > (g[src] || 0)) return false;
+      }
+      total += b.count;
+      last = b.band;
+    }
+    if (total !== a.count || layoutAreas(g.bands[0]).min !== a.min || layoutAreas(g.bands.at(-1)).max !== a.max) return false;
+    for (const t of [g.example, g.low]) {
+      if (!t?.area) continue;
+      const b = layoutBand(g, areaBand(t.area));
+      if (!b || t.amount < b.min || t.amount > b.max || t.area < layoutAreas(b).min || t.area > layoutAreas(b).max) return false;
+    }
+    return true;
+  }
+
+  function validLayouts(h, child = false) {
+    const layouts = h.layouts;
+    if (!layouts || Array.isArray(layouts) || typeof layouts !== "object" || !Object.keys(layouts).length) return false;
+    let sized = 0, shares = 0;
+    const exampleIds = new Set();
+    for (const [key, item] of Object.entries(layouts)) {
+      const rooms = layoutKeys.indexOf(key) + 1;
+      if (!rooms || !validExample(item, true) || !validAreas(item) || item.example.rooms !== rooms ||
+          ![item.min, item.value, item.max].every(positive) || !within(item.min, 300, item.value) ||
+          !within(item.max, item.value, 200000) || !within(item.example.amount, item.min, item.value) ||
+          (item.count === 1 && item.min !== item.max) ||
+          (item.count === 2 && item.value !== Math.round((item.min + item.max) / 2))) return false;
+      if (!child && (item.band !== undefined || !validRentBands(item, key, h.rent))) return false;
+      const areas = layoutAreas(item);
+      const sameBasis = h.rent && hasDates(item) === hasDates(h.rent);
+      if (areas && !h.rent) return false;
+      if (item.low !== undefined && (!validExample(item, true, item.low) || item.low.rooms !== rooms ||
+          item.count < 3 || item.low.amount !== item.min || item.low.amount >= item.example.amount)) return false;
+      let known = 0;
+      for (const x of item.low ? [item.example, item.low] : [item.example]) {
+        if (exampleIds.has(x.id)) return false;
+        exampleIds.add(x.id);
+        if (x.area === null) continue;
+        if (!areas || !within(x.area, areas.min, areas.max) ||
+            (sameBasis && !within(x.amount / x.area, h.rent.min - .06, h.rent.max + .06))) return false;
+        known++;
+      }
+      if (known > (areas?.count || 0)) return false;
+      if (sameBasis) {
+        sized += areas?.count || 0;
+        if (!hasDates(item)) shares += item.count;
+      }
+    }
+    return sized <= (h.rent?.count || 0) && shares <= (h.rent?.count || 0);
+  }
+
+  // Public residential ranking prices have a release day, but no count
+  // of underlying listings. They can never qualify as verified offers.
+  function validBoard(b, code) {
+    return reviewedCities.has(code) && positive(b?.value) && within(b.value, code === "sz" ? 8000 : 1500, 300000) &&
+      typeof b.slug === "string" && /^(?:d\d{1,6}(?:c\d{1,7})?)?p1r[56]$/.test(b.slug) &&
+      positive(b.rank) && b.rank <= 50 && day(b.at) && day(b.date) && b.date <= b.at &&
+      epoch(b.at) - epoch(b.date) <= 90 * 86400000;
+  }
+
+  function signedId(id) {
+    return typeof id === "string" && /^EX_\d{6,12}$/.test(id);
+  }
+
+  function validContract(t, code) {
+    if (!t || typeof t.id !== "string") return false;
+    if (signedId(t.id)) {
+      if (t.count === 1 ? t.more !== undefined : !Array.isArray(t.more) || t.more.length !== t.count - 1 ||
+          t.more.length > 3 || !t.more.every(signedId) || new Set([t.id, ...t.more]).size !== t.count) return false;
+    } else if (t.more !== undefined || !/^(?:3|8|16)_\d{6,12}$/.test(t.id)) return false;
+    return sale(t) && reviewedCities.has(code) && t.count <= 4 && text(t.name) &&
+      within(t.value, code === "sz" ? 8000 : 1000, code === "sz" ? 300000 : 400000) &&
+      within(t.meanArea, 15, 600) && day(t.at) && dateRange(t, 365);
+  }
+
+  function centanetOption(option) {
+    // Public combinations of one price range, bedroom group, up to two
+    // directions and a sort order. No path, query or duplicate component.
+    if (typeof option !== "string" || !option || option.length > 12) return false;
+    const m = /^(?:p[1-6])?(?:h[1-3])?(?:c(10|[1-9]))?(?:c(10|[1-9]))?(?:u[1-4])?$/.exec(option);
+    return !!m && (!m[2] || m[1] !== m[2]);
+  }
+
+  const trendCity = code => code === "huizhou" ? "huizhou" : listingCode(code);
+
+  // These are published neighbourhood reference prices, not individual
+  // offers or transactions. The last period must be explicit on the page.
+  function validTrend(t, code) {
+    if (!reviewedCities.has(code) || !text(t?.name) || !text(t.zone) ||
+        typeof t.id !== "string" || !/^\d{5,12}$/.test(t.id) || !day(t.at) ||
+        typeof t.month !== "string" || !day(t.month + "-01") || !Array.isArray(t.points) ||
+        t.points.length < 3 || t.points.length > 13 || t.value !== t.points.at(-1)) return false;
+    const gap = (Number(t.at.slice(0, 4)) - Number(t.month.slice(0, 4))) * 12 +
+      Number(t.at.slice(5, 7)) - Number(t.month.slice(5));
+    if (gap < 0 || gap > 1 || new Set(t.points).size < 2) return false;
+    const prices = t.points;
+    return prices.every((n, i) => positive(n) && within(n, code === "sz" ? 8000 : 1000, code === "sz" ? 300000 : 400000) &&
+      (!i || (n <= prices[i - 1] * 1.6 && prices[i - 1] <= n * 1.6))) &&
+      Math.max(...prices) <= Math.min(...prices) * 2.5;
+  }
+
+  // Anchor labels to the published last month. A client in another time
+  // zone or reopening an old snapshot should see exactly the same dates.
+  function trendSeries(t) {
+    const [year, month] = t.month.split("-").map(Number);
+    const start = year * 12 + month - t.points.length;
+    return t.points.map((value, i) => {
+      const n = start + i;
+      const date = Math.floor(n / 12) + "-" + String(n % 12 + 1).padStart(2, "0");
+      return { date, value };
+    });
+  }
+
+  function trendUrl(t, code) {
+    return validTrend(t, code) ? `https://mfang.58.com/${trendCity(code)}/xinfang/xq${t.id}/fangjia/` : "";
+  }
+
+  function validCentanet(t, code) {
+    return code === "sz" && sale(t) && t.count <= 1000 && text(t.name) && text(t.zone) &&
+      typeof t.slug === "string" && /^[a-z][a-z0-9]{1,44}$/.test(t.slug) && positive(t.page) && t.page <= 999 &&
+      (t.option === undefined || t.page === 1 && centanetOption(t.option)) &&
+      within(t.value, 8000, 300000) && within(t.meanArea, 15, 600) && day(t.at) && dateRange(t, 365);
+  }
+
+  // The portal uses sz for Suzhou. Never infer a city from our own code.
+  const agencyHosts = { bj: "bj", sh: "sh", hz: "hz", nanjing: "nj", suzhou: "sz", tj: "tj", wuxi: "wx", taiyuan: "ty" };
+  const agencyDistricts = {
+    bj: "朝阳chaoyang 海淀haidian 东城dongcheng 西城xicheng 丰台fengtai 昌平changping 石景山shijingshan 大兴daxing 通州tongzhou 顺义shunyi 房山fangshan 门头沟mentougou 怀柔huairou 密云miyun 平谷pinggu 延庆yanqing",
+    sh: "浦东新pudongxin 徐汇xuhui 杨浦yangpu 闵行minxing 黄浦huangpu 静安jingan 虹口hongkou 嘉定jiading 普陀putuo 宝山baoshan 长宁changning 青浦qingpu 松江songjiang 奉贤fengxian 金山jinshan 崇明chongming",
+    hz: "上城shangcheng 拱墅gongshu 西湖xihu 滨江binjiang 余杭yuhang 萧山xiaoshan 钱塘qiantang 临平linping 富阳fuyang 临安linan",
+    nanjing: "鼓楼gulou 秦淮qinhuai 玄武xuanwu 建邺jianye 江宁jiangning 浦口pukou 栖霞qixia 雨花台yuhuatai 六合liuhe 溧水lishui 高淳gaochun",
+    tj: "和平heping 河北hebei 河西hexi 南开nankai 河东hedong 红桥hongqiao 西青xiqing 北辰beichen 东丽dongli 津南jinnan 武清wuqing 滨海新binhaixin 宝坻baodi",
+    wuxi: "梁溪liangxi 滨湖binhu 新吴xinwu 锡山xishan 惠山huishan",
+    taiyuan: "小店xiaodian 迎泽yingze 万柏林区wanbailin 杏花岭xinghualing 尖草坪jiancaoping 晋源jinyuan",
+    suzhou: "姑苏gusu 吴江wujiang 相城xiangcheng 吴中wuzhong 昆山kunshan 吴中yuan 虎丘xin",
+  };
+  const agencyAreas = new Map(Object.entries(agencyDistricts).map(([code, list]) => [code, new Set(list.split(" "))]));
+  function agencyRoute(code, district, slug, option) {
+    return typeof slug === "string" && /^[a-z]{3,24}$/.test(slug) &&
+      agencyAreas.get(code)?.has(district + slug.replace(/qu$/, "")) &&
+      typeof option === "string" && /^(?:[opran][1-9]\d{0,2}){0,6}$/.test(option);
+  }
+  function agencyLink(h, t) {
+    if (!t || typeof h?.sk !== "string" || !agencyRoute(h.code, h.sk.split("|")[1], t.slug, t.option)) return "";
+    return "https://" + agencyHosts[h.code] + ".5i5j.com/" + (t.rooms ? "leaseds/" : "solds/") +
+      t.slug + "/" + (t.option ? t.option + "/" : "");
+  }
+  function validAgency(t, code, district, rent = false) {
+    return positive(t?.count) && t.count <= 1000 && text(t.name) && agencyRoute(code, district, t.slug, t.option) &&
+      positive(t.value) && within(t.meanArea, 15, 500) && day(t.at) && dateRange(t, rent ? 183 : 365) &&
+      (rent ? positive(t.rooms) && t.rooms <= 6 && within(t.value, 650, 40000) :
+        t.rooms === undefined && within(t.value, 3500, 290000));
+  }
+
+  function bandFits(index, mean, tolerance) {
+    return Number.isInteger(index) && index >= 0 && index < saleAreas.length &&
+      areaBand(mean - tolerance) <= index && areaBand(mean + tolerance) >= index;
+  }
+
+  function sliceSale(group, channel, band) {
+    if (!group || band < 0) return group;
+    if (group.singleBand === band) return group;
+    const row = group.bands?.find(t => t.band === band);
+    if (!row) return undefined;
+    const record = { name: group.name, ...row };
+    if (channel !== "deal") record.at = group.at;
+    if (channel === "centanet") record.zone = group.zone;
+    if (channel === "deal") record.bands = group.bands;
+    return record;
+  }
+
+  // Only the selected range competes for the primary price. In particular a
+  // different channel's all-size median cannot satisfy the three-sale gate.
+  function forSaleBand(h, band) {
+    if (!h || band < 0) return h;
+    const result = { ...h, saleBand: band };
+    for (const source of saleChannels) {
+      const g = sliceSale(h[source], source, band);
+      if (g) result[source] = g;
+      else delete result[source];
+    }
+    if (result.deal) result.overallDeal = h.deal;
+    if (h.ask) result.ask = askBand(h.ask, band);
+    return result;
+  }
+
+  function validBands(group, source, code, district) {
+    if (!group) return true;
+    const rows = group.bands;
+    if (group.singleBand !== undefined) {
+      return source !== "deal" && rows === undefined && bandFits(group.singleBand, group.meanArea, .051);
+    }
+    if (rows === undefined) return true;
+    if (!Array.isArray(rows) || rows.length < (source === "deal" ? 1 : 2) ||
+        rows.length > saleAreas.length || group.partialPlate) return false;
+    let previous = -1, count = 0, area = 0;
+    const ids = [];
+    for (const b of rows) {
+      if (!sale(b) || b.band <= previous || !bandFits(b.band, b.meanArea,
+          .051 + (source === "deal" ? .51 / b.count : 0))) return false;
+      const t = sliceSale(group, source, b.band);
+      if (source === "deal") {
+        if (!validDeal(t) || t.channels > group.channels) return false;
+      } else {
+        if (t.first < group.first || t.last > group.last) return false;
+        if (source === "contract") {
+          if (!validContract(t, code)) return false;
+          if (signedId(group.id)) ids.push(t.id, ...t.more || []);
+          else if (t.id !== group.id) return false;
+        } else if (source === "centanet" ? !validCentanet(t, code) :
+          !validAgency(t, code, district) || t.slug !== group.slug) return false;
+      }
+      previous = b.band;
+      count += b.count;
+      area += b.meanArea * b.count;
+    }
+    if (count !== group.count || Math.abs(area - group.meanArea * count) >
+        count * .101 + (source === "deal" ? .51 * (rows.length + 1) : 0)) return false;
+    if (source !== "deal" && (!rows.some(b => b.first === group.first) || !rows.some(b => b.last === group.last))) return false;
+    if (ids.length && (new Set(ids).size !== count || ![group.id, ...group.more || []].every(id => ids.includes(id)))) return false;
+    const prices = rows.map(t => t.value);
+    return within(group.value, Math.min(...prices) - 1, Math.max(...prices) + 1);
+  }
+
+  // An operating report discloses rents for qualifying units. It is not
+  // an open-market listing or an offer for every building on the parcel.
+  function validProgram(p) {
+    if (!["人才配售", "公共租赁", "保障性租赁", "定向配租"].includes(p?.kind) ||
+        !text(p.note) || !day(p.date) || typeof p.url !== "string") return false;
+    const op = p.operation;
+    if (op === undefined) {
+      return /^https:\/\/(?:(?:www|zjj)\.sz|www\.(?:szns|szlhq|szgm|szft|lg))\.gov\.cn\/[a-z0-9_./-]+(?:\.html|\.pdf(?:#page=\d+)?)$/.test(p.url);
+    }
+    if (!["公共租赁", "保障性租赁"].includes(p.kind) || !["期内签约", "期末在租"].includes(op?.basis) ||
+        !within(op.rate, 1, 500) || Math.round(op.rate * 100) / 100 !== op.rate ||
+        typeof op.period !== "string" || !/^20\d{2}Q[1-4]$/.test(op.period)) return false;
+    const end = Date.UTC(Number(op.period.slice(0, 4)), Number(op.period.at(-1)) * 3, 0);
+    const lag = (epoch(p.date) - end) / 86400000;
+    const pdf = /^https:\/\/(?:disc\.static\.szse\.cn\/disc\/disk03\/finalpage\/(\d{4}-\d\d-\d\d)\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|static\.cninfo\.com\.cn\/finalpage\/(\d{4}-\d\d-\d\d)\/\d{10})\.PDF#page=[1-9]\d{0,2}$/.exec(p.url);
+    return lag > 0 && lag <= 120 && !!pdf && (pdf[1] || pdf[2]) === p.date;
+  }
+
+  function operationText(op) {
+    return op ? `${op.period.slice(0, 4)} 年第 ${op.period.at(-1)} 季度 · ${op.basis}均价 ${op.rate.toFixed(2)} 元/㎡·月` : "";
+  }
+
+  // A usage note describes the project. It is never a transaction or a
+  // licence to apply a particular rent, tenure or mortgage to every unit.
+  const gzRentPdf = "https://zfcj.gz.gov.cn/attachment/7/7994/7994412/10744919.pdf";
+  const zsRentPdf = "https://jsj.zs.gov.cn/attachment/0/575/575092/2476771.pdf";
+  function guideYear(code) {
+    return code === "gz" ? 2025 : code === "zs" ? 2024 : code === "sz" ? 2022 : null;
+  }
+  // PDF page numbers include the front matter. Residential tables end on
+  // PDF page 75. Later pages cover serviced rentals and other property uses.
+  const gzPages = { 荔湾: [7, 12], 越秀: [13, 21], 海珠: [22, 29], 天河: [30, 36],
+    白云: [37, 43], 黄埔: [44, 49], 番禺: [50, 56], 花都: [57, 61],
+    南沙: [62, 65], 增城: [66, 72], 从化: [73, 75] };
+
+  const zsPages = { 石岐: [13, 18], 东区: [21, 25], 南区: [30, 32], 西区: [35, 39],
+    板芙: [43, 44], 大涌: [46, 48], 东凤: [51, 53], 阜沙: [55, 56], 港口: [58, 59],
+    古镇: [61, 62], 横栏: [64, 65], 黄圃: [67, 68], 民众: [70, 71], 南朗: [73, 75],
+    南头: [77, 78], 三角: [81, 82], 三乡: [85, 88], 沙溪: [92, 94], 神湾: [98, 98],
+    坦洲: [100, 102], 五桂山: [108, 109], 小榄: [111, 116], 火炬开发区: [120, 124], 翠亨新区: [130, 130] };
+
+  function validGuide(g, code, district) {
+    if (!text(g?.street) || !positive(g.page) || !Array.isArray(g.values) ||
+        g.values.length !== 3 || !g.values.some(positive) ||
+        !g.values.every(v => v === null || (positive(v) && v <= (code === "gz" ? 200 : code === "zs" ? 60 : 600)))) return false;
+    if (code === "sz") return g.page <= 432;
+    if (code !== "gz" && code !== "zs") return false;
+    const ranges = code === "gz" ? gzPages : zsPages;
+    const range = Object.hasOwn(ranges, district) && ranges[district];
+    if (!range || !within(g.page, range[0], range[1])) return false;
+    if (code === "zs") {
+      const key = g.street.split("-")[0].replace(/(?:街道|镇)$/, "").replace(/^石岐区$/, "石岐");
+      return key === district && /(?:镇|街道|区|小榄镇-东升片)$/.test(g.street);
+    }
+    return /(?:街|镇|园区|园|街道|区)$/.test(g.street);
+  }
+
+  function validUsage(t) {
+    return ["企业租约", "集中租赁", "用途核查", "公寓与商业", "分期成交", "城市更新", "城中村核对", "服务公寓", "新房备案"].includes(t?.kind) && text(t.note) && text(t.source) &&
+      typeof t.url === "string" && t.url.length <= 220 &&
+      /^https:\/\/(?:www\.hkexnews\.hk|disc\.static\.szse\.cn|static\.cninfo\.com\.cn|(?:zjj|www|qh|swj|wtl)\.sz\.gov\.cn|(?:www|sz\.newhouse)\.fang\.com|bol\.szhome\.com|cm\.aden1872\.com|haofangwang\.com|sz\.dushiquan\.net|www\.szns\.gov\.cn|www\.sznews\.com)\/[a-z0-9_./-]+(?:#page=[1-9]\d{0,3})?$/i.test(t.url);
+  }
+
+  function validDeal(d) {
+    return !!d && sale(d) && positive(d.channels) && d.channels <= d.count &&
+      text(d.name) && within(d.meanArea, 15, 1000) && within(d.value, 8000, 300000);
+  }
+
+  function askBand(q, band) {
+    if (band < 0 || q?.singleBand === band) return q;
+    return q?.bands?.find(b => b.band === band);
+  }
+
+  function validAsk(q, code, nested = false) {
+    if (!sale(q) || !range(q) || !observed(q) ||
+        (q.fang !== undefined && (!isReviewedCity(code) || !positive(q.fang) || q.fang > q.count)) ||
+        (q.desktop !== undefined && (q.desktop !== true || q.source !== "fang")) ||
+        (q.source === "fang" ? !q.fang || !fangId(q.id) :
+          q.source !== undefined || !id(q.id) || q.fang === q.count) ||
+        !dateRange(q, 365) || !within(q.medianArea, 15, 1000) ||
+        q.min < (code === "sz" ? 8000 : 1000) || q.max > (code === "sz" ? 300000 : 400000) ||
+        !positive(q.min) || !positive(q.max) || (q.count === 1 && q.min !== q.max)) return false;
+    if (nested) return q.bands === undefined && q.singleBand === undefined && bandFits(q.band, q.medianArea, .051);
+    if (q.singleBand !== undefined) return q.bands === undefined && bandFits(q.singleBand, q.medianArea, .051);
+    const groups = q.bands;
+    if (groups === undefined) return true;
+    if (!Array.isArray(groups) || groups.length < 2 || groups.length > saleAreas.length ||
+        !groups.every((b, i) => validAsk(b, code, true) && (!i || b.band > groups[i - 1].band) &&
+          b.at <= q.at && (b.since || b.at) >= (q.since || q.at))) return false;
+    const extremes = (key, sort) => groups.map(b => b[key]).sort(sort);
+    const price = extremes("value", (a, b) => a - b);
+    return groups.reduce((n, b) => n + b.count, 0) === q.count &&
+      groups.reduce((n, b) => n + (b.fang || 0), 0) === (q.fang || 0) &&
+      Math.min(...groups.map(b => b.min)) === q.min && Math.max(...groups.map(b => b.max)) === q.max &&
+      extremes("first")[0] === q.first && extremes("last").at(-1) === q.last &&
+      groups.some(b => b.at === q.at) && within(q.value, price[0] - 1, price.at(-1) + 1);
+  }
+
+  // Ages refer to the last local review day of the respective series.
+  // Changing clocks, time zones or reopening a snapshot cannot move the
+  // cutoff. Use the same day for the rent per m² and all bedroom groups.
+  const offerWindows = [30, 90];
+  const leaseAnchor = h => [h.rent, ...Object.values(h.layouts || {})]
+    .reduce((d, g) => hasDates(g) && g.at > d ? g.at : d, "");
+  const inWindow = (date, end, days) => epoch(end) - epoch(date) <= days * 86400000;
+
+  function windowGroup(q, subset, end, days) {
+    if (!q?.last || !inWindow(q.last, end, days)) return undefined;
+    return inWindow(q.first, end, days) ? q : subset;
+  }
+
+  function forWindow(h, days, kind) {
+    if (!h || !offerWindows.includes(days)) return h;
+    const part = h.recent?.[days], result = { ...h };
+    if (kind !== "rent") result.ask = windowGroup(h.ask, part?.ask, h.ask?.at, days);
+    if (kind !== "ask") {
+      const end = leaseAnchor(h), groups = {};
+      result.rent = windowGroup(h.rent, part?.rent, end, days);
+      for (const [key, q] of Object.entries(h.layouts || {})) {
+        const g = windowGroup(q, part?.[key], end, days);
+        if (g) groups[key] = g;
+      }
+      result.layouts = Object.keys(groups).length ? groups : undefined;
+    }
+    return result;
+  }
+
+  // Only a group crossing a cutoff needs another aggregate. Do not allow
+  // a shortcut to change the full cohort, inject older offers or move a
+  // quote between size / bedroom groups.
+  function withinGroup(sub, base, ask = false) {
+    if (!sub) return true;
+    if (!base?.first || sub.count > base.count || sub.min < base.min || sub.max > base.max ||
+        sub.first < base.first || sub.last !== base.last || sub.at > base.at ||
+        (sub.since || sub.at) < (base.since || base.at)) return false;
+    if (ask) {
+      if ((sub.fang || 0) > (base.fang || 0) ||
+          sub.count - (sub.fang || 0) > base.count - (base.fang || 0)) return false;
+      if (sub.singleBand !== undefined || sub.bands) {
+        for (let band = 0; band < saleAreas.length; band++) {
+          const a = askBand(sub, band), b = askBand(base, band);
+          if (a && (!b || a.first < b.first || a.last !== b.last || a.count > b.count ||
+              a.min < b.min || a.max > b.max || (a.fang || 0) > (b.fang || 0) ||
+              a.count - (a.fang || 0) > b.count - (b.fang || 0))) return false;
+        }
+      }
+      return true;
+    }
+    return hasDates(sub) && ["istay", "celine", "fang", "anjuke"].every(k => (sub[k] || 0) <= (base[k] || 0));
+  }
+
+  function validRecent(h, code) {
+    if (h.recent === undefined) return true;
+    if (!h.recent || Array.isArray(h.recent) || typeof h.recent !== "object" ||
+        !Object.keys(h.recent).length || !Object.keys(h.recent).every(k => offerWindows.map(String).includes(k))) return false;
+    let longer = h;
+    const rentEnd = leaseAnchor(h);
+    for (const days of [90, 30]) {
+      const part = h.recent[days];
+      if (part !== undefined && (!part || Array.isArray(part) || typeof part !== "object" ||
+          !Object.keys(part).length || !Object.keys(part).every(k => ["ask", "rent", ...layoutKeys].includes(k)))) return false;
+      for (const key of ["ask", "rent", ...layoutKeys]) {
+        const base = key === "ask" || key === "rent" ? h[key] : h.layouts?.[key];
+        const anchor = key === "ask" ? base?.at : rentEnd;
+        const crosses = !!base?.last && inWindow(base.last, anchor, days) && !inWindow(base.first, anchor, days);
+        const group = part?.[key];
+        if (crosses ? !group || group.count >= base.count || !inWindow(group.first, anchor, days) : group !== undefined) return false;
+      }
+      const selected = forWindow(h, days);
+      if ((selected.ask && !validAsk(selected.ask, code)) || !withinGroup(selected.ask, longer.ask, true) ||
+          (selected.rent && !validRent(selected.rent)) || !withinGroup(selected.rent, longer.rent) ||
+          (selected.layouts && !validLayouts(selected))) return false;
+      for (const [key, group] of Object.entries(selected.layouts || {})) {
+        const parent = longer.layouts?.[key];
+        if (!withinGroup(group, parent)) return false;
+        for (let i = 0; i < saleAreas.length; i++) {
+          if (!withinGroup(layoutBand(group, i), layoutBand(parent, i))) return false;
+        }
+      }
+      longer = selected;
+    }
+    return true;
+  }
+
+  function validHeader(data, code, city) {
+    if (!data || data.schema !== 1 || data.code !== code || !/^[a-z]+$/.test(code) ||
+        data.city !== city || !text(city) || !day(data.osm) ||
+        !Array.isArray(data.homes) || !data.homes.length || data.homes.length > 40000) return false;
+    if (data.period && (city !== "深圳" || !period(data.period))) return false;
+    return true;
+  }
+
+  function validRows(data, seen, from, end) {
+    const { code, city } = data;
+    for (let i = from; i < end; i++) {
+      const h = data.homes[i];
+      if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
+          !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120 ||
+          !(h.deal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.guide || h.board || h.trend || h.village || h.program || h.usage)) return false;
+      for (const osm of h.ids) {
+        if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
+        seen.add(osm);
+      }
+      if (h.board !== undefined && !validBoard(h.board, code)) return false;
+      if (h.trend !== undefined && (h.usage || h.program || h.village || noEstimate(h.name) || !validTrend(h.trend, code))) return false;
+      if (h.centanet !== undefined && !validCentanet(h.centanet, code)) return false;
+      if (h.ijSale !== undefined && !validAgency(h.ijSale, code, h.sk.split("|")[1])) return false;
+      if (h.ijRents !== undefined && (!Array.isArray(h.ijRents) || !h.ijRents.length || h.ijRents.length > 6 ||
+          !h.ijRents.every((g, j) => validAgency(g, code, h.sk.split("|")[1], true) &&
+          (!j || h.ijRents[j - 1].rooms < g.rooms)))) return false;
+      if (h.contract !== undefined && !validContract(h.contract, code)) return false;
+      if (h.deal && (!data.period || !validDeal(h.deal))) return false;
+      if (h.partSales !== undefined || h.usage?.kind === "分期成交") {
+        const parts = h.partSales;
+        if (h.usage?.kind !== "分期成交" || !data.period || !Array.isArray(parts) ||
+            parts.length < 2 || parts.length > 8 || !parts.every(d => validDeal(d) && d.name !== h.name) ||
+            new Set(parts.map(d => d.name)).size !== parts.length) return false;
+      }
+      if (h.deal && (h.deal.omitted !== undefined || h.deal.partialPlate !== undefined) &&
+          (!positive(h.deal.omitted) || !text(h.deal.partialPlate) || h.deal.partialPlate === "未知片区")) return false;
+      for (const source of saleChannels) {
+        if (!validBands(h[source], source, code, h.sk.split("|")[1])) return false;
+      }
+      if (h.offerName !== undefined && (code !== "sz" || !text(h.offerName) || h.ids.length !== 1 ||
+          !(h.ask || h.rent || h.layouts))) return false;
+      if (h.ask && !validAsk(h.ask, code)) return false;
+      if (h.rent && !validRent(h.rent)) return false;
+      if (h.layouts && !validLayouts(h)) return false;
+      if (!validRecent(h, code)) return false;
+      const rentalGroups = [h.rent, ...Object.values(h.layouts || {})].filter(Boolean);
+      if (rentalGroups.some(q => q.celine && code !== "sz" ||
+          (q.anjuke || q.fang) && !isReviewedCity(code) || q.istay && !["sz", "bj", "sh"].includes(code))) return false;
+      if ((h.ask && h.ask.fang !== h.ask.count) || rentalGroups.some(q => !hasDates(q))) {
+        if (!id(h.xfl)) return false;
+      } else if (h.xfl !== undefined) return false;
+      if (h.center !== undefined && (!Array.isArray(h.center) || h.center.length !== 2 ||
+          !h.center.every(Number.isSafeInteger) || !within(h.center[0], 7200000, 13600000) ||
+          !within(h.center[1], 1500000, 5500000))) return false;
+      if (h.usage !== undefined && (code !== "sz" || h.program || h.village || h.ids.length !== 1 || !validUsage(h.usage))) return false;
+      if (h.program !== undefined && (code !== "sz" || !validProgram(h.program))) return false;
+      if (h.village !== undefined) {
+        const v = h.village;
+        if (code !== "sz" || h.guide || h.ids.length !== 1 || !text(v?.street) ||
+            !positive(v.page) || v.page > 205 || !Array.isArray(v.values) || v.values.length !== 4 ||
+            !v.values.some(positive) || !v.values.every(n => n === null || (positive(n) && n <= 50000))) return false;
+      }
+      if (h.guide !== undefined && !validGuide(h.guide, code, h.sk.split("|")[1])) return false;
+    }
+    return true;
+  }
+
+  function valid(data, code, city) {
+    return validHeader(data, code, city) && validRows(data, new Set(), 0, data.homes.length);
+  }
+
+  // Keep offline validation synchronous. In the browser, let input and
+  // painting run between batches. Do not publish a partial or invalid city.
+  async function validAsync(data, code, city) {
+    if (!validHeader(data, code, city)) return false;
+    const seen = new Set();
+    let since = performance.now();
+    for (let i = 0; i < data.homes.length; i += 96) {
+      if (i && performance.now() - since >= 6) {
+        if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+        else await new Promise(resolve => setTimeout(resolve, 0));
+        since = performance.now();
+      }
+      if (!validRows(data, seen, i, Math.min(i + 96, data.homes.length))) return false;
+    }
+    return true;
+  }
+
+  // A land polygon can represent a numbered building or special-purpose
+  // housing. Its name alone should never turn neighbours' prices into a quote.
+  function noEstimate(name) {
+    const title = String(name || "").trim().replace(/\s+/g, "");
+    if (/^(?:[A-Za-z]?\d{1,4}|[A-Za-z])(?:号楼|栋|幢|座|单元)$/.test(title)) return "单栋编号";
+    if (/(?:宿舍(?:区|楼)?|员工公寓)$/.test(title)) return "宿舍标记";
+    if (/(?:人才公寓|公共租赁住房|保障性租赁住房|公租房)(?:[一二三四五1-5]期|[东西南北]区|·.+)?$/.test(title)) return "专项住房标记";
+    if (/(?:派出所|公安局|检验检疫局)$/.test(title)) return "机构标记";
+    return "";
+  }
+
+  // A sale may appear on multiple portals or already be in an aggregate.
+  // Prefer the broader broker sample once it is large enough. For the
+  // remaining homes choose one set by count, preserving source priority on ties.
+  const saleChannels = ["deal", "contract", "centanet", "ijSale"];
+  const isDeal = source => saleChannels.includes(source);
+  function dealKey(h) {
+    if (!h) return null;
+    if (h.deal?.count >= 3) return "deal";
+    let best = null;
+    for (const key of saleChannels) {
+      if (h[key] && (!best || h[key].count > h[best].count)) best = key;
+    }
+    return best;
+  }
+
+  const pairedScope = mode => mode === "paired" || mode === "paired3";
+  function pairedEvidence(h, min = 1) {
+    if (h?.usage || !hasDates(h?.rent) || h.rent.count < min) return null;
+    return choose(h, null, "observed", min);
+  }
+
+  // Keep sources mutually exclusive. Never average an asking price, a
+  // transaction median and a neighbourhood estimate together.
+  function choose(h, platform, mode = "auto", min = 1) {
+    const key = dealKey(h), d = key && h[key], a = h?.ask;
+    if (pairedScope(mode)) return pairedEvidence(h, Math.max(mode === "paired3" ? 3 : 1, min));
+    if (mode === "deals") return d?.count >= min ? key : null;
+    if (mode === "verified") return a?.count >= min ? "ask" : null;
+    const recorded = mode === "observed" || mode === "observed3";
+    if (mode === "observed3") min = Math.max(3, min);
+    if (mode !== "asking" && d?.count >= Math.max(3, min)) return key;
+    if (a?.count >= Math.max(3, min)) return "ask";
+    if (!recorded && platform > 0 && min === 1) return "platform";
+    if (mode !== "asking" && d?.count >= min) return key;
+    if (a?.count >= min) return "ask";
+    if (recorded || min !== 1) return null;
+    if (h?.board) return "board";
+    return h?.trend ? "trend" : null;
+  }
+
+  // Diagnostic only. A large spread may reflect the mix of building
+  // types, floor areas or listing dates and is not a measure of discount.
+  function spread(h, platform) {
+    if (!h) return null;
+    const source = [
+      ["公开成交", h?.deal?.value], ["平台签约", h?.contract?.value], ["中原成交", h?.centanet?.value], ["我爱我家成交", h?.ijSale?.value],
+      ["在售挂牌", h?.ask?.value],
+      ["平台参考", platform], ["住宅榜单", h?.board?.value], ["58 月均", h?.trend?.value],
+    ];
+    let low, high, min = Infinity, max = 0, n = 0;
+    for (const [label, value] of source) {
+      if (!Number.isFinite(value) || value <= 0) continue;
+      if (value < min) { min = value; low = label; }
+      if (value >= max) { max = value; high = label; }
+      n++;
+    }
+    if (n < 2) return null;
+    return { low, high, min, max, multiple: max / min };
+  }
+  function quoteSpread(g, kind) {
+    if (!g || g.count < 2 || !(g.min > 0) || !(g.max >= g.min * 1.5)) return null;
+    const label = kind === "ask" ? "挂牌单价" : kind === "rent" ? "整租单价" : "同室数月租";
+    return { high: "最高" + label, low: "最低" + label, min: g.min, max: g.max, multiple: g.max / g.min, kind };
+  }
+  function wideSpread(h, platform) {
+    const gap = spread(h, platform);
+    return gap?.multiple >= 1.5 ? gap : quoteSpread(h?.ask, "ask");
+  }
+  function priceGap(h) {
+    return !!h?.ask && [h.deal, h.contract, h.centanet, h.ijSale].some(t => t &&
+      Math.max(t.value, h.ask.value) >= 1.5 * Math.min(t.value, h.ask.value));
+  }
+
+  // Keep the units explicit. Prefer an observed total for the selected
+  // number of rooms. A dated rate wins over a total of unknown age.
+  function leaseFor(h, layout, scope = "auto", band = -1) {
+    if (!h || !layoutKeys.includes(layout)) return null;
+    const total = h.layouts?.[layout];
+    if (scope === "layout" || scope === "layout3") return layoutBand(total, band);
+    if (scope === "auto" && total && (hasDates(total) || !hasDates(h.rent))) return total;
+    return h.rent || null;
+  }
+
+  // Count each result once for the map. A sale and an asking price for the
+  // same home are separate evidence, never two separate homes.
+  function coverage(items, layout, scope, band = -1) {
+    const c = { total: items.length, direct: 0, small: 0, wide: 0, paintedDeals: 0, paintedOffers: 0, regional: 0,
+      observed: 0, robust: 0, paired: 0, paired3: 0, deals: 0, robustDeals: 0, broker: 0, contracts: 0, centanet: 0, ijSales: 0, ijRents: 0, asks: 0, both: 0, verified: 0, fang: 0, trends: 0,
+      sized: 0, robustSized: 0, layout: 0, robustLayout: 0, rental: 0,
+      monthly: 0, converted: 0, datedLayout: 0, datedSized: 0, quoted: 0, undated: 0, unmarked: 0 };
+    for (const s of items) {
+      const h = s.market, q = layoutBand(h?.layouts?.[layout], band), fang = !!(s.hasFang || s.pin || h?.board);
+      if (s.estimated) {
+        if (s.regional) c.regional++;
+      } else {
+        c.direct++;
+        if (s.wide) c.wide++;
+        if (s.priceSource === "ask") c.paintedOffers++;
+        if (isDeal(s.priceSource)) c.paintedDeals++;
+        const sample = layout ? leaseFor(h, layout, scope, band) : h?.[s.priceSource];
+        if (layout && sample) {
+          c.quoted += sample.count;
+          if (!hasDates(sample)) {
+            c.undated++;
+            c.unmarked += sample.count;
+          }
+          if (sample === q) c.monthly++;
+          else c.converted++;
+        }
+        if (sample?.count < 3) c.small++;
+      }
+      const key = dealKey(h);
+      if (key || h?.ask) {
+        c.observed++;
+        if (pairedEvidence(h)) c.paired++;
+        if (pairedEvidence(h, 3)) c.paired3++;
+      }
+      if (key && h[key].count >= 3 || h?.ask?.count >= 3) c.robust++;
+      if (key) c.deals++;
+      if (h?.deal) c.broker++;
+      if (h?.contract) c.contracts++;
+      if (h?.centanet) c.centanet++;
+      if (h?.ijSale) c.ijSales++;
+      if (h?.ijRents) c.ijRents++;
+      if (key && h[key].count >= 3) c.robustDeals++;
+      if (h?.ask) c.verified++;
+      if (fang) c.fang++;
+      if (h?.trend) c.trends++;
+      if (h?.ask || fang || h?.trend) {
+        c.asks++;
+        if (key) c.both++;
+      }
+      if (h?.rent || h?.layouts) c.rental++;
+      if (h?.rent) c.sized++;
+      if (h?.rent?.count >= 3) c.robustSized++;
+      if (q) c.layout++;
+      if (hasDates(q)) c.datedLayout++;
+      if (hasDates(h?.rent)) c.datedSized++;
+      if (q?.count >= 3) c.robustLayout++;
+    }
+    return c;
+  }
+
+  // A map link needs a single, unambiguous footprint. A nearby example
+  // is independent of the stricter pool used to calculate estimates.
+  function canLocate(h, source = "market") {
+    if (h?.ids?.length !== 1 || h.village || h.program || h.usage || noEstimate(h.name)) return false;
+    // Signed leases have their own entry point. They are never nearby
+    // whole-home examples or price/rent comparables.
+    if (source === "signed") return !!h.ijRents?.length;
+    return !!(dealKey(h) || h.ask || Object.values(h.layouts || {}).some(hasDates));
+  }
+
+  function needsCenter(h) {
+    return !h.usage && !!(comparable(h) || hasDates(h.rent) || canLocate(h) || canLocate(h, "signed"));
+  }
+
+  function nearbyQuote(h, layout, scope, band = -1) {
+    if (layout) {
+      const group = layoutBand(h.layouts?.[layout], band);
+      return hasDates(group) && group.count >= (scope === "layout3" || scope === "multi" ? 3 : 1) ?
+        { source: "layout", group } : null;
+    }
+    if (pairedScope(scope)) {
+      const source = choose(h, null, scope);
+      return source ? { source, group: h[source] } : null;
+    }
+    const d = dealKey(h);
+    const deal = d && { source: d, group: h[d] };
+    if (scope === "deals3") return deal?.group.count >= 3 ? deal : null;
+    if (scope === "deals") return deal;
+    const offer = h.ask ? { source: "ask", group: h.ask } : null;
+    if (scope === "verified" || scope === "asking") return offer;
+    if (deal?.group.count >= 3) return deal;
+    if (offer?.group.count >= 3) return offer;
+    return scope === "observed3" ? null : deal || offer;
+  }
+
+  function nearHomes(candidates, selected, distance, layout, scope, band = -1) {
+    const rows = [];
+    for (const point of candidates) {
+      const h = point.home;
+      if (!canLocate(h) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
+      const km = distance(point);
+      if (!within(km, 0, 2)) continue;
+      const sample = nearbyQuote(h, layout, scope, band);
+      if (sample) rows.push({ ...point, ...sample, km });
+    }
+    // Prefer repeated evidence, then transactions, then a shorter distance.
+    const priority = t => (t.group.count >= 3 ? 2 : 0) + Number(isDeal(t.source));
+    return rows.sort((a, b) => priority(b) - priority(a) || a.km - b.km ||
+      a.home.ids[0] - b.home.ids[0]).slice(0, 3);
+  }
+
+  // Neighbourhood estimates use one anchor per home and only groups that
+  // passed the per-listing checks and the three-observation threshold.
+  function comparable(h) {
+    if (h.program || h.village || h.usage || noEstimate(h.name)) return null;
+    const source = choose(h, null, "auto", 3);
+    const rent = h.rent?.count >= 3 ? h.rent.value : null;
+    if (!source && !rent) return null;
+    const deals = h[dealKey(h)];
+    return { p: source ? h[source].value : null, source, rent, rentDated: !!rent && hasDates(h.rent),
+      dealPrice: deals?.count >= 3 ? deals.value : null, askPrice: h.ask?.count >= 3 ? h.ask.value : null };
+  }
+
+  function salesWithEvidence(known, additions) {
+    const direct = additions.filter(t => t.p > 0);
+    if (!direct.length) return known;
+    const names = new Set(direct.map(t => t.norm));
+    return direct.concat(known.filter(t => !names.has(t.norm)));
+  }
+
+  function middle(values) {
+    values.sort((a, b) => a - b);
+    const i = Math.floor(values.length / 2);
+    return values.length % 2 ? values[i] : (values[i - 1] + values[i]) / 2;
+  }
+
+  // Prepare once per district. A home with both prices can take part in
+  // each independent series, once only. Neither series contains estimates.
+  function splitEvidence(known, additions) {
+    const deals = [], asks = [], seen = new Set();
+    for (const { norm, x, y, dealPrice, askPrice } of additions) {
+      if (!norm || seen.has(norm) || !(dealPrice || askPrice)) continue;
+      seen.add(norm);
+      if (dealPrice > 0) deals.push({ norm, x, y, p: dealPrice });
+      if (askPrice > 0) asks.push({ norm, x, y, p: askPrice });
+    }
+    return { deals, asks, quotes: salesWithEvidence(known, asks) };
+  }
+
+  // A local price is defensible only when several independent neighbours
+  // contribute. Fade out at 2 km and cap extremes around the local median.
+  function nearbyPrice(point, peers, km, basis) {
+    if (peers.length < 3 || !(km > 0)) return null;
+    const near = [];
+    let weight = 0, nearest = Infinity;
+    for (const item of peers) {
+      const d2 = (point.x - item.x) ** 2 + (point.y - item.y) ** 2;
+      if (!(d2 * km * km < 4)) continue;
+      const d = Math.sqrt(d2) * km;
+      const w = Math.exp(-d / .55) * Math.min(1, (2 - d) / .4);
+      near.push({ w, p: item.p });
+      weight += w;
+      nearest = Math.min(nearest, d);
+    }
+    if (near.length < 3 || weight < .4) return null;
+    const median = middle(near.map(item => item.p));
+    let total = 0;
+    for (const { w, p } of near) total += w * Math.log(Math.max(median / 1.8, Math.min(median * 1.8, p)));
+    const price = Math.round(Math.exp(total / weight) / 100) * 100;
+    return { price, basis, samples: near.length, boards: 0, nearest: Math.round(nearest * 1000) };
+  }
+
+  function estimateSale(base, point, peers, km, boards, fallback) {
+    const sale = nearbyPrice(point, peers.deals, km, "deal");
+    const ask = nearbyPrice(point, peers.asks, km, "ask");
+    if (sale) return ask ? { ...sale, listing: ask } : sale;
+    if (ask) return ask;
+    const ev = {};
+    const price = fallback(base, point, peers.quotes, km, boards, ev);
+    const local = ev.samples || ev.boards;
+    return { ...ev, price: local ? price : base, basis: local ? "platform" : "district" };
+  }
+
+  // For missing whole-home rents only. Each peer is a different development
+  // in the same district. No propagation of estimated prices between peers.
+  function estimateRent(price, annualYield, point, peers, kmPerUnit, norm, districtRent) {
+    if (!(price > 0 && kmPerUnit > 0) || !Number.isFinite(price)) return null;
+    const fromSale = price * annualYield / 1200;
+    // A district rent is another prior, never a peer. Temper the sensitivity
+    // to one sale price using their midpoint in log space. Four paired peers
+    // take precedence over both priors.
+    const adjust = Number.isFinite(districtRent) && districtRent > 0 &&
+      Number.isFinite(fromSale) && fromSale > 0;
+    const anchor = adjust ? Math.sqrt(districtRent * fromSale) : fromSale;
+    const round = value => Math.round(value * 10) / 10;
+    const fallback = () => adjust ? { value: round(anchor), samples: 0, districtRent } : null;
+    if (!peers || peers.length < 4) return fallback();
+    const close = [], pairs = [];
+    let weight = 0, nearest = Infinity, undated = 0;
+    for (const p of peers) {
+      if (!(p.rent > 0) || p.norm === norm) continue;
+      const d = Math.hypot(p.x - point.x, p.y - point.y) * kmPerUnit;
+      if (!(d < 2)) continue;
+      const w = Math.exp(-d / .65) * Math.min(1, (2 - d) / .4);
+      close.push({ w, rent: p.rent });
+      if (!p.rentDated) undated++;
+      nearest = Math.min(nearest, d);
+      weight += w;
+      if (p.p > 0) pairs.push(p.rent / p.p);
+    }
+    if (close.length < 4 || weight < .6) return fallback();
+    const median = middle(close.map(p => p.rent));
+    const limit = (v, ref) => Math.min(ref * 1.8, Math.max(ref / 1.8, v));
+    let total = 0;
+    for (const p of close) total += Math.log(limit(p.rent, median)) * p.w;
+    const local = Math.exp(total / weight);
+    const paired = pairs.length >= 4 ? pairs.length : 0;
+    const prior = paired ? price * middle(pairs) : anchor;
+    const rate = prior > 0 ? Math.sqrt(local * limit(prior, local)) : local;
+    return { value: round(rate), samples: close.length, paired, undated, nearest: Math.round(nearest * 1000),
+      ...(adjust && !paired ? { districtRent } : {}) };
+  }
+
+  function monthly(rent, area) {
+    return rent?.value > 0 && area > 0 && Number.isFinite(area) ?
+      Math.round(rent.value * area / 10) * 10 : null;
+  }
+
+  return { codes: [...reviewedCities], isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, fangSaleLink, anjukeLink, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, guideYear, validGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRoute, agencyLink, validAgency, operationText, valid, validAsync, noEstimate, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, comparable, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

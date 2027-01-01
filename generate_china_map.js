@@ -404,10 +404,14 @@ function main() {
     .reduce((n, names) => n + (names ? names.split("\n").length : 0), 0);
   const officialMonth = readOptionalJson(path.join(ROOT, "data/china_nbs.json")).months.at(-1).period;
 
-  const { evaluateEstimates, estimateReport } = require("./scripts/evaluate-estimates");
-  const estimateReportHtml = estimateReport(evaluateEstimates({ projection, market: streetPlatesMeta, located }));
+  const { evaluateEstimates, estimateReport, prepareEstimates } = require("./scripts/evaluate-estimates");
+  const { marketIndex } = require("./scripts/lib/home-coverage");
+  const { evaluateMarkets, marketReport } = require("./scripts/evaluate-home-markets");
+  const context = prepareEstimates({ projection, market: streetPlatesMeta, located });
+  const estimateReportHtml = estimateReport(evaluateEstimates({ context }), marketReport(evaluateMarkets({ context })));
   const html = createInteractiveMap({
     estimateReportHtml,
+    marketIndexHtml: marketIndex(),
     pageTitle: "中国房价地图 · 城市、区县与小区价格对比",
     title: "中国房价地图",
     subtitle: "对比全国城市、区县与小区的二手房参考价、估算租金和历史走势。按预算、通勤距离和周边配套选房。",

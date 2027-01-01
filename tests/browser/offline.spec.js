@@ -1,43 +1,59 @@
 /* globals document, state, nearbyHomesHtml, visibleParcels, communityKey, streetPlaces, metroNetworkCache,
   microCellCache, ensureMetroLoaded, queryNearbyLivingCircle, getDistrictSubItems, getDistrictGeoCache,
   computeStreetSeedsForDistrict, resolveStreetZoneAtContentPt, pointInRings2D, places, focusLonLat,
-  renderedCompoundsByKey, selectedMicroCompound, osmLoading, streetPlatesCache */
+  renderedCompoundsByKey, selectedMicroCompound, osmLoading, streetPlatesCache,
+  marketPending, marketCache, cityShardLoading, directoryItems */
 const { test, expect } = require("./fixture");
 
 test("公开站点的真实地块、颜色、样本去重与地块分享", async ({ app: p }) => {
   const files = [];
   p.on("request", request => files.push(new URL(request.url()).pathname));
   await p.goto("/");
-  expect(files.some(url => url.startsWith("/data/osm/"))).toBe(false);
+  expect(files.some(url => /^\/data\/(?:osm|home-markets)\//.test(url))).toBe(false);
   await p.locator("#parcelDemo").click();
   await expect(p.locator("#localDirectory")).toBeVisible({ timeout: 25000 });
   await expect.poll(() => p.evaluate(() => visibleParcels().compounds.filter(c => c.isMatched).length),
     { timeout: 25000 }).toBeGreaterThan(0);
+  await p.waitForFunction(() => marketCache.has("sz") && !marketPending.size && !cityShardLoading.size &&
+    directoryItems.some(t => !t.estimated && !t.pin));
   const stats = await p.evaluate(() => {
     const { compounds, pins } = visibleParcels();
+    const marketIds = compounds.filter(c => c.market?.ids && c.isMatched).map(c => c.market.ids[0]);
     const sampleIds = [...compounds.filter(c => c.matchedItem).map(c => communityKey(c.matchedItem)),
       ...pins.map(pin => pin.key)];
     return {
       total: compounds.length,
+      keyed: marketIds.length,
+      withoutId: compounds.filter(c => !!c.market && !c.market.ids).every(c =>
+        !!c.market.rentEstimate && !c.market.deal && !c.market.contract && !c.market.centanet && !c.market.ask && !c.market.rent && !c.market.layouts),
       fills: new Set(compounds.map(c => c._node.getAttribute("fill"))).size,
-      distinct: sampleIds.length === new Set(sampleIds).size,
+      distinct: sampleIds.length === new Set(sampleIds).size && marketIds.length === new Set(marketIds).size,
+      sample: directoryItems.findIndex(t => !t.estimated && !t.pin),
       label: document.querySelector("#scaleBadge").textContent,
       nodes: renderedCompoundsByKey.size,
     };
   });
   expect(stats.total).toBeGreaterThan(70);
   expect(stats.distinct).toBe(true);
+  expect(stats.keyed).toBeGreaterThan(0);
+  expect(stats.withoutId).toBe(true);
   expect(stats.fills).toBeGreaterThanOrEqual(6);
   expect(stats.label).toContain("≈ 估算");
   expect(stats.nodes).toBeLessThan(stats.total * 3);
-  await p.locator(".localEntry").first().click();
-  await expect(p.locator("#focusedCommunity")).toContainText("平台样本");
-  const home = await p.evaluate(() => [selectedMicroCompound.osmId, selectedMicroCompound.name]);
+  const row = p.locator(".localEntry").nth(stats.sample);
+  const label = await row.locator("small").innerText();
+  const basis = label.startsWith("成交") ? "成交样本" : /^挂牌 \d/.test(label) ? "在售挂牌" : "平台样本";
+  await row.click();
+  await expect(p.locator("#focusedCommunity")).toContainText(basis);
+  const home = await p.evaluate(() => [selectedMicroCompound.osmId, selectedMicroCompound.name,
+    selectedMicroCompound.priceSource, selectedMicroCompound.unitPrice]);
   await p.locator("#dossierShareBtn").click();
   await expect(p).toHaveURL(new RegExp("osm=" + home[0]));
   await p.reload();
   await expect(p.locator("#focusedCommunity")).toContainText(home[1], { timeout: 25000 });
-  await expect(p.locator("#focusedCommunity")).toContainText("平台样本", { timeout: 25000 });
+  await expect(p.locator("#focusedCommunity")).toContainText(basis, { timeout: 25000 });
+  await expect.poll(() => p.evaluate(() => [selectedMicroCompound.priceSource, selectedMicroCompound.unitPrice]))
+    .toEqual(home.slice(2));
   expect(await p.evaluate(() => selectedMicroCompound.osmId)).toBe(home[0]);
   expect(files.filter(url => url.includes("/tile-")).length).toBeGreaterThan(0);
 });

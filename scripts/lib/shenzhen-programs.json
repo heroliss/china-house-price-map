@@ -1,0 +1,564 @@
+[
+  {
+    "district": "南山",
+    "name": "冠铭花园",
+    "ids": [
+      839523992
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-12-04",
+      "url": "https://www.szns.gov.cn/main/xxgk/bmxxgkml/qzjj/ywgz8/bzxzf/xmfpjtcgg/content/post_13095846.html",
+      "note": "特困、低保或低保边缘家庭租金 2.25 元/㎡·月，按 352 号令执行的达标家庭 22.5 元/㎡·月。另收物业费 3.7 元/㎡·月。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "众悦家园",
+    "ids": [
+      1426426637
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-12-04",
+      "url": "https://www.szns.gov.cn/main/xxgk/bmxxgkml/qzjj/ywgz8/bzxzf/xmfpjtcgg/content/post_13095846.html",
+      "note": "特困、低保或低保边缘家庭租金 2.04 元/㎡·月，按 352 号令执行的达标家庭 20.4 元/㎡·月。另收物业费 3.33 元/㎡·月。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "京基·御领公馆",
+    "ids": [
+      1258544337
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-12-04",
+      "url": "https://www.szns.gov.cn/main/xxgk/bmxxgkml/qzjj/ywgz8/bzxzf/xmfpjtcgg/content/post_13095846.html",
+      "note": "长源京基御领公馆。特困、低保或低保边缘家庭租金 2.46 元/㎡·月，按 352 号令执行的达标家庭 24.6 元/㎡·月。另收物业费 4.9 元/㎡·月。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "山海逸居",
+    "ids": [
+      1237304093
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-12-04",
+      "url": "https://www.szns.gov.cn/main/xxgk/bmxxgkml/qzjj/ywgz8/bzxzf/xmfpjtcgg/content/post_13095846.html",
+      "note": "特困、低保或低保边缘家庭租金 2.26 元/㎡·月，按 352 号令执行的达标家庭 22.6 元/㎡·月。另收物业费 2.8 元/㎡·月。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "龙海家园",
+    "ids": [
+      497373354
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-12-04",
+      "url": "https://www.szns.gov.cn/main/xxgk/bmxxgkml/qzjj/ywgz8/bzxzf/xmfpjtcgg/content/post_13095846.html",
+      "note": "特困、低保或低保边缘家庭租金 2.31 元/㎡·月，按 352 号令执行的达标家庭 23.1 元/㎡·月。另收物业费 3.2 元/㎡·月。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "山海居",
+    "ids": [
+      1050513124
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-12-04",
+      "url": "https://www.szns.gov.cn/main/xxgk/bmxxgkml/qzjj/ywgz8/bzxzf/xmfpjtcgg/content/post_13095846.html",
+      "note": "龙瑞佳园（山海居）。特困、低保或低保边缘家庭租金 2.28 元/㎡·月，按 352 号令执行的达标家庭 22.8 元/㎡·月。另收物业费 3.2 元/㎡·月。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "安居高新花园",
+    "ids": [
+      783219905
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-09-11",
+      "url": "https://www.szns.gov.cn/main/xxgk/zdlyxxgkml/wgkjgqkgk/bzxzfjg/content/post_11549510.html",
+      "note": "2024 年面向南山区企业和机构定向配租，标准为 58.8 元/㎡·月，单套按楼层、朝向等调整。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "安居同乐馨苑",
+    "ids": [
+      1081081881
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-09-11",
+      "url": "https://www.szns.gov.cn/main/xxgk/zdlyxxgkml/wgkjgqkgk/bzxzfjg/content/post_11549510.html",
+      "note": "2024 年面向南山区企业和机构定向配租，标准为 48 元/㎡·月，单套按楼层、朝向等调整。该批次无车位。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "深业世纪山谷",
+    "ids": [
+      1426386879
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-09-11",
+      "url": "https://www.szns.gov.cn/main/xxgk/zdlyxxgkml/wgkjgqkgk/bzxzfjg/content/post_11549510.html",
+      "note": "2024 年面向南山区企业和机构定向配租，标准为 65.4 元/㎡·月，单套按楼层、朝向等调整。仅涉及部分住房，项目内可能有不同性质的房源。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "深铁·熙府",
+    "ids": [
+      1189691076,
+      1451226821
+    ],
+    "reference": {
+      "kind": "人才配售",
+      "date": "2026-03-27",
+      "url": "https://zjj.sz.gov.cn/xxgk/tzgg/content/post_12706996.html",
+      "note": "深铁熙府 A 地块（23-07）该批次 714 套，配售均价 59,394.52 元/㎡（含装修）。图中为项目范围，无法据此确认具体楼栋。"
+    }
+  },
+  {
+    "district": "龙岗",
+    "name": "国际生物谷坝光核心启动区人才公寓",
+    "ids": [
+      1304789925
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-01-07",
+      "url": "https://zjj.sz.gov.cn/ztfw/zfbz/fpgc/content/post_12626423.html",
+      "note": "大鹏新区葵涌街道（地图归入龙岗），该批次 309 套，租金标准 13.8 元/㎡·月，单套按楼层、朝向等调整。另收物业费 2.82 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "龙悦居三期",
+    "ids": [
+      369687268
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-10-15",
+      "url": "https://www.sz.gov.cn/cn/xxgk/zfxxgj/gqdt/content/post_13021376.html",
+      "note": "面向南山区轮候人。特困、低保或低保边缘家庭月租每平方米 2.01 元，符合收入财产限额标准的家庭 20.1 元，按原政策执行的家庭 40.2 元。另收物业费 2.56 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "天健·和瑞府",
+    "ids": [
+      1057505055
+    ],
+    "reference": {
+      "kind": "人才配售",
+      "date": "2026-11-24",
+      "url": "https://zjj.sz.gov.cn/gkmlpt/content/13/13076/post_13076399.html",
+      "note": "和瑞府 1 栋 A 至 F 座该批次 271 套，配售均价 28,984 元/㎡（含装修）。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "深物业御棠上府",
+    "ids": [
+      1303396642
+    ],
+    "reference": {
+      "kind": "人才配售",
+      "date": "2025-12-08",
+      "url": "https://zjj.sz.gov.cn/ztfw/zfbz/tzgg2017/content/post_12538540.html",
+      "note": "御棠上府该批次配售均价 27,449.68 元/㎡（含装修）。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "珑门壹品花园",
+    "ids": [
+      1369006197
+    ],
+    "reference": {
+      "kind": "定向配租",
+      "date": "2026-10-22",
+      "url": "https://www.szlhq.gov.cn/lhzfhjsj/gkmlpt/content/13/13034/post_13034992.html",
+      "note": "龙华区重点企业定向配租，租金标准 21 元/㎡·月。物业费 3.9 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "龙光玖悦台",
+    "ids": [
+      1409383471
+    ],
+    "reference": {
+      "kind": "定向配租",
+      "date": "2026-10-22",
+      "url": "https://www.szlhq.gov.cn/lhzfhjsj/gkmlpt/content/13/13034/post_13034992.html",
+      "note": "龙华区重点企业定向配租，租金标准 43.2 元/㎡·月。物业费 4.6 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "华章新筑",
+    "ids": [
+      1365343031
+    ],
+    "reference": {
+      "kind": "定向配租",
+      "date": "2026-10-22",
+      "url": "https://www.szlhq.gov.cn/lhzfhjsj/gkmlpt/content/13/13034/post_13034992.html",
+      "note": "龙华区重点企业定向配租，租金标准 24 元/㎡·月。物业费 3.46 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "安居瑞龙苑",
+    "ids": [
+      1159685080
+    ],
+    "reference": {
+      "kind": "定向配租",
+      "date": "2026-10-22",
+      "url": "https://www.szlhq.gov.cn/lhzfhjsj/gkmlpt/content/13/13034/post_13034992.html",
+      "note": "龙华区重点企业定向配租，租金标准 45 元/㎡·月。物业费 3.9 元/㎡·月。仅含该批次人才住房。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "安居尚龙苑",
+    "ids": [
+      1180361922
+    ],
+    "reference": {
+      "kind": "定向配租",
+      "date": "2025-09-19",
+      "url": "https://www.szlhq.gov.cn/lhzfhjsj/gkmlpt/content/12/12404/post_12404044.html",
+      "note": "龙华区重点企业配租，租金标准 45 元/㎡·月。物业费 3.55 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "凤凰英荟城",
+    "ids": [
+      1215260266
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 22.2 元/㎡·月。物业费 2.73 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "明瀚乐居",
+    "ids": [
+      1430188923
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 30 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。物业费当时待定。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "红坳新居",
+    "ids": [
+      1301933965
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 24 元/㎡·月。物业费 2.53 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "安居·鸣鹿苑北区",
+    "ids": [
+      1301933967
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 22.8 元/㎡·月。物业费 2.9 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "安居·鸣鹿苑南区",
+    "ids": [
+      1301933968
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 22.2 元/㎡·月。物业费 2.9 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "钟表基地公寓",
+    "ids": [
+      1301425170
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 16.2 元/㎡·月。物业费 2.3 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "安居瑾华庭",
+    "ids": [
+      1300872120
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 21 元/㎡·月。物业费 3.2 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "东明公寓",
+    "ids": [
+      1057505053
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-08-14",
+      "url": "https://www.szgm.gov.cn/gmzfhjsjcsgx/gkmlpt/content/12/12936/post_12936984.html",
+      "note": "光明区企事业单位配租，租金标准 17.4 元/㎡·月。物业费 2.26 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "安居凤桐苑",
+    "ids": [
+      1362544238
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-11-20",
+      "url": "https://zjj.sz.gov.cn/ztfw/zfbz/fpgc/content/post_11742677.html",
+      "note": "深圳市住房保障署配租，租金标准 24 元/㎡·月。物业费 3.7 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "安联尚璟府",
+    "ids": [
+      1159017006
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-11-20",
+      "url": "https://zjj.sz.gov.cn/ztfw/zfbz/fpgc/content/post_11742677.html",
+      "note": "深圳市住房保障署配租，租金标准 23.4 元/㎡·月。物业费 3.88 元/㎡·月。"
+    }
+  },
+  {
+    "district": "光明",
+    "name": "龙光·玖瑞府",
+    "ids": [
+      1215677439
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-11-20",
+      "url": "https://zjj.sz.gov.cn/ztfw/zfbz/fpgc/content/post_11742677.html",
+      "note": "深圳市住房保障署配租，租金标准 23.4 元/㎡·月。物业费 5.2 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙华",
+    "name": "润达圆庭",
+    "ids": [
+      708832004
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-11-05",
+      "url": "https://www.szft.gov.cn/ftxx/sqtz/content/post_11705877.html",
+      "note": "福田区剩余保障性租赁住房配租，租金标准 45.94 元/㎡·月。物业费 3.25 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙岗",
+    "name": "信义·御珑豪园",
+    "ids": [
+      1449929442
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-11-05",
+      "url": "https://www.szft.gov.cn/ftxx/sqtz/content/post_11705877.html",
+      "note": "福田区剩余保障性租赁住房配租，租金标准 45.21 元/㎡·月。物业费 3.98 元/㎡·月。"
+    }
+  },
+  {
+    "district": "龙岗",
+    "name": "安居麒龙苑",
+    "ids": [
+      1425759543
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2024-12-09",
+      "url": "https://www.lg.gov.cn/xxgk/zwgk/tzgg/content/post_11892146.html",
+      "note": "龙岗区 667 套保障性租赁住房配租，租金标准 21.6 元/㎡·月。物业费 3.3 元/㎡·月。另计专项维修资金 0.25 元/㎡·月。本批次含一房 319 套、两房 348 套。"
+    }
+  },
+  {
+    "district": "南山",
+    "name": "太子湾人才公寓一期",
+    "ids": [
+      1389723652
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-10-27",
+      "url": "https://disc.static.szse.cn/disc/disk03/finalpage/2026-10-27/8c1ebba8-7297-4f45-899f-fef72d589051.PDF#page=9",
+      "note": "仅壹栈太子湾一期的租赁住房，含税及家私服务费。10 月起新签合同另按调整后的规则执行。",
+      "operation": {
+        "period": "2026Q3",
+        "basis": "期内签约",
+        "rate": 107.87
+      }
+    },
+    "evidence": [
+      "https://static.cninfo.com.cn/finalpage/2026-03-14/1225008517.PDF#page=98"
+    ]
+  },
+  {
+    "district": "南山",
+    "name": "招商·桃花园五期",
+    "ids": [
+      245050368
+    ],
+    "reference": {
+      "kind": "公共租赁",
+      "date": "2026-10-27",
+      "url": "https://disc.static.szse.cn/disc/disk03/finalpage/2026-10-27/8c1ebba8-7297-4f45-899f-fef72d589051.PDF#page=8",
+      "note": "仅壹栈林下项目，即招商桃花园五期 1、2、5 栋高级人才公寓。含税及家私服务费。",
+      "operation": {
+        "period": "2026Q3",
+        "basis": "期内签约",
+        "rate": 100.63
+      }
+    },
+    "evidence": [
+      "https://static.cninfo.com.cn/finalpage/2026-03-14/1225008517.PDF#page=98"
+    ]
+  },
+  {
+    "district": "福田",
+    "name": "安居百泉阁",
+    "ids": [
+      1215939862
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-10-24",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=14",
+      "note": "统计范围为 594 套保障性租赁住房中的在租住房。含税，不含商铺和车位。",
+      "operation": {
+        "period": "2026Q3",
+        "basis": "期末在租",
+        "rate": 61.5
+      }
+    },
+    "evidence": [
+      "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=12",
+      "https://www.szft.gov.cn/ftxx/sqtz/content/post_11705877.html"
+    ]
+  },
+  {
+    "district": "罗湖",
+    "name": "安居锦园",
+    "ids": [
+      1272954209
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-10-24",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=15",
+      "note": "统计范围为 360 套保障性租赁住房中的在租住房。含税，不含车位。",
+      "operation": {
+        "period": "2026Q3",
+        "basis": "期末在租",
+        "rate": 46.63
+      }
+    },
+    "evidence": [
+      "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=12"
+    ]
+  },
+  {
+    "district": "龙岗",
+    "name": "保利·香槟苑",
+    "ids": [
+      1510457524
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-10-24",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=16",
+      "note": "大鹏新区保利香槟苑项目，仅含 210 套保障性租赁住房中的在租住房，含税。",
+      "operation": {
+        "period": "2026Q3",
+        "basis": "期末在租",
+        "rate": 17.99
+      }
+    },
+    "evidence": [
+      "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=12",
+      "https://www.dpxq.gov.cn/gkmlpt/content/12/12575/post_12575434.html"
+    ]
+  },
+  {
+    "district": "坪山",
+    "name": "碧桂园凤凰公馆",
+    "ids": [
+      959664643
+    ],
+    "reference": {
+      "kind": "保障性租赁",
+      "date": "2026-10-24",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=17",
+      "note": "坪山凤凰公馆项目，仅含该小区 666 套保障性租赁住房中的在租住房，含税。",
+      "operation": {
+        "period": "2026Q3",
+        "basis": "期末在租",
+        "rate": 17.33
+      }
+    },
+    "evidence": [
+      "https://static.cninfo.com.cn/finalpage/2026-10-24/1225619509.PDF#page=12",
+      "https://www.szpsq.gov.cn/pszfbzzx/gkmlpt/content/8/8136/post_8136608.html",
+      "https://www.szpsq.gov.cn/attachment/1/1636/1636888/12450198.pdf#page=1",
+      "https://house.leju.com/sz/165602/",
+      "https://static.cninfo.com.cn/finalpage/2025-12-25/1224895385.PDF#page=25"
+    ]
+  }
+]

@@ -1,0 +1,370 @@
+// 小区详情、来源链接和统计说明。列表、提示和导出复用同一组来源与日期标签。
+const openSalesLink = "https://www.openshenzhen.cn/research/resale-deals";
+const openSalesScope = "https://www.openshenzhen.cn/research/sources";
+const villageLink = "https://zjj.sz.gov.cn/fwzljgcx/vue/main/village?page=2";
+const villageTypes = ["单间", "一房一厅", "两房", "三房及以上"];
+const szHomeRentLink = "https://zjj.sz.gov.cn/fwzljgcx/vue/main?page=2";
+function rankName(ref) {
+  return ref ? (ref.slug.endsWith("r5") ? "房天下住宅涨价榜" : "房天下住宅降价榜") : "";
+}
+function rankLink(h) {
+  return h?.board ? `https://m.fang.com/top/esf-${h.code}/TriDetail/${h.board.slug}` : "";
+}
+function offerLink(h) {
+  return h?.xfl ? `https://m.xflapp.com/xiaoqu/${HomeMarket.listingCode(h.code)}-${h.xfl}.html` : "";
+}
+function askSources(q) {
+  if (!q) return "";
+  return [q.fang !== q.count && "幸福里", q.fang && "房天下"].filter(Boolean).join("、");
+}
+function askLink(h) {
+  if (h?.ask?.source === "fang") return HomeMarket.fangSaleLink(h.code, h.ask);
+  return h?.ask ? `https://m.xflapp.com/ershoufang/${HomeMarket.listingCode(h.code)}-${h.ask.id}.html` : "";
+}
+function centanetLink(h) {
+  const q = h?.centanet;
+  return q ? "https://sz.centanet.com/chengjiao/" + q.slug + "/" + (q.option ? q.option + "/" : q.page > 1 ? "g" + q.page + "/" : "") : "";
+}
+function contractLink(h, id = h?.contract?.id) {
+  if (!id) return "";
+  return id.startsWith("EX_") ? `https://m.fang.com/chengjiao/${h.code}/${id}.html` :
+    `https://${h.code}.esf.fang.com/chushou/${id}.htm`;
+}
+function contractLinks(h) {
+  return h?.contract ? [h.contract.id, ...(h.contract.more || [])].map(id => contractLink(h, id)) : [];
+}
+function salePeriod(ask) {
+  return ask ? ask.first === ask.last ? ask.first : ask.first + " 至 " + ask.last : "";
+}
+function leaseLink(h, x = h?.rent?.example) {
+  if (!x) return "";
+  if (x.source === "anjuke") return HomeMarket.anjukeLink(h.code, x);
+  if (x.source === "fang") return `https://m.fang.com/zf/${h.code}/${x.id}.html`;
+  if (x.source === "celine") return `https://www.shenzhenhome.com/zh/listings/${x.id}`;
+  return x.source === "istay" ? `https://istay.cn/zh/${h.code}/product/${x.id}` :
+    `https://m.xflapp.com/zufang/${HomeMarket.listingCode(h.code)}-${x.id}.html`;
+}
+function leaseSources(rent) {
+  if (!rent) return "";
+  return [!HomeMarket.hasDates(rent) && "幸福里", rent.fang && "房天下", rent.anjuke && "安居客", rent.istay && "iStay", rent.celine && "Celine 深圳租房"].filter(Boolean).join("、");
+}
+function leaseDateLabel(q) {
+  if (!HomeMarket.hasDates(q)) return "未标发布日期";
+  const updates = HomeMarket.updatedCount(q);
+  return (updates === q.count ? "更新于 " : updates ? "发布或更新于 " : "发布于 ") + salePeriod(q);
+}
+function leaseBrand(x) {
+  if (x.source === "anjuke") return "安居客";
+  if (x.source === "fang") return "房天下";
+  return x.source === "istay" ? "iStay" : x.source === "celine" ? "Celine 深圳租房" : "幸福里";
+}
+function saleDate(c) {
+  if (c?.priceSource !== "deal" && HomeMarket.isDeal(c?.priceSource)) return salePeriod(c.market[c.priceSource]);
+  if (c?.priceSource === "deal") return c.market.period.start + " 至 " + c.market.period.last;
+  if (c?.priceSource === "trend") return c.market.trend.month;
+  if (c?.priceSource === "board") return c.market.board.date;
+  if (c?.priceSource === "ask") return salePeriod(c.market.ask);
+  return publicSampleDate(c?.matchedItem);
+}
+function rentObservation(q) {
+  return q?.since ? q.since + " 至 " + q.at : q?.at || "";
+}
+function priceLink(c, sample) {
+  if (c?.priceSource === "ijSale") return HomeMarket.agencyLink(c.market, c.market.ijSale);
+  if (c?.priceSource === "centanet") return centanetLink(c.market);
+  if (c?.priceSource === "contract") return contractLink(c.market);
+  if (c?.priceSource === "deal") return openSalesLink;
+  if (c?.priceSource === "trend") return HomeMarket.trendUrl(c.market.trend, c.market.code);
+  if (c?.priceSource === "board") return rankLink(c.market);
+  if (c?.priceSource === "ask") return askLink(c.market);
+  return boardUrl(publicSampleRecord(sample || c?.matchedItem)?.slug);
+}
+function priceChannel(c) {
+  if (c?.priceSource === "ijSale") return "我爱我家成交";
+  if (c?.priceSource === "centanet") return "深圳中原成交";
+  if (c?.priceSource === "contract") return "房天下小区签约";
+  if (c?.priceSource === "deal") return "open深楼市（星房谈）";
+  if (c?.priceSource === "trend") return "58 同城爱房 · 二手月均";
+  if (c?.priceSource === "board") return rankName(c.market.board);
+  if (c?.priceSource === "ask") return askSources(c.market?.ask);
+  return c?.isMatched || c?.pin ? "房天下" : "";
+}
+function spreadHint(gap) {
+  return `${gap.high}约为${gap.low}的 ${Number(gap.multiple.toFixed(2))} 倍，需核对日期、面积和用途`;
+}
+
+function observedPriceNote(c) {
+  if (c?.priceSource === "trend") return "58 同城爱房 · " + saleDate(c) + " 二手月均参考 · 未披露样本量";
+  if (c?.priceSource === "board") return "房天下住宅榜单参考价 · " + saleDate(c) + " · 未披露样本量";
+  const stat = c?.market?.[c.priceSource];
+  if (!stat) return "";
+  const type = c.priceSource === "contract" ? "平台签约" : c.priceSource === "centanet" ? "中原成交" :
+    c.priceSource === "ijSale" ? "我爱我家成交" : c.priceSource === "deal" ? "公开成交" : "在售挂牌";
+  const n = stat.count;
+  const date = saleDate(c);
+  const band = HomeMarket.saleAreas[c.market.saleBand];
+  return `${band ? band + " · " : ""}${n} ${HomeMarket.isDeal(c.priceSource) ? "笔" : "条"}${type}${stat.partialPlate ? "（单组）" : ""} · ${n === 1 ? "个案" : "单价中位数"}${n < 3 ? " · 样本少" : ""}${date ? " · " + date : ""}`;
+}
+
+function leaseAreaSummary(group) {
+  const a = HomeMarket.layoutAreas(group);
+  if (!a) return "面积未标";
+  const num = n => Number(n.toFixed(2));
+  const span = a.min === a.max ? num(a.min) + "㎡" : `${num(a.min)}–${num(a.max)}㎡`;
+  const missing = group.count - a.count;
+  return span + (a.count > 2 && a.min !== a.max ? ` · 中位 ${num(a.median)}㎡` : "") +
+    (missing ? ` · ${missing} 条未标面积` : "");
+}
+
+function partSalesText(rows) {
+  return rows?.map(t => `${t.name} ${fmt(t.value)} 元/㎡（${t.count} 笔，平均 ${t.meanArea}㎡）`).join(" · ") || "";
+}
+
+function trendChange(t) {
+  const change = back => {
+    const delta = (t.value / t.points.at(-1 - back) - 1) * 100;
+    return Math.abs(delta) < .05 ? "持平" : (delta > 0 ? "+" : "−") + Math.abs(delta).toFixed(1) + "%";
+  };
+  return "环比" + change(1) + (t.points.length === 13 ? " · 同比" + change(12) : "");
+}
+
+function priceTrend(t) {
+  const items = HomeMarket.trendSeries(t);
+  const low = Math.min(...t.points), high = Math.max(...t.points);
+  // Use a labelled, non-zero range. Avoid magnifying a tiny difference.
+  const range = Math.max(high - low, t.value * .08);
+  const mid = (high + low) / 2;
+  const limits = [Math.ceil(mid + range / 2), Math.floor(mid - range / 2)];
+  const x = i => +(6 + i * 198 / (items.length - 1)).toFixed(2);
+  const y = n => +(9 + 56 * (limits[0] - n) / (limits[0] - limits[1])).toFixed(2);
+  return `<details class="priceTrend"><summary>${items.length} 个月走势 · ${trendChange(t)}</summary>
+    <svg viewBox="0 0 264 88" aria-hidden="true" focusable="false">
+      <path d="M6 9H208M6 37H208M6 65H208" stroke="currentColor" opacity=".2" stroke-dasharray="3 3"/>
+      <polyline points="${items.map(({ value }, i) => x(i) + "," + y(value)).join(" ")}" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>
+      ${items.map(({ value }, i) => `<circle cx="${x(i)}" cy="${y(value)}" r="${i === items.length - 1 ? 3.5 : 2}" fill="currentColor"/>`).join("")}
+      <text x="261" y="13" text-anchor="end">${fmt(limits[0])}</text>
+      <text x="261" y="69" text-anchor="end">${fmt(limits[1])}</text>
+      <text x="6" y="84">${items[0].date}</text><text x="204" y="84" text-anchor="end">${t.month}</text>
+    </svg>
+    <details><summary>查看逐月单价（元/㎡）</summary><dl>${items.reverse().map(d =>
+      `<div><dt>${d.date}</dt><dd>${fmt(d.value)}</dd></div>`).join("")}</dl></details>
+  </details>`;
+}
+
+function signedRentText(g) {
+  return g.rooms + " 室 · " + fmt(g.value) + " 元/月 · " + g.count + " 笔 · 平均 " + g.meanArea + "㎡ · " + salePeriod(g);
+}
+
+function homeEvidence(c) {
+  const h = c?.market;
+  if (!h) return "";
+  const { ask, deal, contract, centanet, ijSale, ijRents, rent, layouts, guide } = h;
+  const links = (url, label) => url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>` : label;
+  const row = (label, value, prefix = "") =>
+    `<div class="offerRow"><span>${prefix}${label}</span><b>${value}</b></div>`;
+  const countText = (n, unit = "条") => `<small class="${n < 3 ? "limited" : ""}">${n} ${unit}</small>`;
+  const quotes = [], notes = [];
+  const saleBand = HomeMarket.saleAreas[h.saleBand];
+  if (saleBand && (HomeMarket.isDeal(c.priceSource) || c.priceSource === "ask")) {
+    quotes.push(`<div class="offerWindow">${saleSizeLabel()} · ${saleBand} · 含下限，不含上限</div>`);
+    notes.push("成交与逐套出售挂牌已按面积筛选。另列的租金与小区参考价不限面积。");
+  }
+  if (h.windowLabel && h.windowEnd) {
+    quotes.push(`<div class="offerWindow">${h.windowLabel} · 截至 ${h.windowEnd}</div>`);
+  }
+  if (deal) {
+    if (rentMap() || c.priceSource !== "deal") quotes.push(row(`公开成交 ${countText(deal.count, "笔")}`, fmt(deal.value) + " 元/㎡"));
+    const period = h.period;
+    if (deal.partialPlate) {
+      notes.push(`仅采用${escapeHtml(deal.partialPlate)}片区“${escapeHtml(deal.name)}”这组的统计。另有 ${deal.omitted} 笔名称写法不同，缺少合并后的中位数，未计入。`);
+    }
+    notes.push(`${links(openSalesLink, "open深楼市（星房谈）")} · ${links(openSalesScope, "统计口径")} · ${period.start} 至 ${period.last} 的公开成交样本，来自 ${deal.channels} 个渠道，平均面积 ${deal.meanArea}㎡。截至全市最新记录日，不代表全部网签。`);
+  }
+  if (contract) {
+    if (rentMap() || c.priceSource !== "contract") quotes.push(row(`平台签约 ${countText(contract.count, "笔")}`, fmt(contract.value) + " 元/㎡"));
+    const source = contractLinks(h).map((url, i) => links(url, i ? "记录 " + (i + 1) :
+      contract.id.startsWith("EX_") ? "房天下 · 签约详情" : "房天下 · 小区成交记录")).join("、");
+    notes.push(`${source} · ${salePeriod(contract)} 签约，平均面积 ${contract.meanArea}㎡，${contract.at} 核对。取一组公开报送记录，未经官方网签核实，链接可能已更新或失效。`);
+  }
+  if (centanet) {
+    const shown = !rentMap() && c.priceSource === "centanet";
+    const unit = fmt(centanet.value) + " 元/㎡";
+    if (!shown && !deal && !contract) quotes.push(row(`中原成交 ${countText(centanet.count, "笔")}`, unit));
+    notes.push(`${links(centanetLink(h), "深圳中原 · 成交记录")} · ${escapeHtml(centanet.zone)} · ${salePeriod(centanet)} 共 ${centanet.count} 笔，平均 ${centanet.meanArea}㎡。用每笔总价除以面积${centanet.count > 1 ? "后取中位数" : ""}，约 ${unit}。含中原及其他渠道。跨页面同名、同日、同总价和面积只计一次。${centanet.at} 核对，示例页排序会变化。`);
+  }
+  if (ijSale) {
+    if (rentMap() || c.priceSource !== "ijSale") quotes.push(row(`我爱我家成交 ${countText(ijSale.count, "笔")}`, fmt(ijSale.value) + " 元/㎡"));
+    notes.push(`${links(HomeMarket.agencyLink(h, ijSale), "我爱我家 · 二手成交")} · ${escapeHtml(ijSale.name)}，${salePeriod(ijSale)} 共 ${ijSale.count} 笔，平均 ${ijSale.meanArea}㎡。仅取检索时总价、单价、面积和日期均公开的记录。${ijSale.at} 核对，示例列表与价格展示可能变化。`);
+  }
+  if (HomeMarket.saleChannels.filter(k => h[k]).length > 1) {
+    notes.push("各来源可能包含同一笔成交，分别展示。笔数和价格均不合并。");
+  }
+  if (deal?.bands) {
+    const target = h.saleBand ?? HomeMarket.areaBand(homeBudgetArea());
+    const rows = deal.bands.map(b =>
+      `<div${!rentMap() && b.band === target ? ' class="budgetBand"' : ""}>${row(
+        HomeMarket.saleAreas[b.band] + countText(b.count, "笔"), fmt(b.value) + " 元/㎡")}</div>`).join("");
+    const overall = h.overallDeal;
+    const total = overall ? row("不限面积" + countText(overall.count, "笔"), fmt(overall.value) + " 元/㎡") : "";
+    const hint = saleBand ? "地图只用所选面积的成交或挂牌。" : "可在小区列表选择「成交」，再按面积筛选地图。";
+    quotes.push(`<details class="saleBands"><summary>经纪成交按面积分组 · ${deal.bands.length} 档</summary>
+      ${rows}${total}<p>各档为成交单价中位数，含起始面积、不含上限。1–2 笔仅供个案参考。${hint}</p></details>`);
+  }
+  if (ask) {
+    if (rentMap() || c.priceSource !== "ask") quotes.push(row(`在售挂牌 ${countText(ask.count)}`, fmt(ask.value) + " 元/㎡"));
+    const sources = [ask.fang !== ask.count && links(offerLink(h), "幸福里"), ask.fang && "房天下"].filter(Boolean).join("、");
+    notes.push(`${sources} · ${links(askLink(h), (ask.source === "fang" ? "房天下" : "幸福里") + "挂牌示例")} · ${salePeriod(ask)} 挂牌，${rentObservation(ask)} 核对，面积中位数 ${ask.medianArea}㎡${ask.min === ask.max ? "" : "，范围 " + fmt(ask.min) + "–" + fmt(ask.max) + " 元/㎡"}。`);
+  }
+  let gap = "";
+  const spread = HomeMarket.wideSpread(h, c.fangQuote?.p ?? c.fangQuote?.price);
+  if (spread) {
+    const { high, low, multiple } = spread;
+    const areas = [deal && `成交平均 ${deal.meanArea}㎡`, contract && `签约平均 ${contract.meanArea}㎡`,
+      centanet && `中原平均 ${centanet.meanArea}㎡`, ijSale && `我爱我家平均 ${ijSale.meanArea}㎡`,
+      ask && `挂牌面积中位数 ${ask.medianArea}㎡`].filter(Boolean);
+    gap = `<p class="marketGap">${high}${spread.kind ? "" : "单价"}约为${low}的 ${Number(multiple.toFixed(2))} 倍。${areas.length ? areas.join("，") + "。" : ""}楼栋、用途或日期可能不同，价差不代表议价空间。</p>`;
+  }
+  if (c.fangQuote?.p && !c.matchedItem) {
+    const it = c.fangQuote;
+    quotes.push(row("平台挂牌参考", fmt(it.p) + " 元/㎡"));
+    notes.push(links(boardUrl(publicSampleRecord(it)?.slug), "房天下") + " · " + (publicSampleDate(it) || "未标日期") + " 的小区参考价。");
+  }
+  if (h.trend) {
+    const t = h.trend;
+    if (rentMap() || c.priceSource !== "trend") quotes.push(row(t.month + " 二手月均参考", fmt(t.value) + " 元/㎡"));
+    quotes.push(priceTrend(t));
+    notes.push(`${links(HomeMarket.trendUrl(t, h.code), "58 同城爱房")} · ${escapeHtml(t.zone)}「${escapeHtml(t.name)}」 · ${t.at} 核对。平台未披露月均价样本量，各月不计入成交或逐套挂牌。`);
+  }
+  if (h.board) {
+    const ref = h.board;
+    if (rentMap() || c.priceSource !== "board") quotes.push(row("住宅榜单参考", fmt(ref.value) + " 元/㎡"));
+    notes.push(`${links(rankLink(h), rankName(ref))} · ${ref.date} 更新的第 ${ref.rank} 名，${ref.at} 核对。仅覆盖价格有变动的部分小区，排名会变化。平台未披露样本数量，未计入成交或逐套挂牌。`);
+  }
+  let lease = "";
+  if (listedRent() && !leaseGroupInView(layouts?.[rentLayout])) {
+    lease = `<div class="rentOffer">本小区暂无符合筛选条件的${rentCaption()}。</div>`;
+  } else if (rent || layouts) {
+    const chosen = monthlyQuote(h);
+    const primary = chosen ? rentLayout : rent ? "" : Object.keys(layouts)[0];
+    const group = chosen ? rentalOffer(h) : primary ? layouts[primary] : rent;
+    const variation = HomeMarket.quoteSpread(group, primary ? "layout" : "rent");
+    if (rentMap() && variation) {
+      const unit = primary ? "元/月" : "元/㎡·月";
+      quotes.push(`<p class="marketGap">${spreadHint(variation)}。本组范围 ${variation.min}–${variation.max} ${unit}。</p>`);
+    }
+    const showOffer = (x, caption) => {
+      const area = x.area ? x.area + "㎡" : "面积未标";
+      const date = x.date ? x.date + " " + HomeMarket.dateBasis(x) : "未标日期，可能是旧挂牌";
+      return `<div class="leaseExample">
+        ${row(links(leaseLink(h, x), caption) + " · " + x.rooms + "室 " + area, "¥" + fmt(x.amount) + "/月")}
+        <div class="leaseWhen">${leaseBrand(x)} · ${date}</div></div>`;
+    };
+    const examples = g => showOffer(g.example, "原房源") + (g.low ? showOffer(g.low, "本组最低") : "");
+    const sizes = g => {
+      if (!g?.bands || activeRentalBand() >= 0) return "";
+      const entries = g.bands.map(b => row(HomeMarket.saleAreas[b.band] + " " + countText(b.count),
+        "¥" + fmt(b.value) + "/月")).join("");
+      return `<details class="saleBands"><summary>按面积看月租</summary>${entries}
+        <p>仅含标注面积的整租，按各档月租取中位数。含起始面积，不含上限。</p></details>`;
+    };
+    const label = (key, g) => RENT_LAYOUTS[key].short + rentalBandSuffix() + "整租 " + countText(g.count);
+    const range = g => g.min === g.max ? "" : "，跨度 ¥" + fmt(g.min) + "–" + fmt(g.max);
+    const monthly = chosen && group.min !== group.max ? "¥" + fmt(group.min) + "–" + fmt(group.max) + "/月" :
+      chosen ? (group.count === 1 ? "单条报价" : "报价一致") : "¥" + fmt(group.value) + "/月";
+    const main = primary ? row(label(primary, group), monthly) :
+      row("整租挂牌 " + countText(rent.count), rent.value + " 元/㎡·月");
+    const other = Object.entries(layouts || {}).map(([key, g]) => [key, leaseGroupInView(g)])
+      .filter(([key, g]) => key !== primary && g)
+      .map(([key, g]) => `<div class="leaseType">${row(label(key, g), "¥" + fmt(g.value) + "/月")}
+        ${g.count > 1 ? `<div class="leaseWhen">${leaseAreaSummary(g)} · ${leaseDateLabel(g)}</div>` : ""}
+        ${examples(g)}${sizes(g)}</div>`).join("");
+    lease = `<div class="rentOffer">${main}
+      ${primary && group.count > 1 ? `<div class="leaseWhen">${leaseAreaSummary(group)}</div>` : ""}
+      ${examples(group)}${sizes(group)}
+      ${other ? " <details><summary>按户型看整套月租</summary>" + other + "</details>" : ""}</div>`;
+    const note = HomeMarket.hasDates(group) ? leaseDateLabel(group) + "。" +
+      (HomeMarket.updatedCount(group) ? "更新日不代表首次上架时间。" : "") +
+      (group.celine || group.istay ? "部分来源偏向中高端房源。" : "") : "未披露上架时间，不能据此判断当前是否可租。";
+    const sources = HomeMarket.hasDates(group) ? leaseSources(group) : links(offerLink(h), "幸福里");
+    const method = primary ? `${RENT_LAYOUTS[primary].short}${rentalBandSuffix()}取整套挂牌月租中位数${range(group)}。${rentalBandText() ? "含起始面积，不含上限。" : "面积可能不同。"}` :
+      "整租单价取每条报价的月租除以面积后再取中位数。按面积折算时不限定户型。";
+    notes.push(`${sources} · ${rentObservation(group)} 核对挂牌。${note}${method}${datedFilter() ? "只用" : "同一指标优先用"}核对前 ${datedFilter() && leaseDays || 183} 天内发布或更新的报价，缺面积的报价只比较相同室数的月租。`);
+    if (Object.values(layouts || {}).some(g => leaseGroupInView(g)?.low)) {
+      notes.push("“本组最低”是本次纳入的同室数挂牌里租金最低的一套，不能据此判断目前的最低可租价格。");
+    }
+  }
+  if (homeRentEstimate(h)) {
+    const t = h.rentEstimate;
+    if (t.samples) {
+      const ratio = t.paired ? `其中 ${t.paired} 个小区同时有多条售房样本，用于计算租售比中位数` : "租售比沿用当地参考值";
+      notes.push(`无带面积的整租报价。按同区 2 公里内 ${t.samples} 个小区的整租单价和租售比估算，最近约 ${lineDistance(t.nearest)}。${ratio}。各参考小区至少 3 条整租样本。${t.undated ? "其中 " + t.undated + " 个小区的挂牌未标发布日期。" : ""}`);
+    }
+    if (t.districtRent) {
+      const ref = rentReportFor(monthlyRentReports, c.dist);
+      const origin = ref ? links(ref.url, `${monthlyRentReports.source} · ${ref.period} ${escapeHtml(ref.label)}`) : "区级月报";
+      notes.push(`${t.samples ? "" : "周边可比整租不足。"}将 ${origin} 住宅均租（${t.districtRent} 元/㎡·月）与租售比推算的单价取几何平均${t.samples ? "，再结合周边整租挂牌" : ""}。该估算不计入本小区样本。`);
+    }
+  }
+  const history = rentalGuide(h);
+  let special = history ? `<details class="rentalGuide"${rentMap() && !h.rent && !h.layouts ? " open" : ""}>
+    <summary>${history.year} 年官方参考租金 · ${escapeHtml(guide.street)}</summary>
+    ${history.rates.map(t => row(t.label, fmt(t.value) + " 元/㎡·月")).join("")}
+    <p>${links(history.url, history.publisher)} · 第 ${guide.page} 页。${history.note}仅供历史对照，不参与估租。</p>
+  </details>` : "";
+  if (ijRents) {
+    const groups = ijRents.map(g => `<div class="leaseType">${row(links(HomeMarket.agencyLink(h, g), g.rooms + " 室") + " " + countText(g.count, "笔"), fmt(g.value) + " 元/月")}
+      <div class="leaseWhen">${salePeriod(g)} · 平均 ${g.meanArea}㎡<br>${escapeHtml(g.name)} · ${g.at} 核对</div></div>`).join("");
+    special += `<details class="rentalGuide signedRent"${rentMap() && (c.revealSigned || !h.rent && !h.layouts) ? " open" : ""}>
+      <summary>我爱我家租赁签约 · 租法未注明</summary>
+      <p>按室数列出签约月租中位数。页面未区分整租与合租，未用于地图填色、估租或挂牌筛选。样本少时请谨慎比较。</p>
+      ${groups}<p>来自公开成交列表的检索记录，点室数查看对应列表。页面顺序和显示内容可能变化。</p>
+    </details>`;
+  }
+  if (h.program) {
+    const p = h.program;
+    const source = p.operation ?
+      `${links(p.url, "季度报告")} · 仅含项目内的专项住房，非对外招租报价。` :
+      `只适用于公告中的批次和对象。申请条件、房源及期限请查${links(p.url, "官方公告")}。`;
+    special += `<div class="restrictedOffer"><strong>${escapeHtml(p.kind)} · ${p.date} 披露</strong>
+      ${p.operation ? `<p>${escapeHtml(HomeMarket.operationText(p.operation))}</p>` : ""}
+      <p>${escapeHtml(p.note)}</p><p>${source}未计入市场价。</p></div>`;
+  }
+  if (h.partSales) {
+    const u = h.usage;
+    const figures = h.partSales.map(t => row(`${escapeHtml(t.name)} ${countText(t.count, "笔")}<br><small>平均 ${t.meanArea}㎡ · ${t.channels} 个渠道</small>`, fmt(t.value) + " 元/㎡")).join("");
+    special += `<div class="restrictedOffer partSales"><strong>分期成交 · 单价中位数</strong>
+      <p>${escapeHtml(u.note)} ${links(u.url, escapeHtml(u.source))}</p>${figures}
+      <p>${links(openSalesLink, "open深楼市（星房谈）")} · ${h.period.start} 至 ${h.period.last}。按来源原名分列，少于 3 笔仅供个案参考。记录未必对应当前轮廓内的楼栋，不合并为小区均价。</p></div>`;
+  } else if (h.usage) {
+    const u = h.usage;
+    special += `<div class="restrictedOffer usageNote"><strong>${escapeHtml(u.kind)} · ${links(u.url, escapeHtml(u.source))}</strong>
+      <p>${escapeHtml(u.note)}</p><p>仅展示已核到的价格，不按普通住宅推算月供或补齐缺失报价。</p></div>`;
+  }
+  if (h.village) {
+    const v = h.village;
+    const figures = v.values.map((amount, i) => amount ? row(villageTypes[i], "¥" + fmt(amount) + "/月") : "").join("");
+    special += `<details class="restrictedOffer"${!h.rent && !h.layouts ? " open" : ""}>
+      <summary>2022 年城中村参考月租</summary>${figures}
+      <p>${links(villageLink, "深圳住建局")} · ${escapeHtml(v.street)}，第 ${v.page} 页。按户型统计的空房含税月租，总价仅供历史对照，不参与估价。</p></details>`;
+  }
+  if (!notes.length && !special) return "";
+  const current = quotes.join("");
+  const section = homeSections.get(c.osmId);
+  const alias = [...new Set([h.offerName, deal?.name, contract?.name, centanet?.name].filter(n => n && normalizeCommName(n) !== h.norm))].join("、");
+  if (section?.name === c.name) {
+    const review = c.name === section.base + "小区" ? "已按地址核对小区全名" : "已按位置核对分区，南北区分别统计";
+    notes.push(`地块原名“${escapeHtml(section.base)}”，${links("https://github.com/heroliss/china-house-price-map/blob/main/scripts/lib/shenzhen-aliases.json", review)}。`);
+  }
+  if (alias) notes.push(`来源名称“${escapeHtml(alias)}” · ${links("https://github.com/heroliss/china-house-price-map/blob/main/scripts/lib/shenzhen-aliases.json", "查看别名核对依据")}`);
+  const groups = [rent, ...Object.values(layouts || {})];
+  const indexed = [(ask?.fang || groups.some(t => t?.fang)) && "房天下", groups.some(t => t?.anjuke) && "安居客"].filter(Boolean);
+  if (indexed.length) notes.push(indexed.join("、") + "的逐套报价来自公开网页检索记录。链接可能失效或返回列表，核对日不代表当天仍在售或在租。");
+  if (deal || contract || centanet || ijSale || ask || rent || layouts) {
+    notes.push("按同区名称或已核实的别名匹配。多条取中位数，少于 3 条只作个案参考。" +
+      (ask || rent || layouts ? "挂牌可能已撤下，实际签约价可能不同。" : ""));
+  }
+  return `<section class="homeEvidence" aria-label="小区样本与来源">
+    ${rentMap() ? lease + current + gap : current + gap + lease}
+    ${special}
+    ${notes.length ? `<details><summary>${!current && !lease && !special && h.rentEstimate ? "估租依据" : "样本日期与来源"}</summary>${notes.map(t => "<p>" + t + "</p>").join("")}</details>` : ""}</section>`;
+}

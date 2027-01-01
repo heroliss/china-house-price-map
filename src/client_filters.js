@@ -4,7 +4,7 @@ let marketFilterCount = 0;
 const marketButton = document.getElementById("toggleBudget");
 const byFilterId = id => document.getElementById(id);
 
-function passesMarketFilters(region, unitPrice, yieldHint = null) {
+function passesMarketFilters(region, unitPrice, yieldHint = null, market = null) {
   if (!marketFilterCount) return true;
   if (!region) return false;
   const atRegion = unitPrice === undefined;
@@ -12,7 +12,7 @@ function passesMarketFilters(region, unitPrice, yieldHint = null) {
   const { basis, budget } = marketLimits;
   if (budget != null) {
     let amount = unitPrice;
-    if (basis === "estRent") amount = estMonthlyRentFromUnit(unitPrice, yieldHint || effectiveRentYield(region));
+    if (basis === "estRent") amount = monthlyForHome(unitPrice, region, yieldHint, market);
     if (basis === "newPrice") amount = atRegion ? region.newPrice : estimatedParcelNew(unitPrice, region);
     if (!(amount > 0 && amount <= budget + 1e-7)) return false;
   }
@@ -24,7 +24,10 @@ function describeMarketFilters() {
   const summary = byFilterId("budgetSummary");
   if (basis === "estRent") {
     const layout = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
-    summary.textContent = "按" + layout.label + "（约 " + layout.eqSqm + "㎡）估算，可在租房模式切换户型。";
+    summary.textContent = listedRent() ? "小区按" + rentCaption() + "月租中位数筛选，单套报价可能超出预算。区域仍按面积折算。" :
+      rentMap() && activeSampleScope() === "auto" && rentLayout !== "room" ?
+        "优先有日期的报价，再优先" + layout.short + "整租月租。折算或估算按 " + layout.eqSqm + "㎡ 计算。单套报价可能超出预算。" :
+      "按" + layout.label + "（约 " + layout.eqSqm + "㎡）折算或估算，可在租房模式切换户型。";
   } else {
     const max = budget ?? byFilterId("budgetTotal").valueAsNumber * 10000 / byFilterId("budgetArea").valueAsNumber;
     summary.textContent = "折合" + (basis === "newPrice" ? "新房" : "二手") + "单价上限 " + fmt(Math.floor(max)) + " 元/㎡。";

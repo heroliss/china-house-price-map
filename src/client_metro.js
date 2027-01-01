@@ -169,7 +169,18 @@ function prepareMetroCityGeometry(city) {
   city._prepared = true;
 }
 
-function renderMetroNetwork(sharedBoxes = null) {
+// Keep line colours on the outer ring. In the neighbourhood overview use
+// the same M as the transport key, leaving the base circle as the hit area.
+function stationPoint(node, r, badge) {
+  const cl = node.lines[0].cl, second = node.lines[1]?.cl || cl;
+  const dot = `<circle r="${r}" fill="#fff" stroke="${cl}" stroke-width="${node.transfer ? 2.1 : 1.7}"/>`;
+  if (!badge) return dot + (node.transfer ? `<circle r="1.7" fill="${second}"/>` : "");
+  const arc = node.transfer ?
+    `<path d="M0 -${r}A${r} ${r} 0 0 0 0 ${r}" fill="none" pointer-events="none" stroke="${second}" stroke-width="2.1"/>` : "";
+  return dot + arc + scoutSymbol(osmCatalog.subway, r - 1.65, false);
+}
+
+function prepareMetroNetwork(placedBoxes) {
   if (!metroLineLayer || !metroStationLayer) return;
   renderedMetroStationsByKey.clear();
 
@@ -223,13 +234,14 @@ function renderMetroNetwork(sharedBoxes = null) {
     metroLineLayer.innerHTML = casings.join("") + strokes.join("");
   }
 
-  // 2. Render progressive track station dots + official line-colored station pills (unified collision)
-  const placedBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
+  // Reserve physical dots first. Candidate labels can wait until we know
+  // which homes and which nearby transport badges actually fit this frame.
   const showMetroLabels = typeof isLabelCatVisible !== "function" || isLabelCatVisible("metro");
   const dotSMul = (typeof getCssNormFactor === "function" ? getCssNormFactor() : 1) * Math.pow(typeof getMetroDotUserMul === "function" ? getMetroDotUserMul() : 1, 0.6);
   const dotScale = dotSMul / state.scale * (.52 + .48 * smoothStep01(105, 320, state.scale));
-  const dotParts = [];
-  const labelParts = [];
+  const showBadge = state.scale >= 400 && showMetroLabels && isLabelCatVisible("poi") &&
+    scoutGroup === "all" && !scoutKind && !coverageOn();
+  const dots = new Map();
   const stCands = [], rail = stationFacilities();
 
   for (let vi = 0; vi < visibleCities.length; vi += 1) {
@@ -248,14 +260,18 @@ function renderMetroNetwork(sharedBoxes = null) {
         key: node.key, city: node.cities.join("/"), name: st.n, lon: st.p[0], lat: st.p[1],
         pt, hub: node.hub, transfer: isTransfer, lines: node.lines,
       });
+      let radius = 0;
       if (hub || state.scale >= 170 || (state.scale >= 85 && isTransfer)) {
-        const rOut = st.hub ? 5.2 : isTransfer ? 4.4 : 3.1;
-        dotParts.push(
-          '<g class="metroStDot" data-mkey="' + node.key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + dotScale.toFixed(6) + ')">' +
-          '<circle cx="0" cy="0" r="' + rOut + '" fill="#ffffff" stroke="' + primaryLn.cl + '" stroke-width="' + (isTransfer ? "2.1" : "1.7") + '"></circle>' +
-          (isTransfer ? '<circle cx="0" cy="0" r="1.7" fill="' + (node.lines[1]?.cl || primaryLn.cl) + '"></circle>' : "") +
-          "</g>"
-        );
+        const rOut = showBadge ? (hub ? 10.8 : isTransfer ? 10 : 8.9) :
+          (hub ? 5.2 : isTransfer ? 4.4 : 3.1);
+        radius = (rOut + (isTransfer ? 1.05 : .85)) * dotScale * state.scale;
+        const x = state.x + pt.x * state.scale, y = state.y + pt.y * state.scale;
+        placedBoxes.push({ minX: x - radius, maxX: x + radius, minY: y - radius, maxY: y + radius, metroDot: node.key });
+        const transform = `translate(${pt.x.toFixed(4)} ${pt.y.toFixed(4)}) scale(${dotScale.toFixed(6)})`;
+        const aria = escapeHtml(st.n + (isTransfer ? " · 地铁换乘站" : " · 地铁站"));
+        dots.set(node.key,
+          `<g class="metroStDot${showBadge ? " metroBadge" : ""}" aria-label="${aria}" data-mkey="${node.key}" transform="${transform}">` +
+          stationPoint(node, rOut, showBadge) + "</g>");
       }
 
       if (!showMetroLabels) continue;
@@ -263,10 +279,23 @@ function renderMetroNetwork(sharedBoxes = null) {
       if (state.scale < (hub ? 65 : isTransfer ? 130 : 220)) continue;
 
       const prio = (node.hub ? 40 : 0) + node.lines.length * 10 + (isTransfer ? 6 : 0);
-      stCands.push({ city, cityIdx, st, si, pt, primaryLn, isTransfer, prio, node });
+      stCands.push({ city, cityIdx, st, si, pt, hub, isTransfer, prio, node, radius });
     }
   }
 
+  return { placedBoxes, dots, stCands };
+}
+
+function renderMetroNetwork(frame) {
+  if (!frame) return;
+  const { placedBoxes, dots, stCands } = frame;
+  const labelParts = [];
+  const covered = new Set();
+  for (const b of placedBoxes) {
+    if (!b.metroDot || !b.covered) continue;
+    covered.add(b.metroDot);
+    dots.delete(b.metroDot);
+  }
   stCands.sort((a, b) => b.prio - a.prio);
   const budgetFactor = getEffectiveLabelBudgetFactor();
   const maxStLabels = Math.round((state.scale >= 340 ? 26 : state.scale >= 190 ? 16 : 8) * budgetFactor);
@@ -276,6 +305,7 @@ function renderMetroNetwork(sharedBoxes = null) {
     const item = stCands[i];
     const { city, cityIdx, st, si, pt } = item;
     const key = `${cityIdx}:${si}`;
+    if (covered.has(key)) continue;
     const lineObjs = item.node.lines.slice(0, 3);
     const shortName = formatSmartBadgeName(st.n, 22, city.c);
 
@@ -291,15 +321,17 @@ function renderMetroNetwork(sharedBoxes = null) {
     const namePx = measureSvgTextPx(shortName, 10.4, 800);
     const pillW = Math.ceil(3.5 + badgeTotalW + 2.5 + namePx + 5);
     const pillH = 17;
-    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { hub: !!st.hub, transfer: item.isTransfer }) : 1;
+    const sMul = typeof getLabelSMul === "function" ? getLabelSMul("metro", { hub: item.hub, transfer: item.isTransfer }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + pt.x * state.scale;
-    const baseSy = state.y + pt.y * state.scale;
-    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 22.5 * sMul - metroPad, maxY: baseSy - 1.5 * sMul + metroPad };
+    const lift = Math.max(0, item.radius + metroPad - 5.5 * sMul);
+    const baseSy = state.y + pt.y * state.scale - lift;
+    const box = { minX: sx - (pillW / 2) * sMul - metroPad, maxX: sx + (pillW / 2) * sMul + metroPad, minY: baseSy - 22.5 * sMul - metroPad, maxY: baseSy - 5.5 * sMul + metroPad };
 
     let hit = false;
     for (let j = 0; j < placedBoxes.length; j += 1) {
       const b = placedBoxes[j];
+      if (b.metroDot === key) continue;
       if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
     }
     if (hit) continue;
@@ -314,14 +346,14 @@ function renderMetroNetwork(sharedBoxes = null) {
     const textX = leftX + 3.5 + badgeTotalW + 2.5;
 
     labelParts.push(
-      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + pt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
+      '<g class="metroStNode" data-mkey="' + key + '" transform="translate(' + pt.x.toFixed(4) + " " + (pt.y - lift / state.scale).toFixed(5) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<rect class="metroStBg" x="' + leftX.toFixed(1) + '" y="-22.5" width="' + pillW + '" height="' + pillH + '" rx="5.5"></rect>' +
       badgesMarkup +
       '<text class="metroStTxt" x="' + textX.toFixed(1) + '" y="-10.3">' + escapeHtml(shortName) + "</text></g>"
     );
   }
 
-  metroStationLayer.innerHTML = dotParts.join("") + labelParts.join("");
+  metroStationLayer.innerHTML = [...dots.values()].join("") + labelParts.join("");
 }
 
 function searchMetroStations(queryLower) {

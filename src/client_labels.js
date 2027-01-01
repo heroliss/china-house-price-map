@@ -8,7 +8,7 @@ function reservedMapBoxes() {
     { minX: v.minX, minY: -Infinity, maxX: v.maxX, maxY: v.minY + d },
     { minX: v.minX, minY: v.maxY - d, maxX: v.maxX, maxY: Infinity },
   ];
-  for (const el of document.querySelectorAll(".zoomTools, .legend, #scoutDock, #pickToolbar, #estateLauncher, #pickTarget, #poiFocusLayer, #siteMarkerLayer > g, .scoutSheet, #coverageLegend, .hudBottomRight > *, .timelineDock, .compareBar")) {
+  for (const el of document.querySelectorAll(".zoomTools, .legend, #scoutDock, #scoutQuick, #pickToolbar, #estateLauncher, #pickTarget, #poiFocusLayer, #siteMarkerLayer > g, .scoutSheet, #coverageLegend, .hudBottomRight > *, .timelineDock, .compareBar")) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     const a = clientToSvg(r.left, r.top), b = clientToSvg(r.right, r.bottom);

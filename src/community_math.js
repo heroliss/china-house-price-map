@@ -1,3 +1,11 @@
+// Keep the original OSM feature and name for attribution. Only append
+// a reviewed phase or section while both the id and source name match.
+// Prefix-preserving names stay in the same search-index bucket.
+function reviewedHomeName(sections, name, id) {
+  const row = sections.get(id);
+  return row && row.base === name && row.name.startsWith(name) ? row.name : name;
+}
+
 // Matching is deliberately conservative. Preserve phases, numbers and directions.
 function normalizeCommName(name) {
   let s = String(name || "")
@@ -65,4 +73,4 @@ function homeAnchor(points, scale, board = false) {
   return support > count / 2 ? best : null;
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { normalizeCommName, verifiedNameMatch, sampleDay, homeAnchor };
+if (typeof module !== "undefined" && module.exports) module.exports = { reviewedHomeName, normalizeCommName, verifiedNameMatch, sampleDay, homeAnchor };

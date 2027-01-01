@@ -30,11 +30,12 @@ npm start
 | `npm run check` | 校验生成 HTML、边界环、样本、来源、地块和索引的一致性 |
 | `python -X utf8 -m unittest discover -s tests -p "test_*.py"` | 离线复核统计表、地区归属和缓存保护。未安装下方 OSM 依赖时跳过提取测试 |
 | `npm run evaluate` | 隐藏目标小区和整板块分别检验估算误差。与平台样本对照，结果也会随全国地图构建写入读图指南 |
+| `npm run evaluate:markets` | 分开检验逐小区的成交、挂牌和租金估算，同时移除 750 米内小区观察对附近样本的依赖。按同一批目标比较基准和现行方法 |
 | `npm run evaluate:colors` | 比较深圳、广州、北京平移前后同 ID、同价格地块的实际填色。`-- --slow` 会额外延迟区县、板块和小区响应。`common` 为可比地块数，`changed` 为换色数，`cuts` 为变化的边界条数之和 |
 | `npm run test:ui` | 在干净上下文中运行 Playwright。可追加 `-- search.spec.js` 等缩小范围 |
 | `npm run stage` | 按白名单复制文件到 `_site/`，拒绝混入未知文件 |
 
-提交前执行 `lint`、`test`、Python 单测、完整 `build`、必要时 `build:poster`、`check`、`evaluate`、`test:ui`、`stage`。查看 `git diff --stat` 和 `git diff --check`，连同生成文件提交。手动检查一次实际地块。测试用的矩形不能代表各地实际覆盖。
+提交前执行 `lint`、`test`、Python 单测、完整 `build`、必要时 `build:poster`、`check`、`evaluate`、`evaluate:markets`、`test:ui`、`stage`。查看 `git diff --stat` 和 `git diff --check`，连同生成文件提交。手动检查一次实际地块。测试用的矩形不能代表各地实际覆盖。
 
 ## 更新行情
 
@@ -48,6 +49,10 @@ node scripts/update-weekly-data.js --public-markets
 - 周更先处理全国数据及国家统计局指数，再处理粤港澳和京津冀快照。`--public-markets` 还刷新轨道、港澳台统计、港澳楼盘及地方住建表。省略此项可仅执行常规行情更新。`--skip-china` 仅更新两个区域快照，`--generate` 在末尾构建页面。
 - `update-china-data.js` 合并城市、区县、走势并调用 `update-district-fundamentals.js`。`update-street-plates.js` 维护板块索引，街道名录可用 `ATLAS_LEVEL4_CSV` 指定。`update-community-shards.js --rotate` 按旧页优先轮换，每轮上限 2,000 页或 60 分钟。遇到验证码或限流就停止相关来源，保留可用记录与原始日期。
 - 核对 `metadata.pausedSources`、`metadata.reviewChanges`、错误数组及每个来源的有效条数。比较价格时检查实际统计期、所属省市和来源。构建成功不能证明来源已更新。
+
+### 小区成交和租售
+
+[小区数据维护](HOME_DATA.md)说明本地输入、复核、试导入和异常处理。`data/home-markets` 按城市保存，独立于周更。更新前后核对各城的成交、逐套挂牌、有日期整租和买租交集，另外检查只含年度参考或用途说明的条目。`npm run test:ui -- home-market.spec.js` 覆盖真实分片、筛选、分享、签约目录、CSV、失败重试和跨城切换。`npm run check` 还会核对小区编号与位置索引。
 
 ### 分项维护
 

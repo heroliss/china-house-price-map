@@ -1,0 +1,178 @@
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+const { BUILTIN_CITY_CODES } = require("./cities");
+const HomeMarket = require("../../src/market_math");
+const { normalizeCommName, homeAnchor } = require("../../src/community_math");
+const { loadChinaFeatures } = require("../../src/china_map_shared");
+const { buildProjection } = require("../../src/simple_map_core");
+const { MAP_BOX } = require("../../generate_china_map");
+const { locateCities, summarize } = require("../import-home-markets");
+const { keyFor } = require("./home-samples");
+
+// Explicit field allowlists keep page content, contact details, credentials
+// and any other unreviewed information out of the public snapshots.
+function leaseGroups(h) {
+  return Object.values(h.layouts || {}).flatMap(g => [g, ...(g.bands || [])]);
+}
+
+function offerViews(h) {
+  return [h, ...Object.values(h.recent || {}).map(({ ask, rent, ...layouts }) => ({ ask, rent, layouts }))];
+}
+
+function assertPublicFields(doc) {
+  function only(obj, fields) {
+    if (obj == null) return;
+    const keys = fields.split(" ");
+    for (const key of Object.keys(obj)) assert.ok(keys.includes(key), "不应发布的样本字段 " + key);
+  }
+  only(doc, "schema code city osm period homes");
+  only(doc.period, "start end last");
+  for (const h of doc.homes) {
+    only(h, "name sk ids center xfl offerName deal contract centanet ijSale ijRents ask rent layouts guide board trend recent village program usage partSales");
+    for (const part of h.partSales || []) only(part, "name count channels value meanArea");
+    only(h.usage, "kind note source url");
+    only(h.trend, "name zone id month points value at");
+    only(h.board, "value date at slug rank");
+    for (const g of h.ijRents || []) only(g, "name slug option rooms value count meanArea first last at");
+    for (const [source, fields] of [["centanet", "slug page option"], ["contract", "id more"], ["ijSale", "slug option"]]) {
+      const stats = "value count meanArea first last " + fields;
+      only(h[source], "name at singleBand bands " + (source === "centanet" ? "zone " : "") + stats);
+      for (const row of h[source]?.bands || []) only(row, "band " + stats);
+    }
+    only(h.deal, "name value count channels meanArea partialPlate omitted bands");
+    for (const row of h.deal?.bands || []) only(row, "band count value channels meanArea");
+    only(h.guide, "street values page");
+    only(h.village, "street values page");
+    only(h.program, "kind note date url operation");
+    only(h.program?.operation, "period basis rate");
+    only(h.recent, "30 90");
+    for (const slice of Object.values(h.recent || {})) only(slice, "ask rent one two three four");
+    for (const view of offerViews(h)) {
+      const ask = "value count min max at since first last id medianArea fang source desktop";
+      only(view.ask, "singleBand bands " + ask);
+      for (const b of view.ask?.bands || []) only(b, "band " + ask);
+      for (const q of [view.rent, ...leaseGroups(view)]) {
+        only(q, "value count min max at since istay celine fang anjuke example first last" + (q === view.rent ? "" : " areas low band bands"));
+        only(q?.areas, "count min median max");
+        for (const x of [q?.example, q?.low]) only(x, "amount area rooms source id date gPage");
+      }
+    }
+  }
+}
+
+function verifyHomeMarkets(root, json, osm) {
+  const codes = HomeMarket.codes;
+  const dir = path.join(root, "data", "home-markets");
+  assert.deepEqual(fs.readdirSync(dir).sort(), codes.map(c => c + ".json").sort(), "小区数据分片和发布清单不符");
+  const uses = json("scripts/lib/shenzhen-uses.json");
+  const programs = json("scripts/lib/shenzhen-programs.json");
+  const aliases = json("scripts/lib/shenzhen-aliases.json");
+  const cities = new Map(), docs = new Map();
+  const now = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const identifiers = new Set();
+  for (const code of codes) {
+    const city = [...BUILTIN_CITY_CODES].find(([, c]) => c === code)?.[0];
+    const doc = json("data/home-markets/" + code + ".json");
+    assert.ok(HomeMarket.valid(doc, code, city), code + " 小区数据字段或数值异常");
+    assertPublicFields(doc);
+    assert.equal(doc.osm, osm.timestamp.slice(0, 10), "地块版本已更新，请复核小区样本");
+    if (doc.period) assert.ok(doc.period.end <= now, "未来的成交记录");
+    const records = new Map();
+    for (const h of doc.homes) {
+      const district = h.sk.split("|")[1];
+      const key = keyFor(district, h.name, code);
+      assert.ok(!records.has(key), "重复小区 " + h.sk + " " + h.name);
+      records.set(key, h);
+      for (const source of [h.deal?.name, h.contract?.name, h.centanet?.name, h.ijSale?.name, ...(h.ijRents || []).map(t => t.name), h.trend?.name, h.offerName]) {
+        if (!source || normalizeCommName(source) === normalizeCommName(h.name)) continue;
+        assert.ok(code === "sz" && h.ids.length === 1 && aliases.some(a => a.id === h.ids[0] &&
+          a.district === district && a.name === h.name && a.evidence.startsWith("https://") &&
+          (a.source === source || (h.deal?.name === source && a.salesName === source && a.also?.length))),
+        "未确认的别名 " + h.name);
+      }
+      const linked = new Set();
+      if (h.usage) {
+        const entry = uses.find(t => t.district === district && Object.hasOwn(t.sites, h.name));
+        assert.ok(entry && code === "sz" && h.ids.length === 1 && h.ids[0] === entry.sites[h.name], "用途资料与地块不符");
+        assert.deepEqual(entry.reference, h.usage);
+        assert.deepEqual(h.partSales?.map(t => t.name), entry.parts, "分期来源名称变化");
+      }
+      if (h.program) {
+        const entry = programs.find(t => t.district === district && t.name === h.name);
+        assert.ok(entry && h.program.date <= now, "专项住房来源不明或披露日期超前");
+        assert.deepEqual(entry.reference, h.program);
+        assert.deepEqual(entry.ids, h.ids);
+      }
+      if (h.board) {
+        assert.ok(h.board.at <= now, "小区榜单核对日期异常");
+        linked.add(["board", code, h.board.slug, h.board.date, h.board.rank].join("/"));
+      }
+      if (h.trend) {
+        assert.ok(h.trend.at <= now, "月度参考核对日期异常");
+        linked.add("monthly/" + code + "/" + h.trend.id);
+      }
+      for (const item of [h.ijSale, ...h.ijRents || []].filter(Boolean)) {
+        assert.ok(item.at <= now, "我爱我家核对日异常");
+        linked.add(["agency", code, district, normalizeCommName(item.name)].join("/"));
+      }
+      if (h.centanet) {
+        assert.ok(h.centanet.at <= now, "中原成交核对日期异常");
+        linked.add("centanet/" + district + "/" + normalizeCommName(h.centanet.name));
+      }
+      if (h.contract) {
+        assert.ok(h.contract.at <= now, "平台签约核对日期异常");
+        for (const id of [h.contract.id, ...h.contract.more || []]) linked.add("contract/" + code + "/" + id);
+      }
+      if (h.xfl) linked.add("house/" + h.xfl);
+      for (const { ask } of offerViews(h)) {
+        if (ask) linked.add((ask.source === "fang" ? "fang-esf/" + code + "/" : "ask/") + ask.id);
+      }
+      for (const q of offerViews(h).flatMap(t => [t.ask, t.rent, ...leaseGroups(t)])) {
+        if (!q) continue;
+        assert.ok(q.at <= now, "报价核对日期异常");
+        for (const x of [q.example, q.low]) if (x) {
+          linked.add((x.source === "fang" ? "fang-zf/" + code : x.source) + "/" + x.id);
+        }
+      }
+      if (h.deal) linked.add("sz/" + district + "/" + normalizeCommName(h.deal.name));
+      for (const source of linked) {
+        assert.ok(!identifiers.has(source), "多处引用同一报价 " + source);
+        identifiers.add(source);
+      }
+    }
+    const empty = new Map();
+    if (code === "sz") {
+      assert.equal(doc.homes.filter(h => h.usage).length, uses.reduce((n, u) => n + Object.keys(u.sites).length, 0),
+        "用途资料未全部定位");
+      assert.equal(doc.homes.filter(h => h.program).length, programs.length, "政策住房项目未全部定位");
+      for (const section of aliases.filter(a => a.base)) {
+        assert.deepEqual(records.get(keyFor(section.district, section.name))?.ids, [section.id],
+          "分区地块范围发生变化 " + section.name);
+      }
+    }
+    cities.set(city, { records, aliases: empty, offers: empty, guides: empty });
+    docs.set(city, doc);
+  }
+  const projection = buildProjection(loadChinaFeatures(root), MAP_BOX);
+  const results = {};
+  for (const [city, candidates] of locateCities(cities, projection)) {
+    const expected = cities.get(city).records;
+    for (const { sk, norm, points } of candidates) {
+      const key = sk.split("|")[1] + "|" + norm;
+      const h = expected.get(key);
+      const center = homeAnchor(points, projection.scale);
+      assert.ok(h && center, "同名地块歧义 " + sk + " " + norm);
+      assert.equal(h.name, points[0].row[2], "地块名称不一致");
+      assert.deepEqual(points.map(p => p.row[3]).sort((a, b) => a - b), h.ids, "地块编号不符 " + h.name);
+      assert.deepEqual(h.center, HomeMarket.needsCenter(h) ? center.row.slice(0, 2) : undefined,
+        "周边估算样本坐标有误 " + h.name);
+      expected.delete(key);
+    }
+    assert.equal(expected.size, 0, "无法匹配区内地块 " + city + " " + [...expected.keys()].slice(0, 3).join(" "));
+    results[city] = summarize(docs.get(city));
+  }
+  return results;
+}
+
+module.exports = { assertPublicFields, verifyHomeMarkets };

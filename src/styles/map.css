@@ -25,9 +25,11 @@ svg.dragging .streetZone, .mapShell.isMoving .streetZone { pointer-events: none;
 .mapTilesOn .streetZoneBorder { stroke: rgba(15, 34, 45, 0.52); stroke-opacity: var(--street-border-opacity, 0.76); }
 [data-theme="dark"] .mapTilesOn .streetZoneBorder { stroke: rgba(226, 241, 252, 0.56); stroke-opacity: var(--street-border-opacity, 0.76); }
 
-.samplesOnly .resCompound:not(.matched, .noValue), .hideRegional .resCompound.regional,
+.resCompound.scopeHidden, .samplesOnly .resCompound:not(.matched, .noValue), .hideRegional .resCompound.regional,
 .hideOutlines:not(.coverageActive) .resCompound.noValue { display: none; }
 .resCompound.regional { stroke-dasharray: 3 1.6; }
+.compLabelNode.reference .compLabelBg { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 2 1; }
+.compLabelNode.reference .compLabelVal { fill: var(--muted); }
 .compLabelNode.regional .compLabelBg { stroke-dasharray: 3 2; }
 .resCompound { cursor: pointer; fill-opacity: var(--compound-fill-opacity); stroke: rgba(42, 60, 75, .86); stroke-opacity: var(--compound-stroke-opacity, 0.66); stroke-width: 1.28; paint-order: fill stroke; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: stroke-width 0.12s; }
 [data-theme="dark"] .resCompound { stroke: rgba(235, 245, 255, 0.68); }

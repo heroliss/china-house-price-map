@@ -37,6 +37,14 @@ function updateSliderTrack(input) {
   input.style.setProperty("--slider-fill", pct + "%");
 }
 
+function syncEstimateControls() {
+  const estimates = layerPrefs.estimates && !sampleFilterOn();
+  document.getElementById("showEstimates").checked = estimates;
+  const regional = document.getElementById("showRegional");
+  regional.disabled = !estimates;
+  regional.checked = estimates && layerPrefs.regional;
+}
+
 function syncLayerControls() {
   const macro = layerPrefs[tilesVisible ? "tiles" : "plain"];
   overlayOpacity = macro / 100;
@@ -47,10 +55,7 @@ function syncLayerControls() {
   compoundOpacityValue.textContent = layerPrefs.compound + "%";
   compoundOpacityInput.setAttribute("aria-valuetext", layerPrefs.compound + "%");
   document.getElementById("layerMacroHint").textContent = tilesVisible ? "叠加底图" : "无底图";
-  document.getElementById("showEstimates").checked = layerPrefs.estimates;
-  const regional = document.getElementById("showRegional");
-  regional.disabled = !layerPrefs.estimates;
-  regional.checked = layerPrefs.estimates && layerPrefs.regional;
+  syncEstimateControls();
   mapShell.classList.toggle("hideRegional", !layerPrefs.regional);
   document.getElementById("showOutlines").checked = layerPrefs.outlines;
   document.getElementById("showBackdrop").checked = layerPrefs.backdrop;
@@ -101,6 +106,12 @@ function initLayerControls() {
   }
   document.getElementById("resetLayers").onclick = () => {
     Object.assign(layerPrefs, LAYER_DEFAULTS);
+    sampleScopes.resale = sampleScopes.estRent = "auto";
+    datedLeasesOnly = false;
+    saleDays = leaseDays = 0;
+    rentalSize = dealSize = -1;
+    if (sampleMetric()) setSampleScope("auto");
+    else syncMarketScope();
     scaleAnchor = null;
     regionBgMode = LAYER_DEFAULTS.background;
     applyPalette();
@@ -121,6 +132,8 @@ function initLayerControls() {
   };
   document.getElementById("showEstimates").onchange = event => {
     layerPrefs.estimates = event.target.checked;
+    if (layerPrefs.estimates && sampleFilterOn()) setSampleScope("auto");
+    syncMarketScope();
     commitStyle();
   };
   for (const btn of document.querySelectorAll("[data-map-palette]")) {
@@ -146,7 +159,8 @@ function estimatedParcelNew(unitPrice, dist) {
   return Math.round(unitPrice * ratio);
 }
 
-function parcelMetric(unitPrice, dist, yieldHint = null) {
+function parcelMetric(unitPrice, dist, yieldHint = null, market = null) {
+  if (rentMap()) return monthlyForHome(unitPrice, dist, yieldHint, market);
   if (!(unitPrice > 0 && Number.isFinite(unitPrice))) return null;
   if (timelineActive) {
     const value = effectiveMetricValue(dist);
@@ -155,54 +169,70 @@ function parcelMetric(unitPrice, dist, yieldHint = null) {
   }
   if (metricMode === "resale") return unitPrice;
   if (metricMode === "newPrice") return estimatedParcelNew(unitPrice, dist);
-  if (metricMode === "estRent") return estMonthlyRentFromUnit(unitPrice, yieldHint || effectiveRentYield(dist));
   return effectiveMetricValue(dist);
 }
 
-function parcelText(price, dist, estimate, yieldHint) {
+function parcelText(price, dist, estimate, yieldHint, market) {
   if (!timelineActive && !["resale", "estRent", "newPrice"].includes(metricMode)) return "";
   if (timelineActive && tlMode === "cumChg") return "";
-  const val = parcelMetric(price, dist, yieldHint);
+  const val = parcelMetric(price, dist, yieldHint, market);
   if (!Number.isFinite(val)) return "";
   const formatted = !timelineActive && metricMode === "estRent" ? fmtRentShort(val) : fmtWan(val, 2);
+  if (rentMap() && rentalOffer(market)) return (monthlyQuote(market) ? "" : "≈") + formatted;
   return (estimate || timelineActive || metricMode !== "resale" ? "≈" : "") + formatted;
 }
 
 // A paint, statistics, directory and legend refresh all read the same frame.
 // Drop the cache whenever either underlying collection is rebuilt.
 function parcelShown(c) {
-  if (c.isMatched) return true;
-  if (!c.unitPrice) return contextHomesEnabled();
-  return layerPrefs.estimates && (layerPrefs.regional || !c.regional);
+  if (!scopePass(c)) return false;
+  if (homeIsSample(c)) return true;
+  if (!homeHasPrice(c)) return contextHomesEnabled();
+  return layerPrefs.estimates && (layerPrefs.regional || !homeIsRegional(c));
 }
 
 let lastParcelView = null;
 function visibleParcels(vb = visibleContentBounds()) {
   const enabled = fineModeEnabled && state.scale >= osmThreshold();
-  const signature = [enabled, layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
+  const signature = [enabled, metricMode, rentLayout, timelineActive, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
   if (lastParcelView?.signature === signature) return lastParcelView;
   const compounds = [], pins = [], seen = new Set();
-  let outlines = 0, unpriced = 0;
+  const unpricedList = [], guideList = [], signed = [], references = new Set();
+  let outlines = 0, withheld = 0, sampledOutlines = 0;
   const inside = p => p && p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
   if (enabled) {
     for (const c of renderedCompoundsByKey.values()) {
       if (!inside(c.cPt)) continue;
       outlines++;
-      if (!(c.unitPrice > 0)) unpriced++;
-      if (!(c.unitPrice > 0) || !c.dist || !parcelShown(c)) continue;
-      // One listing may cover multiple separate OSM ways. Paint all, count once.
-      if (c.matchedItem) {
-        const id = communityKey(c.matchedItem);
-        if (seen.has(id)) continue;
-        seen.add(id);
+      if ((c.market?.guide || c.market?.ijRents) && !references.has(c.market.ids[0])) {
+        references.add(c.market.ids[0]);
+        if (c.market.guide) guideList.push(c);
+        if (c.market.ijRents) signed.push(c);
       }
+      // This denominator is every residential polygon, including several
+      // parcels for one development. The directory deduplicates separately.
+      if (!homeHasPrice(c)) {
+        unpricedList.push(c);
+        if (c.noEstimate) withheld++;
+        continue;
+      }
+      if (homeIsSample(c)) sampledOutlines++;
+      if (!c.dist || !parcelShown(c)) continue;
+      // One listing may cover multiple separate OSM ways. Paint all, count once.
+      const item = c.matchedItem || c.fangQuote;
+      const ids = [];
+      if (item) ids.push(communityKey(item));
+      if (c.market?.ids && homeIsSample(c)) ids.push("home:" + c.market.ids[0]);
+      const duplicate = ids.some(id => seen.has(id));
+      for (const id of ids) seen.add(id);
+      if (duplicate) continue;
       compounds.push(c);
     }
     for (const pin of visibleCommunityPins.values()) {
-      if (inside(pin.pt) && !seen.has(pin.key)) pins.push(pin);
+      if (scopeAllowsPins() && inside(pin.pt) && !seen.has(pin.key)) pins.push(pin);
     }
   }
-  lastParcelView = { signature, compounds, pins, outlines, unpriced };
+  lastParcelView = { signature, compounds, pins, outlines, guideList, signed, unpricedList, unpriced: unpricedList.length, withheld, sampledOutlines };
   return lastParcelView;
 }
 
@@ -211,9 +241,12 @@ function parcelSamples(vb) {
   const view = visibleParcels(vb);
   const { compounds, pins } = view;
   return view.samples ??= [
-    ...compounds.map(c => ({ key: c.key, price: c.unitPrice, dist: c.dist, estimated: !c.isMatched, regional: c.regional, yieldHint: c.yieldHint, name: c.name, plateName: c.plateName })),
-    ...pins.map(p => ({ key: p.key, pin: true, price: p.price, dist: p.dist, name: p.name, yieldHint: p.estRentYield })),
-  ].filter(s => s.price > 0);
+    ...compounds.map(c => ({ key: c.key, price: c.unitPrice, dist: c.dist, estimated: !homeIsSample(c),
+      market: c.market, hasFang: !!c.fangQuote?.p || c.priceSource === "matched", priceSource: c.priceSource, regional: homeIsRegional(c), yieldHint: c.yieldHint,
+      name: c.name, plateName: c.plateName })),
+    ...pins.map(p => ({ key: p.key, pin: true, price: p.price, dist: p.dist, name: p.name,
+      estimated: rentMap(), priceSource: "matched", yieldHint: p.estRentYield })),
+  ].filter(s => s.price > 0 || (rentMap() && rentalOffer(s.market)));
 }
 
 function visibleRegions(vb) {

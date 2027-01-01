@@ -64,6 +64,44 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   width: 21px; height: 21px; border-radius: 50%; background: var(--glyph); color: #fff;
 }
 .scoutGlyph.environment { border-radius: 5px; }
+.scoutGlyph.kindGlyph { width: 22px; height: 22px; background: transparent; }
+#scoutKey:not([hidden]) {
+  display: flex; flex-wrap: wrap; gap: 3px;
+  margin: 4px 0 6px;
+}
+#scoutKey button:not([hidden]) {
+  display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 3px; min-height: 33px;
+  padding: 2px 1px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-panel);
+  color: var(--ink); font-size: 11.5px; white-space: nowrap;
+}
+#scoutKey button:hover { background: var(--bg-hover); }
+#scoutKey button[aria-pressed="true"] {
+  background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); font-weight: 700;
+}
+@media (pointer: coarse) { #scoutKey button:not([hidden]) { min-height: 39px; } }
+#scoutQuick:not([hidden]) {
+  position: absolute; top: 57px; left: var(--scout-inset); display: flex; gap: 3px;
+  max-width: calc(100% - 2 * var(--scout-inset)); padding: 3px; border-radius: 12px;
+}
+#scoutQuick:has(~ #estateLauncher:not([hidden])) { display: none; }
+#scoutQuick #scoutKey {
+  flex-wrap: nowrap; min-width: 0; margin: 0; gap: 2px; overflow-x: auto; overscroll-behavior-inline: contain;
+}
+#scoutQuick #scoutKey button { padding-inline: 6px; min-height: 32px; border-color: transparent; }
+#scoutQuick #scoutKey button[aria-pressed="true"] { border-color: var(--brand); }
+#scoutAll {
+  flex: none; width: 30px; display: grid; place-items: center; border: none; background: transparent;
+  color: var(--ink-secondary); border-radius: 7px; padding: 0;
+}
+#scoutAll:hover { background: var(--bg-hover); color: var(--ink); }
+@media (max-width: 602px) {
+  #scoutQuick:not([hidden]) { top: 53px; }
+  #scoutQuick #scoutKey button { padding-inline: 4px; min-height: 36px; font-size: 11px; }
+  #scoutQuick.manySymbols #scoutKey button { flex-direction: column; gap: 1px; min-width: 40px; }
+}
+@media (max-width: 380px) {
+  #scoutQuick #scoutKey button { flex-direction: column; gap: 1px; min-width: 42px; }
+}
 #scoutKind { width: 100%; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-panel); min-height: 34px; padding: 0 6px; margin: 1px 0 10px; }
 #scoutList button {
   display: flex; width: 100%; min-height: 34px; align-items: center; gap: 7px; color: var(--ink);
@@ -99,9 +137,9 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   width: min(330px, calc(100% - 180px)); font-variant-numeric: tabular-nums;
 }
 .coverageGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin-top: 4px; color: var(--ink-secondary); }
-.coverageGrid span { display: flex; align-items: center; gap: 5px; }
+.coverageGrid > span { display: flex; align-items: center; gap: 5px; }
 .coverageGrid b { margin-left: auto; color: var(--ink); }
-.coverageGrid span::before { content: ""; width: 14px; height: 11px; border-radius: 3px; box-sizing: border-box; }
+.coverageGrid > span::before { content: ""; width: 14px; height: 11px; border-radius: 3px; box-sizing: border-box; }
 .coverageGrid .hasSample::before { background: #04a77f; border: 2px solid #004c3f; }
 .coverageGrid .hasEstimate::before { background: #6d91df; border: 1px solid #2d5197; }
 .coverageGrid .hasRegional::before { background: #b67cd4; border: 1px solid #6a3486; }
@@ -132,7 +170,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   #coverageStatus { font-size: 10px; }
   .coverageGrid { gap: 4px 8px; }
   .coverageGrid span { gap: 3px; }
-  .coverageGrid span::before { width: 12px; }
+  .coverageGrid > span::before { width: 12px; }
 }
 @media(max-width: 360px) {
   #coverageLegend { width: calc(100% - 80px); padding-inline: 6px; }
@@ -168,7 +206,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 .livingDetail small { display: block; color: var(--ink-muted); font-size: 11px; }
 .livingBox p { color: var(--ink-muted); font-size: 11px; line-height: 1.55; margin: 4px 0 1px; }
 .tipAmenityChip .scoutGlyph { width: 16px; height: 16px; vertical-align: middle; }
-.tipAmenityChip .scoutGlyph svg { width: 11px; height: 11px; }
+.tipAmenityChip .scoutGlyph svg { width: 16px; height: 16px; }
 
 /* The swatches use the same solid and broken strokes as the local map. */
 :is(.localLine, .lineKey).street { --tone: #909ea7; --thickness: 1.2px; }
@@ -271,7 +309,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 #siteEditor::backdrop, #viewShareDialog::backdrop { background: rgb(10 29 45 / .42); }
 #siteTitle, #viewShareTitle { font-size: 17px; margin: 0; }
 #siteRegion, #viewShareCenter { font-weight: 650; color: var(--brand-ink); margin-top: 5px; font-size: 13px; }
-#siteHelp, #viewShareDescription { font-size: 12px; line-height: 1.6; margin: 10px 0 15px; color: var(--ink-secondary); }
+#siteHelp, #viewShareDescription, #viewShareLockHint { font-size: 12px; line-height: 1.6; margin: 10px 0 15px; color: var(--ink-secondary); }
 #siteForm label { display: grid; gap: 6px; font-size: 12px; font-weight: 650; min-width: 0; }
 #siteForm input, #viewShareUrl { color: var(--ink); background: var(--bg-subtle); font-weight: 450; font-size: 16px;
   border: 1px solid var(--line); min-width: 0; width: 100%; border-radius: 8px; padding: 8px; min-height: 40px; }

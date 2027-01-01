@@ -17,7 +17,7 @@ const ids = [...html.split("<script>").shift().matchAll(/\sid="([^"]+)"/g)].map(
 assert.equal(ids.length, new Set(ids).size, "页面含重复元素 ID");
 const files = siteFiles();
 const estateStats = require("./lib/verify-estates").verifyEstates(ROOT, json);
-const { validLocalReports, localReportArea, validShenzhenRents } = require("../src/municipal_math");
+const { rentReportFor, validLocalReports, localReportArea, validShenzhenRents } = require("../src/municipal_math");
 const szRents = json("data/shenzhen_rents_2022.json");
 assert.ok(validShenzhenRents(szRents), "深圳 2022 年租金表的区域、街道或价格不符");
 const localReports = json("data/china_local_reports.json");
@@ -27,6 +27,7 @@ const mappedDg = new Set(json("data/layers/province-440000.json").regions.filter
 assert.equal(mappedDg.size, 33, "东莞镇街与网签统计范围有变化，请检查园区归属");
 const officialPeriod = require("./lib/nbs").verifySeries(json("data/china_nbs.json"));
 const osm = require("./lib/check-osm").checkOsm(path.join(ROOT, "data/osm"));
+const homeMarkets = require("./lib/verify-home-markets").verifyHomeMarkets(ROOT, json, osm);
 assert.ok(osm.compounds > 0 && osm.tiles > 0 && osm.amenities > 0 && osm.placeNames > 0, "地块或地点缺失");
 for (const rel of files) assert.ok(fs.statSync(path.join(ROOT, rel)).size > 0, rel);
 for (const view of redirects.keys()) {
@@ -112,6 +113,30 @@ for (const [, code] of PROVINCES) {
     assert.ok([r.cx, r.cy].every(Number.isFinite), r.id);
   }
 }
+const rentReports = json("data/area_rents.json");
+assert.deepEqual(JSON.parse(html.match(/const monthlyRentReports = (.+);[\r\n]/)[1]), rentReports, "住宅租金月报未更新");
+assert.equal(rentReports.source, "中国房价行情");
+assert.match(rentReports.checked, /^\d{4}-\d{2}-\d{2}$/);
+assert.equal(new Date(rentReports.checked).toISOString().slice(0, 10), rentReports.checked);
+let monthlyRentAreas = 0;
+const rentSlugs = new Set();
+for (const [city, report] of Object.entries(rentReports.cities)) {
+  assert.match(report.slug, /^[a-z]{2,16}$/);
+  assert.ok(!rentSlugs.has(report.slug));
+  rentSlugs.add(report.slug);
+  assert.match(report.period, /^20\d\d-(0[1-9]|1[0-2])$/);
+  assert.match(report.checked, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(new Date(report.checked).toISOString().slice(0, 10), report.checked);
+  assert.ok(report.checked <= rentReports.checked && report.period < report.checked.slice(0, 7),
+    "租金报告必须为核对日前已结束的月份");
+  assert.ok([report.unit, ...Object.values(report.areas)].every(n => price(n) && n <= 600));
+  const locals = regions.filter(r => r.sk.startsWith(city + "|"))
+    .map(r => rentReportFor(rentReports, r)?.key).filter(Boolean);
+  assert.deepEqual(locals.sort(), Object.keys(report.areas).sort(), city + " 月报与地图区域不匹配");
+  assert.ok(locals.length > 0);
+  monthlyRentAreas += locals.length;
+}
+assert.ok(monthlyRentAreas >= 100 && rentSlugs.size >= 13, "租金月报覆盖异常");
 const periodFloor = monthlyFloor(data, trends);
 const visibleQuotes = new Set();
 const { formatBeijingTime } = require("../src/simple_map_core");
@@ -250,7 +275,7 @@ console.log(JSON.stringify({
   publicStats: regions.filter(r => r.stat).length, noResale: regions.filter(r => !r.price).length,
   independent: regions.filter(r => r.price && !r.inherited).length, layers: PROVINCES.length, regions: regions.length,
   inherited: regions.filter(r => r.inherited).length, cityFallback: regions.filter(r => r.dataLevel === "city").length,
-  checkedRings, officialPeriod, osm, districtFundamentals: regions.filter(r => r.realDistFund).length, trendSeries: Object.keys(trends).length,
+  checkedRings, officialPeriod, osm, homeMarkets, monthlyRentAreas, districtFundamentals: regions.filter(r => r.realDistFund).length, trendSeries: Object.keys(trends).length,
   plateCities: new Set(boards.filter(b => b.plates.length).map(b => b.city)).size, plates: samples.length,
   sampleCities, directoryOnly: samples.length - totals.refs, boardReferences: totals.refs, districtReferences: totals.districtRefs, heldForReview: totals.held,
   communityShards: shards.length, communityEntries: communityCount, pinned, metroStations: metro.stationCount, uniqueMetroPoints: metroGraph.nodes.length,

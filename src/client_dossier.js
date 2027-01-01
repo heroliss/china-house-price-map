@@ -313,7 +313,7 @@ function renderDossier(r) {
         !r.stat?.lease && !r.rentYield && estMonthlyRent ? '<div class="metricBasis">当地租售比缺失，月租按所属城市或全国城市中位数推算。</div>' : "") +
       cashBarHtml +
       rangeHtml +
-      localRentGuide(r) +
+      rentReportHtml(r) + localRentGuide(r) +
       '<div id="localReportMount"></div><div id="officialIndexMount"></div>' +
       '<div id="plateMount"></div>' +
       '<div id="adviceMount"></div>' +

@@ -67,6 +67,37 @@ function validShenzhenRents(doc) {
     });
 }
 
+// Match the published administrative level exactly. A city report cannot
+// fill in a missing district or substitute for a listing at a particular home.
+function rentReportFor(reports, r) {
+  if (!r || !reports?.cities) return null;
+  const local = Boolean(r.sk || (r.isDetail && r.dataLevel !== "city"));
+  const city = String(local ? r.sk?.split("|")[0] || r.city : r.name).replace(/市$/, "");
+  if (!Object.hasOwn(reports.cities, city)) return null;
+  const { slug, period, unit, areas } = reports.cities[city];
+  const label = local ? r.name : city + "市";
+  if (!label) return null;
+  const key = local && city === "东莞" ? label.replace(/街道$/, "区") : label;
+  const value = local ? areas[key] : unit;
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return { value, label, key, period, checked: reports.cities[city].checked || reports.checked, cityUnit: local ? unit : null,
+    url: `https://www.creprice.cn/report/${slug}/${period}.html` };
+}
+
+// Stay within the same district and a recent published quarter. Use the
+// snapshot's check date and the displayed price month, even on an offline map.
+function districtRentAnchor(reports, r) {
+  if (!r?.sk || !(r.price > 0 && r.rentYield > 0) || r.stat?.lease) return null;
+  const ref = rentReportFor(reports, r);
+  if (!ref || !ref.cityUnit) return null;
+  const month = s => /^20\d\d-(?:0[1-9]|1[012])$/.test(s) ? Number(s.slice(0, 4)) * 12 + Number(s.slice(-2)) : NaN;
+  const stamp = month(reports.checked?.slice(0, 7));
+  const period = month(ref.period);
+  const priceMonth = month(r.period);
+  if (!(stamp >= period && stamp - period <= 3) || (Number.isFinite(priceMonth) && Math.abs(priceMonth - period) > 3)) return null;
+  return ref.value;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { localReportArea, validLocalReports, validShenzhenRents, szRentalZones };
+  module.exports = { rentReportFor, districtRentAnchor, localReportArea, validLocalReports, validShenzhenRents, szRentalZones };
 }

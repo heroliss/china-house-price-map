@@ -29,6 +29,7 @@ let commuteRingMode = "auto"; // "auto" | "micro" | "street" | "urban" | "metro"
 let commuteFreeClick = true;
 let draggingCommutePin = false;
 let lastResolvedCommuteTierKey = "";
+const commutePanelKey = tier => [tier.key, userIntent, rentLayout, activeSampleScope(), activeRentalBand(), datedFilter(), offerDays(), marketVersion, microDataVersion, fangNormVersion].join(":");
 
 function syncCommuteTitleBadge(tier) {
   const titleEl = document.getElementById("radiusTitleSpan");
@@ -243,7 +244,7 @@ function updateCommutePanelMultiScale() {
   if (!commuteActive || !commuteAnchor || !radiusAnchorInfo) return;
   const { lon, lat, name, price, prov, rentYield } = commuteAnchor;
   const tier = getActiveCommuteTier();
-  lastResolvedCommuteTierKey = tier.key;
+  lastResolvedCommuteTierKey = commutePanelKey(tier);
   const [rOuter, rMid, rInner] = tier.rings; // e.g. [10, 5, 2] -> inner=2, mid=5, outer=10
 
   // Auto-load target & neighboring metro provinces for cross-city accuracy
@@ -268,16 +269,18 @@ function updateCommutePanelMultiScale() {
   const b1 = [], b2 = [], b3 = [], arbitrage = [];
   const seenArbNames = new Set();
 
-  // A0. Include ALL hydrated Community (Xiaoqu) pins & matched compounds within <= 8km micro/walking rings
+  // At street zoom a restricted scope must never be backfilled with
+  // district means, plate estimates, or prices from unrelated old pins.
+  const limited = rOuter <= 8 && state.scale >= osmThreshold() && sampleFilterOn();
   if (rOuter <= 8) {
     const seenCommArb = new Set();
-    const pushCommSample = (nameTxt, cLon, cLat, uPrice, yldVal, meta) => {
-      if (!Number.isFinite(cLon) || !Number.isFinite(cLat) || !uPrice) return;
+    const pushCommSample = (nameTxt, cLon, cLat, uPrice, yldVal, meta, market = null) => {
+      if (!Number.isFinite(cLon) || !Number.isFinite(cLat) || (!uPrice && !(isRent && rentalOffer(market)))) return;
       const dKm = haversineKm(lon, lat, cLon, cLat);
       if (dKm > rOuter) return;
-      const val = isRent ? estMonthlyRentFromUnit(uPrice, yldVal || rentYield || medianCityYield, rentLayout) : uPrice;
+      const val = isRent ? monthlyForHome(uPrice, null, yldVal || rentYield || medianCityYield, market) : uPrice;
       if (!val) return;
-      const ck = `${nameTxt}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
+      const ck = market?.ids?.length ? "home:" + market.ids[0] : `${nameTxt}:${cLon.toFixed(3)}:${cLat.toFixed(3)}`;
       if (seenCommArb.has(ck)) return;
       seenCommArb.add(ck);
       if (dKm <= rInner) b1.push(val);
@@ -295,30 +298,33 @@ function updateCommutePanelMultiScale() {
         });
       }
     };
-    if (typeof visibleCommunityPins !== "undefined") {
+    const covered = new Set();
+    for (const comp of renderedCompoundsByKey.values()) {
+      if (!comp.center || !scopePass(comp) || (!comp.isMatched && !(isRent && rentalOffer(comp.market)))) continue;
+      const hit = comp.matchedItem || comp.fangQuote;
+      if (hit) covered.add(communityKey(hit));
+      const note = isRent ? (rentalOffer(comp.market) ? rentCaption(comp.market) : "估租") : parcelBasis(comp);
+      pushCommSample(comp.name, comp.center[0], comp.center[1], comp.unitPrice, comp.yieldHint || effectiveRentYield(comp.dist),
+        { compKey: comp.key, note }, comp.market);
+    }
+    if (scopeAllowsPins() && typeof visibleCommunityPins !== "undefined") {
       for (const pin of visibleCommunityPins.values()) {
+        if (covered.has(pin.key)) continue;
         pushCommSample(pin.name, pin.lng, pin.lat, pin.price, pin.estRentYield, { xqId: pin.id, xqC: pin.c });
       }
     }
-    if (typeof xqBrowserCache !== "undefined" && xqBrowserCache.details) {
+    if (!limited && typeof xqBrowserCache !== "undefined" && xqBrowserCache.details) {
       for (const entry of Object.values(xqBrowserCache.details)) {
         const d = isFresh(entry) ? entry.detail : null;
-        if (d?.lng && d?.lat && (d.price || d.rawPrice)) {
+        if (d?.lng && d?.lat && (d.price || d.rawPrice) && !covered.has(communityKey(d))) {
           pushCommSample(d.name, d.lng, d.lat, d.price || d.rawPrice, d.estRentYield, { xqId: d.id, xqC: d.c });
-        }
-      }
-    }
-    if (typeof renderedCompoundsByKey !== "undefined") {
-      for (const comp of renderedCompoundsByKey.values()) {
-        if (comp.isMatched && comp.unitPrice && comp.center) {
-          pushCommSample(comp.name, comp.center[0], comp.center[1], comp.unitPrice, comp.matchedDetail?.estRentYield, { compKey: comp.key });
         }
       }
     }
   }
 
   // Only geolocated plates can contribute to distance statistics.
-  if (rOuter <= 25 && streetPlatesCache?.platesByDistrict) {
+  if (!limited && rOuter <= 25 && streetPlatesCache?.platesByDistrict) {
     for (let i = 0; i < places.length; i += 1) {
       const dist = places[i];
       if (!dist.sk || dist.dataLevel === "city") continue;
@@ -358,7 +364,7 @@ function updateCommutePanelMultiScale() {
   // B. Include Districts / Cities
   const preferDistricts = rOuter <= 100;
   const loaded = new Set(detailSources.filter(s => loadedDetailSources.has(s.id)).map(s => s.prov));
-  for (let i = 0; i < places.length; i += 1) {
+  for (let i = 0; !limited && i < places.length; i += 1) {
     const r = places[i];
     if (!r.price || isInherited(r) || Boolean(r.isDetail) !== (preferDistricts && loaded.has(r.province))) continue;
     const [rLon, rLat] = svgToLonLat(r.cx, r.cy);
@@ -398,9 +404,9 @@ function updateCommutePanelMultiScale() {
   arbitrage.sort((a, b) => b.savePct - a.savePct || a.dKm - b.dKm);
   const topArb = arbitrage.slice(0, 5);
   radiusArbitrage.innerHTML = topArb.length
-    ? '<div style="font-size:12px;font-weight:800;color:var(--ink-secondary);margin-top:2px">' + escapeHtml(tier.title) + '</div>' +
+    ? '<div style="font-size:12px;font-weight:800;color:var(--ink-secondary);margin-top:2px">'  + escapeHtml(tier.title) + (limited ? " · 已加载小区" : "") + '</div>'  +
       topArb.map((item, idx) =>
-        '<div class="arbItem" data-arb-idx="' + idx + '"><span><b>' + escapeHtml(item.label) + '</b> <small style="color:var(--ink-muted)">' + (item.dKm < 1 ? Math.round(item.dKm * 1000) + "m" : item.dKm.toFixed(1) + "km") + '</small></span><span><b style="color:var(--down)">低' + item.savePct + '%</b> · ' + fmtCell(item.val) + '</span></div>'
+        '<div class="arbItem" data-arb-idx="' + idx + '"><span><b>' + escapeHtml(item.label) + '</b> <small style="color:var(--ink-muted)">' + (item.note ? escapeHtml(item.note) + " · " : "") + (item.dKm < 1 ? Math.round(item.dKm * 1000) + "m" : item.dKm.toFixed(1) + "km") + '</small></span><span><b style="color:var(--down)">低' + item.savePct + '%</b> · ' + fmtCell(item.val) + '</span></div>'
       ).join("")
     : '<div style="font-size:12px;color:var(--ink-muted)">未找到比起点参考价低 10% 以上的样本。可移动起点或扩大直线半径。</div>';
 

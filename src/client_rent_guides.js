@@ -97,3 +97,29 @@ function bindRentGuide(r) {
     document.getElementById("guideQuote").innerHTML = rentReferenceHtml(row);
   };
 }
+
+// A published monthly average is an independent comparison. Keep it outside
+// market evidence, price selection, filters, and rent affordability checks.
+function rentReportHtml(r, compact = false) {
+  const ref = rentReportFor(monthlyRentReports, r);
+  if (!ref || (compact && (!rentMap() || rentLayout === "room" || !ref.cityUnit))) return "";
+  const area = userIntent === "rent" ? RENT_LAYOUTS[rentLayout].eqSqm : calcArea;
+  const head = `<strong>${escapeHtml(ref.label)}住宅均租</strong>`;
+  const unit = `<b>¥${ref.value} /㎡·月</b>`;
+  const source = `<a target="_blank" rel="noopener noreferrer" href="${ref.url}">${monthlyRentReports.source} · ${ref.period} ↗</a>`;
+  if (compact) return `<div class="rentBenchmark"><div>${head}${unit}</div>
+    <div>${source}<span>区域均值 · 非小区样本</span></div></div>`;
+  const compare = ref.cityUnit ? `<span>全市 ¥${ref.cityUnit} /㎡·月</span>` : "";
+  const total = area > 0 && !(userIntent === "rent" && rentLayout === "room")
+    ? `${area}㎡ 约 ¥${fmt(Math.round(ref.value * area))}/月。` : "";
+  return `<section class="rentQuote" aria-label="区域住宅租金月报">
+    <div>${head}${source}</div><div>${unit}${compare}</div>
+    <small>${total}月报按住宅面积统计，未区分户型。${districtRentAnchor(monthlyRentReports, r) ? "缺少本小区整租时，可辅助校准估租。" : "仅供区域对照。"}</small></section>`;
+}
+
+const reportColumns = ["区域租金对照范围", "住宅平均月租(元/㎡)", "租金对照统计月", "对照来源", "对照月报链接", "对照月报核对日"];
+function rentReportFields(r) {
+  const ref = rentReportFor(monthlyRentReports, r);
+  return ref ? [ref.label, ref.value, ref.period, monthlyRentReports.source, ref.url, ref.checked] :
+    Array(reportColumns.length).fill("");
+}

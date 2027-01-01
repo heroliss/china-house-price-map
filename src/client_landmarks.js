@@ -1,7 +1,7 @@
 // The same category, glyph and colour are used in the map, the local search and home details.
 const scoutGroups = {
   all: ["综合", "compass", "#096a60"],
-  transit: ["交通", "metro", "#175cb7"],
+  transit: ["交通", "metro", "#3c33b6"],
   daily: ["购物", "bag", "#a54808"],
   study: ["教育", "book", "#6842b4"],
   care: ["医疗", "cross", "#ba2757"],
@@ -13,21 +13,27 @@ const scoutGroups = {
 const scoutPaths = {
   compass: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Zm-6-4-2 6-6 2 2-6Z",
   off: "M3 3l18 18M9 5.6C15 4 19 7 22 12l-2.6 3.5M6 6.5 2 12q6 9 15 5",
-  metro: "M4 18V6q0-3 3-3h10q3 0 3 3v12M8 15V7l4 5 4-5v8M6 21h12",
-  exit: "M10 4H4v16h6M8 12h13m-6-6 6 6-6 6",
+  metro: "M3 19V5h4l5 7.5L17 5h4v14h-4V11.5L12 19l-5-7.5V19Z",
+  exit: "M9 3H3v18h6M9 12h12m-6-6 6 6-6 6",
+  tram: "M6 2h12M12 2v4M5 8q0-2 2-2h10q2 0 2 2v9H5Zm0 4h14M9 17l-3 5m9-5 3 5M9 20h6",
   rail: "M5 6q0-3 4-3h6q4 0 4 3v9q0 2-2 2H7q-2 0-2-2Zm0 4h14M9 17l-4 5m10-5 4 5M9 14h.2M15 14h.2",
-  bus: "M4 7q0-3 3-3h10q3 0 3 3v11H4Zm0 5h16M8 15h.2m7.8 0h.2M7 18v3m10-3v3",
+  bus: "M3 6Q3 2 7 2h10q4 0 4 4v13h-2v3h-4v-3H9v3H5v-3H3ZM6 6v6h12V6ZM6 14v2.5h3V14Zm9 0v2.5h3V14Z",
+  coach: "M2 17V6h16l4 6v5h-2M2 17h2m5 0h6M3 12h18M9 6v6m6-6v6M9 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm11 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z",
   ferry: "M6 11V6h12v5M12 3v3M3 13l9-3 9 3-3 5M3 13l3 5M2 20q2 2 5 0t5 0 5 0 5 0",
   plane: "M2 13v-2l8-4V4q2-4 4 0v3l8 4v2l-8-1v5l2 3H8l2-3v-5Z",
-  cross: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z",
+  cross: "M8.5 2h7v6.5H22v7h-6.5V22h-7v-6.5H2v-7h6.5Z",
+  scope: "M6 3H3v6a5 5 0 0 0 10 0V3h-3M8 14v2a5.5 5.5 0 0 0 11 0v-3m3-3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
   pill: "m4 12 8-8a5.65 5.65 0 0 1 8 8l-8 8a5.65 5.65 0 0 1-8-8Zm4-4 8 8",
-  school: "m2 9 10-5 10 5-10 5ZM6 12v5q6 5 12 0v-5m4-3v7",
+  school: "M2 21h20M4 20V10l8-6 8 6v10M12 4V1h5M9 21v-7h6v7m-4-11h2",
+  cap: "m2 9 10-5 10 5-10 5ZM6 12v5q6 5 12 0v-5m4-3v7",
   children: "M21 13a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 12h.2m5.8 0h.2M9 16q3 3 6 0M12 4q-2 3 1 4",
   book: "M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2Zm9 2v14",
   basket: "M2 10h20l-3 10H5Zm4 0 4-6m8 6-4-6m-5 10 1 3m5-3-1 3",
   cart: "M2 4h3l3 12h11l3-9H6m3 13h.3m8 0h.3",
   bag: "M5 8h14l2 13H3Zm4 2V6a3 3 0 0 1 6 0v4",
+  store: "M3 8l2-5h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM5 11v10h14V11M9 20v-5h5v5",
   tree: "M12 2 5 11h3l-5 6h18l-5-6h3ZM12 17v5",
+  beach: "M2 9q6-13 18-1l2 4Zm10 2-2 8M2 20q2-2 5 0t5 0 5 0 5 0",
   waves: "M2 8q2-3 5 0t5 0 5 0 5 0M2 13q2-3 5 0t5 0 5 0 5 0M2 18q2-3 5 0t5 0 5 0 5 0",
   view: "M2 20 10 7l5 8 3-4 4 9ZM20 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
   museum: "M2 8l10-5 10 5ZM6 11v6m6-6v6m6-6v6M3 20h18",
@@ -38,17 +44,47 @@ const scoutPaths = {
   treatment: "M12 2q12 13 4 18a8 8 0 0 1-8 0Q0 15 12 2ZM9 15q1 2 3 2",
   quarry: "M2 19 8 6h5v5h5l4 8ZM2 22h20",
   power: "M14 2 4 14h7l-1 8 10-13h-7Z",
+  shed: "M2 21V9l10-6 10 6v12M7 21V11h10v10M8 15h8m-8 4h8",
+  zone: "M3 3h7v7H3ZM15 3h6v7h-6ZM3 15h7v6H3ZM15 15h6v6h-6Z",
+  yard: "M8 2 5 22M16 2l3 20M5 6h14M4 12h16M2 19h20",
   factory: "M3 20V4h4l1 8 6-4v5l7-5v12ZM8 17h1m4 0h1m3 0h1",
 };
 
-function scoutIcon(icon, size = 16) {
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${scoutPaths[icon] || scoutPaths.compass}"/></svg>`;
+const scoutBacks = {
+  round: "M12 0a12 12 0 1 0-24 0 12 12 0 0 0 24 0Z",
+  square: "M-7-12H7Q12-12 12-7V7Q12 12 7 12H-7Q-12 12-12 7V-7Q-12-12-7-12Z",
+  hex: "M-1-12Q0-12.5 1-12L10-7Q11-6 11-5V5Q11 6 10 7L1 12Q0 12.5-1 12L-10 7Q-11 6-11 5V-5Q-11-6-10-7Z",
+  diamond: "M-2-12Q0-14 2-12L12-2Q14 0 12 2L2 12Q0 14-2 12L-12 2Q-14 0-12-2Z",
+};
+
+function scoutPath(icon) {
+  const solid = ["metro", "cross", "bus", "power"].includes(icon);
+  const stroke = icon === "exit" ? 3.3 : 2.35;
+  const attrs = solid ? 'fill="currentColor" fill-rule="evenodd" stroke="none"' :
+    `fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round"`;
+  return `<path ${attrs} d="${scoutPaths[icon] || scoutPaths.compass}"/>`;
 }
+
+function scoutIcon(icon, size = 16) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${scoutPath(icon)}</svg>`;
+}
+
+// A symbol uses identical geometry on the map, in the key and beside a result.
+// The halo is sized in label units, independently of geographic zoom.
+function scoutSymbol(st, radius, onMap) {
+  const back = scoutBacks[st.shape];
+  const halo = onMap ? 'class="microPoiMedallion"' : "";
+  const scale = st.icon === "metro" ? .81 : st.shape === "diamond" ? .65 : .73;
+  const pictogram = `<g color="#fff" transform="scale(${scale}) translate(-12 -12)">${scoutPath(st.icon)}</g>`;
+  return `<g transform="scale(${(radius / 12).toFixed(3)})" pointer-events="none"><path ${halo} d="${back}" fill="${st.color}"/>${pictogram}</g>`;
+}
+
 function scoutBadge(kind) {
   const st = osmCatalog[kind];
   if (!st?.group) return "";
-  return `<i class="scoutGlyph ${st.group}" style="--glyph:${scoutGroups[st.group][2]}">${scoutIcon(st.icon, 14)}</i>`;
+  return `<i class="scoutGlyph kindGlyph" data-kind="${kind}" aria-hidden="true"><svg viewBox="-13 -13 26 26" width="22" height="22">${scoutSymbol(st, 12, false)}</svg></i>`;
 }
+
 function scoutAdvice(kind) {
   const group = osmCatalog[kind]?.group || kind;
   if (group === "environment") return "用地或设施位置仅供实地核实。噪声、气味和排放情况需另查监测记录。";
@@ -115,6 +151,8 @@ function renderScoutMarkers(vb, placed, factor) {
   queues.sort((a, b) => priority(b[0]) - priority(a[0]));
   const max = Math.min(Math.max(...queues.map(q => q.length)), cap * 12);
   const pad = getLabelCollisionPad(focused ? 2 : 5.5);
+  const leftEdge = state.x + vb.minX * scale, rightEdge = state.x + vb.maxX * scale;
+  const namedStops = new Map();
   for (let i = 0; i < max && parts.length < cap; i++) {
     for (const queue of queues) {
       const p = queue[i];
@@ -122,19 +160,33 @@ function renderScoutMarkers(vb, placed, factor) {
       const st = p.st;
       const s = getLabelSMul("poi", { kind: p.kind }) * (focused ? 1.06 : 1);
       const x = state.x + p.pt.x * scale, y = state.y + p.pt.y * scale;
-      const r = focused ? 9.6 : 8.5;
+      const r = (focused ? 9.6 : 8.5) + (p.kind === "subway" ? 1.6 : p.kind === "exit" ? -.6 : 0);
       const box = { minX: x - r * s - pad, maxX: x + r * s + pad, minY: y - r * s - pad, maxY: y + r * s + pad };
-      if (placed.some(b => intersects(b, box))) continue;
+      // The selected kind takes precedence at its actual location. When an
+      // exit is within a few pixels of a station, hide the covered dot for
+      // this frame only. Never let optional text hide a second station.
+      const blocks = b => !b.metroDot || b.metroDot !== p.mKey;
+      if (placed.some(b => !(scoutKind && b.metroDot) && blocks(b) && intersects(b, box))) continue;
+      if (scoutKind || p.mKey) {
+        for (const b of placed) {
+          if (b.metroDot && intersects(b, box)) b.covered = true;
+        }
+      }
       const name = p.anonymous || (p.kind === "exit" && p.name === st.label) ? "" :
         formatSmartBadgeName(focused ? facilityName(p) : p.name, focused ? 26 : 18);
       const w = name ? Math.ceil(measureSvgTextPx(name, 10.4, 700)) + 5 : 0;
       let side = 0;
-      if (w && (focused || i < 8 || scale >= 640)) {
+      // Keep both directions of a bus stop on the map without duplicating
+      // a long caption a few pixels away. The accessible name stays intact.
+      const stop = p.kind === "bus" && name && (p.name || name);
+      const duplicate = stop && namedStops.get(stop)?.some(pt => Math.hypot(pt.x - x, pt.y - y) <= 125 * s);
+      if (w && !duplicate && (focused || i < 8 || scale >= 640)) {
         for (const dir of [1, -1]) {
           const wider = { ...box };
           if (dir === 1) wider.maxX += w * s;
           else wider.minX -= w * s;
-          if (!placed.some(b => intersects(b, wider))) {
+          if (wider.minX < leftEdge || wider.maxX > rightEdge) continue;
+          if (!placed.some(b => !b.covered && blocks(b) && intersects(b, wider))) {
             Object.assign(box, wider);
             side = dir;
             break;
@@ -142,14 +194,14 @@ function renderScoutMarkers(vb, placed, factor) {
         }
       }
       placed.push(box);
-      const color = scoutGroups[st.group][2];
-      const glyph = st.group === "environment"
-        ? `<rect class="microPoiMedallion" x="${-r}" y="${-r}" width="${2*r}" height="${2*r}" rx="3.2" fill="${color}"/>`
-        : `<circle class="microPoiMedallion" r="${r}" fill="${color}"/>`;
+      if (stop && side) {
+        if (!namedStops.has(stop)) namedStops.set(stop, []);
+        namedStops.get(stop).push({ x, y });
+      }
+      const symbol = scoutSymbol(st, r, true);
       const label = side ? `<text class="microPoiTxt" x="${(r + 3) * side}" y="3.6" text-anchor="${side === 1 ? "start" : "end"}">${escapeHtml(name)}</text>` : "";
-      const icon = `<g transform="scale(${r/16}) translate(-12 -12)" pointer-events="none"><path d="${scoutPaths[st.icon]}" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`;
       const left = -r - (side < 0 ? w : 0);
-      parts.push(`<g class="microPoiNode" data-kind="${p.kind}" data-poikey="${escapeHtml(p.key)}" transform="translate(${p.pt.x.toFixed(5)} ${p.pt.y.toFixed(5)}) scale(${(s / scale).toFixed(7)})"><rect class="microPoiBg" x="${left}" y="${-r}" width="${r*2+(side ? w : 0)}" height="${r*2}" rx="${r}"/>${glyph}${icon}${label}</g>`);
+      parts.push(`<g class="microPoiNode" aria-label="${escapeHtml(st.label + (name ? " · " + name : ""))}" role="img" data-kind="${p.kind}" data-poikey="${escapeHtml(p.key)}" transform="translate(${p.pt.x.toFixed(5)} ${p.pt.y.toFixed(5)}) scale(${(s / scale).toFixed(7)})"><rect class="microPoiBg" x="${left}" y="${-r}" width="${r*2+(side ? w : 0)}" height="${r*2}" rx="${r}"/>${symbol}${label}</g>`);
       renderedPoisByKey.set(p.key, p);
     }
   }

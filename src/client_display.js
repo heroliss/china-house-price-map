@@ -211,6 +211,7 @@ function refreshAllMapLabelsOnly() {
   syncScoutVisibility();
   prepareEstateMarkers();
   const sharedPlacedBoxes = reservedMapBoxes();
+  const metro = prepareMetroNetwork(sharedPlacedBoxes);
   renderEstateMarkers(sharedPlacedBoxes);
   if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
   renderContextView();
@@ -219,9 +220,9 @@ function refreshAllMapLabelsOnly() {
   updateCoverageStatus();
   refreshFeatureHomes();
   refreshScoutPanel();
-  if (state.scale >= 150) renderMetroNetwork(sharedPlacedBoxes);
+  if (state.scale >= 150) renderMetroNetwork(metro);
   updateVisibleLabels(sharedPlacedBoxes);
-  if (state.scale < 150) renderMetroNetwork(sharedPlacedBoxes);
+  if (state.scale < 150) renderMetroNetwork(metro);
   if (lastTooltipRenderCtx?.type === "metro" || lastTooltipRenderCtx?.type === "poi") refreshOpenTooltipIfAny();
   if (commuteActive) renderCommuteOverlay();
 }

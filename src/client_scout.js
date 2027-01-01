@@ -23,7 +23,11 @@ function setScoutOpen(open, { refreshLabels = true } = {}) {
   }
   scoutToggle.setAttribute("aria-expanded", String(open));
   scoutPanel.hidden = !open;
-  if (open) { scoutPanel.scrollTop = 0; syncScoutVisibility(); refreshScoutPanel(); }
+  if (open) {
+    scoutPanel.scrollTop = 0;
+    syncScoutVisibility();
+    refreshScoutPanel();
+  } else syncScoutQuick();
   if (refreshLabels) scheduleLabelRefreshOnly();
 }
 function handleScoutEscape() {
@@ -87,6 +91,7 @@ function syncScoutVisibility() {
   const label = scoutKind ? ruleLabel(scoutKind) : scoutGroup === "all" ? "选房周边" :
     scoutGroup === "none" ? "周边已隐藏" : scoutGroups[scoutGroup][0];
   scoutNode("scoutLabel").textContent = label;
+  syncScoutQuick();
   scoutToggle.classList.toggle("filtered", !on && scoutGroup !== "all" && scoutGroup !== "none");
   if (!scoutPanel.hidden || !featureInfo.hidden) {
     const { width, height: mapHeight } = viewMetrics().rect;
@@ -140,7 +145,7 @@ function updateCoverageStatus() {
   if (!coverageOn()) return;
   const vb = visibleContentBounds();
   const inside = p => p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
-  let land = 0, buildings = 0, samples = 0, estimates = 0, regional = 0, published = 0;
+  let land = 0, buildings = 0, samples = 0, estimates = 0, regional = 0, published = 0, withheld = 0;
   for (const c of visibleContext.values()) {
     if (!inside(c.cPt)) continue;
     if (estateByOsm.has(c.osmId)) published++;
@@ -150,12 +155,16 @@ function updateCoverageStatus() {
   // Count polygon anchors, not distinct item names, ranking entries or hidden map labels.
   for (const c of renderedCompoundsByKey.values()) {
     if (!inside(c.cPt) || !parcelShown(c)) continue;
-    if (c.isMatched) samples++;
-    else if (c.regional) regional++;
+    if (homeIsSample(c)) samples++;
+    else if (homeIsRegional(c)) regional++;
     else if (c.unitPrice > 0) estimates++;
     else if (c.publicRef) published++;
+    else if (c.noEstimate) withheld++;
     else land++;
   }
+  scoutNode("coverageWithheld").textContent = withheld.toLocaleString("zh-CN");
+  scoutNode("coverageWithheld").parentElement.hidden = !withheld;
+  scoutNode("coverageLabel").textContent = rentMap() ? "整租报价" : "成交或报价";
   scoutNode("coverageSample").textContent = samples.toLocaleString("zh-CN");
   scoutNode("coverageEst").textContent = layerPrefs.estimates ? estimates.toLocaleString("zh-CN") : "已隐藏";
   scoutNode("coverageRegional").textContent = layerPrefs.estimates && layerPrefs.regional ? regional.toLocaleString("zh-CN") : "已隐藏";
@@ -170,9 +179,10 @@ function updateCoverageStatus() {
 // visible tile IDs did not change. Refresh the hint without recounting paths.
 function updateCoverageHint() {
   if (!coverageOn()) return;
-  const busy = contextView.pending || osmLoading || (estateMapKey && estateLoading);
+  const busy = contextView.pending || osmLoading || (estateMapKey && estateLoading) || marketBusy();
   let hint = "按视野内代表点计数，空白处可能漏标";
   if (busy) hint = "正在更新…";
+  else if (marketOffline()) hint = "部分小区样本未加载，可在小区列表中重试";
   else if (contextView.failed || osmUnavailable) hint = "部分数据加载失败，可点上方重试";
   else if (contextView.incomplete || (estateMapKey && (!estateStats || estatePartial))) hint = "部分记录暂缺，计数可能偏少";
   else if (osmPartial || contextView.partial) hint = "当前范围仅显示部分数据，请放大查看";
@@ -207,6 +217,47 @@ function setScoutFilter(group, kind = "") {
 function formatScoutDistance(m) {
   return m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km";
 }
+function updateScoutKey(options, counts) {
+  const key = scoutNode("scoutKey");
+  key.hidden = !options.length || scoutGroup === "all";
+  if (key.hidden) return;
+  // Stable order and focus when panning. Keep the complete list in the select.
+  if (key.dataset.symbolGroup !== scoutGroup) {
+    key.dataset.symbolGroup = scoutGroup;
+    key.innerHTML = options.map(([kind, st]) =>
+      `<button type="button" data-symbol="${kind}">${scoutBadge(kind)}<span>${st.short}</span></button>`).join("");
+  }
+  for (const b of key.children) {
+    const kind = b.dataset.symbol, n = counts.get(kind) || 0;
+    const active = kind === scoutKind;
+    b.hidden = !n && !active;
+    const text = `${osmCatalog[kind].label} · ${n} 处，${active ? "再次点击显示整组" : "点击只看这类"}`;
+    b.title = text;
+    b.setAttribute("aria-label", text);
+    b.setAttribute("aria-pressed", String(active));
+  }
+  key.hidden = !key.querySelector("button:not([hidden])");
+}
+
+// Keep one set of keys, in the panel or on the map. Move them before
+// reserving label space so the first closed frame is already readable.
+function syncScoutQuick() {
+  const strip = scoutNode("scoutQuick"), key = scoutNode("scoutKey");
+  const enabled = !scoutAnchor.hidden && scoutPanel.hidden && featureInfo.hidden &&
+    !coverageOn() && !pickingSite && scoutGroup !== "all" && scoutGroup !== "none" &&
+    !lineKind(scoutKind) && isLabelCatVisible("poi") && viewMetrics().rect.height >= 320;
+  if (!enabled) {
+    strip.hidden = true;
+    if (key.parentNode === strip) scoutNode("distanceChips").before(key);
+    return;
+  }
+  const { counts } = scoutInView(visibleContentBounds());
+  updateScoutKey(Object.entries(osmCatalog).filter(([, st]) => st.group === scoutGroup), counts);
+  if (key.parentNode !== strip) strip.prepend(key);
+  strip.hidden = key.hidden;
+  strip.classList.toggle("manySymbols", key.querySelectorAll("button:not([hidden])").length > 5);
+}
+
 function refreshScoutPanel() {
   if (scoutAnchor.hidden || scoutPanel.hidden) return;
   const { counts, points } = scoutInView(visibleContentBounds());
@@ -219,6 +270,7 @@ function refreshScoutPanel() {
   scoutSelect.hidden = scoutGroup === "none";
   const options = Object.entries(osmCatalog).filter(([, st]) =>
     st.group && (scoutGroup === "all" || st.group === scoutGroup));
+  updateScoutKey(options, counts);
   const targets = Object.entries(lineTargets).filter(([, t]) => scoutGroup === "all" ||
     scoutGroup === lineGroup(t.family) || (scoutGroup === "transit" && !waterLine(t.family)));
   const lineOptions = targets.map(([k, t]) => `<option value="${k}">${t.label}</option>`).join("");
@@ -286,14 +338,15 @@ function inspectMapFeature(item, fromList = false, via = null) {
   if (reference) return openEstates(reference.key, reference);
   const [lon, lat] = shape ? item.center : [item.lon, item.lat];
   const pt = shape ? item.cPt : item.pt || projectLonLat(lon, lat);
-  const type = item.line ? item.type : shape ? (item.layer === "land" ? "无价住宅用地" : "独立住宅楼栋") : osmCatalog[item.kind].label;
+  const type = item.noEstimate || (item.line ? item.type : shape ? (item.layer === "land" ? "无价住宅用地" : "独立住宅楼栋") : osmCatalog[item.kind].label);
   inspectedFeature = { pt, lon, lat, id: item.osmId, key: item.key, type: item.layer };
   const date = (item.network ? metroNetworkCache?.updatedAt : osmIndex?.timestamp)?.slice(0, 10);
   scoutNode("featureType").innerHTML = (shape ? "" : item.line ? lineBadge(item.family) : scoutBadge(item.kind)) + type +
     (item.network ? " · 轨道站点" : "") + (date && (shape || item.ref || item.network) ? " · " + escapeHtml(date) : "");
   const title = facilityName(item);
   scoutNode("featureTitle").textContent = title && title !== type ? title : shape ? "未收录独立价格" : item.anonymous ? "名称待补充" : title;
-  scoutNode("featureSummary").textContent = shape ?
+  scoutNode("featureSummary").textContent = item.noEstimate ?
+    "名称疑似" + item.noEstimate + "，缺少独立报价。为避免误导，不用周边商品房价格估算。请核对实际用途与楼栋归属。" : shape ?
     (item.layer === "land" ? "此处有住宅用地记录，缺少可匹配的名称或适用边界。仅显示轮廓，不计入房价。" :
       "此楼栋的代表点在已收录的住宅用地之外。尚不能确定小区归属，不计入房价。") :
     item.line ? lineAdvice(item.family) :
@@ -325,6 +378,14 @@ function initScoutControls() {
   groups.onclick = event => {
     const group = event.target.closest("[data-group]")?.dataset.group;
     if (group) setScoutFilter(group);
+  };
+  scoutNode("scoutAll").onclick = () => {
+    setScoutFilter("all");
+    scoutToggle.focus({ preventScroll: true });
+  };
+  scoutNode("scoutKey").onclick = event => {
+    const kind = event.target.closest("[data-symbol]")?.dataset.symbol;
+    if (kind) setScoutFilter(scoutGroup, kind === scoutKind ? "" : kind);
   };
   scoutSelect.onchange = () => {
     const kind = scoutSelect.value;
@@ -359,7 +420,9 @@ function initScoutControls() {
     focusLonLat(record.lon, record.lat, Math.max(state.scale, 860), true);
   };
   document.addEventListener("pointerdown", event => {
-    if (event.target.closest("#scoutAnchor")) return;
+    // The share dialog belongs to this panel but is rendered outside it.
+    // Closing it should restore focus to the button that opened it.
+    if (event.target.closest("#scoutAnchor, #viewShareDialog")) return;
     if (!scoutPanel.hidden) setScoutOpen(false);
     if (!featureInfo.hidden && !event.target.closest("#map, #featureInfo")) {
       closeFeature();

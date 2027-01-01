@@ -114,8 +114,9 @@ function initShell() {
     };
   }
   document.addEventListener("click", e => {
-    if (!e.target.closest("[data-estimate-report]")) return;
-    const report = document.getElementById("estimateReport");
+    const index = e.target.closest("[data-market-index]");
+    if (!index && !e.target.closest("[data-estimate-report]")) return;
+    const report = document.getElementById(index ? "marketIndex" : "estimateReport");
     if (!report) return;
     closeAllPopovers();
     guide.showModal();

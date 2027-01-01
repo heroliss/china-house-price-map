@@ -24,6 +24,7 @@ function layerCache(root, requested) {
   const outputs = ["data/osm/places.json", "data/osm/home-centers.json",
     ...PROVINCES.map(([, code]) => "data/layers/province-" + code + ".json")];
   const inputs = [
+    "scripts/lib/shenzhen-aliases.json",
     "generate_china_map.js", "osm_dongguan_boundaries.json", "osm_zhongshan_boundaries.json",
     ...files("src", /^(?!client_).*\.js$/), ...files("scripts/lib", /\.js$/),
     ...files("data", /\.json$/), ...files("data/geo", /\.json$/, true),

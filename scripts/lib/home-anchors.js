@@ -3,7 +3,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { BUILTIN_CITY_CODES, PREWARM_CITIES } = require("./cities");
-const { normalizeCommName } = require("../../src/community_math");
+const { normalizeCommName, reviewedHomeName } = require("../../src/community_math");
+const homeSections = new Map(require("./shenzhen-aliases.json")
+  .filter(a => a.base).map(({ id, base, name }) => [id, { base, name }]));
 const { wgs84ToGcj02Coord } = require("../../src/xiaoqu_parser");
 const { parseSvgPathRings, pointInRings2D } = require("../../src/map_geometry");
 
@@ -47,7 +49,7 @@ function locateHomeCenters(root, projection, market, layers, snapshots) {
     for (const [norm, entries] of names) {
       const points = insideHomes(candidates.get(norm), geo);
       if (!points.length) continue;
-      for (const p of points) matches.add(p.row);
+      for (const p of points) matches.add(p.original);
       groups.push({ sk: r.sk, price: r.price, name: norm, entries: [...entries.values()], points });
     }
   }
@@ -65,13 +67,17 @@ function findCandidateHomes(root, projection, named, normalize = normalizeCommNa
   const index = load("index");
   const candidates = new Map();
   for (let i = 0; i < index.nameGroups; i++) {
-    for (const row of load("names-" + i)) {
-      const norm = normalize(row[2]);
+    for (const original of load("names-" + i)) {
+      const name = reviewedHomeName(homeSections, original[2], original[3]);
+      const norm = normalize(name);
       if (!named.has(norm)) continue;
+      // OSM-only exports must keep the source row byte-for-byte. Use a
+      // separate name only in the reviewed district matching database.
+      const row = name === original[2] ? original : [original[0], original[1], name, original[3]];
       const [lon, lat] = wgs84ToGcj02Coord(row[0] / 1e5, row[1] / 1e5);
       const [x, y] = projection.project([lon, lat]);
       if (!candidates.has(norm)) candidates.set(norm, []);
-      candidates.get(norm).push({ x, y, lon, lat, row });
+      candidates.get(norm).push({ x, y, lon, lat, row, original });
     }
   }
   return candidates;
@@ -85,4 +91,4 @@ function buildHomeCenters(root, projection, market, layers) {
   console.log("Indexed", centers.homes.length, "residential anchors for district name checks");
   return located;
 }
-module.exports = { namesByDistrict, locateHomeCenters, buildHomeCenters, insideHomes, findCandidateHomes };
+module.exports = { homeSections, namesByDistrict, locateHomeCenters, buildHomeCenters, insideHomes, findCandidateHomes };

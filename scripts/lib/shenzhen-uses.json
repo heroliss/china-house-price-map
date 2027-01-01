@@ -1,0 +1,286 @@
+[
+  {
+    "district": "南山",
+    "sites": {
+      "前海湾花园一期": 638899230,
+      "前海湾花园二期": 638899231,
+      "前海湾花园三期": 638899233,
+      "前海湾花园四期": 638899234
+    },
+    "reference": {
+      "kind": "企业租约",
+      "note": "2026 年员工宿舍合同中，赤湾集装箱码头承租 16 套，88.2 元/㎡·月。招商物管承租 20 套，90 或 95 元/㎡·月。合同未注明对应分期，不能当作本期均价或个人可租价。",
+      "source": "招商局港口 · 港交所公告",
+      "url": "https://www.hkexnews.hk/listedco/listconews/sehk/2025/1222/2025122200759_c.pdf#page=16"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "壹间公寓·槟榔园": 513502371
+    },
+    "reference": {
+      "kind": "集中租赁",
+      "note": "据运营方披露，壹间槟榔园 2026 年 6 月开业的第五批改造房源租金单价达 173 元/㎡·月。仅限该批次，不代表整个小区的均价或目前对外报价。",
+      "source": "招商蛇口 · 发行文件第 134 页",
+      "url": "https://static.cninfo.com.cn/finalpage/2026-11-20/1225681806.PDF#page=134"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "太子湾·瑞玺": 1215840996
+    },
+    "reference": {
+      "kind": "公寓与商业",
+      "note": "开发商 2026 年半年报将太子湾瑞玺大厦列为公寓、商业。看房前请逐套确认登记用途及交易条件。",
+      "source": "招商蛇口 · 半年报",
+      "url": "https://disc.static.szse.cn/disc/disk03/finalpage/2026-08-29/179a29bb-7cfc-4110-86e3-25798d23e8c7.pdf#page=19"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "太子湾·湾玺": 1394083778
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "平台在本项目中标有商住公寓。请先核对楼栋及具体房源用途，再与普通住宅比较。",
+      "source": "房天下 · 项目资料",
+      "url": "https://www.fang.com/xiaoqu/sz-2810137550/"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "太子湾·豫玺": 1389723648
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目资料列有办公、商业及会议厅等房源。需逐套核实用途，不能将整个地块视为商品住宅。",
+      "source": "好房网 · 项目资料",
+      "url": "https://haofangwang.com/house/new/62d00c9f-248d-87aa-93cd-39feb81c390f"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "招商云滨汇": 1389723653
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目页面列有写字楼和商铺。优先核实具体楼栋用途和居住条件。",
+      "source": "房天下 · 项目资料",
+      "url": "https://sz.newhouse.fang.com/loupan/2810209716/housedetail.htm"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "万科蛇口公馆": 903452928
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目资料列有约 30–53㎡ 的公寓及约 101–125㎡ 的住宅。小户型和大户型可能来自不同物业，不能只按单价比较。",
+      "source": "深圳房地产信息网",
+      "url": "https://bol.szhome.com/housedetail/6117.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "招商前海·领尚公馆": 1243957764
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目资料中有商业住宅、商业和写字楼。请结合楼栋、面积及登记用途核对报价。",
+      "source": "深圳房地产信息网",
+      "url": "https://bol.szhome.com/housedetail/5174.html"
+    }
+  },
+  {
+    "district": "福田",
+    "sites": {
+      "安峦公馆": 1244599913
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目资料区分 A、B 座住宅，C 座公寓及 D、E、F 座别墅。请按楼栋和用途比较价格。",
+      "source": "深圳房地产信息网",
+      "url": "https://bol.szhome.com/house/5034.htm"
+    }
+  },
+  {
+    "district": "坪山",
+    "sites": {
+      "深城投·中心公馆": 801554121
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目资料同时列有 25–45㎡ 的公寓和面积更大的住宅。请按用途和面积分开比较。",
+      "source": "深圳房地产信息网",
+      "url": "https://bol.szhome.com/house/5240.htm"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "金地国际公寓": 916419696
+    },
+    "reference": {
+      "kind": "用途核查",
+      "note": "项目资料标有商业住宅等类型。请以具体房源登记用途为准，核对水电收费及交易条件。",
+      "source": "深圳房地产信息网",
+      "url": "https://bol.szhome.com/housedetail/4591.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "佳兆业·前海广场": 380103117
+    },
+    "parts": [
+      "佳兆业前海广场一期",
+      "佳兆业前海广场二期"
+    ],
+    "reference": {
+      "kind": "分期成交",
+      "note": "一期有住宅，二期项目资料列有办公及公寓。成交记录没有逐套说明登记用途，不能直接比较两期价格。",
+      "source": "二期项目资料",
+      "url": "https://bol.szhome.com/house/5857.htm"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "招东小区": 539914029
+    },
+    "parts": [
+      "招东小区一期",
+      "招东小区（二期）"
+    ],
+    "reference": {
+      "kind": "分期成交",
+      "note": "公开小区名单使用招东小区总名，成交样本标注到一期或二期。请核对实际楼栋。",
+      "source": "深圳市水务局",
+      "url": "https://swj.sz.gov.cn/ztzl/ndmsss/yzyysrh/gzmd/content/post_2923338.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "南油生活区": 942307431
+    },
+    "parts": [
+      "南油生活A区",
+      "南油生活B区"
+    ],
+    "reference": {
+      "kind": "分期成交",
+      "note": "成交按 A、B 区记录。两区的样本面积相差较大，定位前先核对分区。",
+      "source": "市文广旅体局 · A 区位置",
+      "url": "https://wtl.sz.gov.cn/ggfw/whl/zztsgylb/content/post_10647551.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "双玺花园": 543176193
+    },
+    "parts": [
+      "海上世界双玺",
+      "双玺时光道"
+    ],
+    "reference": {
+      "kind": "分期成交",
+      "note": "时光道是海上世界双玺花园三期。另一组成交仅注明项目总名，无法确认分期，也不能排除记录重合。",
+      "source": "三期项目资料",
+      "url": "https://bol.szhome.com/house/4168.htm"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "北头新村": 1350941189
+    },
+    "reference": {
+      "kind": "城市更新",
+      "note": "2026 年 6 月北头村城市更新单元一期征收决定涉及北头新村内的特定房屋。请按最新公告核对所在楼栋、交房和可租期限。公开地块与征收范围并不等同。",
+      "source": "南山区政府 · 征收决定",
+      "url": "https://www.szns.gov.cn/sz/tzgg/content/post_12837720.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "北头村": 653862060
+    },
+    "reference": {
+      "kind": "城市更新",
+      "note": "2026 年 6 月北头村城市更新单元一期征收决定列出旧村内的特定房屋。请查房屋是否在范围内，核实可租期限和周围施工。公告不适用于整个地块。",
+      "source": "南山区政府 · 征收决定",
+      "url": "https://www.szns.gov.cn/ztzl/slh/tzgg/content/post_12837681.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "围仔东": 1498951950,
+      "围仔西": 1498951949
+    },
+    "reference": {
+      "kind": "城中村核对",
+      "note": "蛇口街道将围仔村列入城中村治理项目。东、西两片分别核对挂牌，同村房屋的户型、计租面积和水电费用可能差别很大。请核对具体房屋的用途和出租条件。",
+      "source": "南山区蛇口街道",
+      "url": "https://www.szns.gov.cn/xxgk/qzfxxgkml/ghjh/ndgzjhjzj/content/post_8649911.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "横龙岗村": 1433239257
+    },
+    "reference": {
+      "kind": "城中村核对",
+      "note": "南山街道海德二道北侧的横龙岗村曾纳入城中村综合整治。请按楼栋核对房屋性质、计租面积、水电费用和实际可租期限。",
+      "source": "深圳新闻网 · 南山区整治报道",
+      "url": "https://www.sznews.com/news/content/mb/2019-12/18/content_22713411.htm"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "泰格公寓": 620827416
+    },
+    "reference": {
+      "kind": "服务公寓",
+      "note": "运营方将深圳泰格列为服务公寓。月租可能包含服务费，核对租期、能源费和清洁等条款后再和普通整租比较。",
+      "source": "招商壹棠 · 深圳泰格",
+      "url": "https://cm.aden1872.com/en/taige.html"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "美伦公寓": 1315046002
+    },
+    "reference": {
+      "kind": "服务公寓",
+      "note": "招商美伦公寓项目资料列有酒店和服务式公寓，需按具体楼栋确认用途、租期和收费口径。",
+      "source": "深圳房地产信息网 · 项目资料",
+      "url": "https://bol.szhome.com/house/2364.htm"
+    }
+  },
+  {
+    "district": "南山",
+    "sites": {
+      "招商望海玥家园": 1281253368
+    },
+    "reference": {
+      "kind": "新房备案",
+      "note": "房天下 2026 年 8 月 10 日报道，望海玥当批 39 套新房住宅备案均价约 119,703 元/㎡。备案价仅供核对该批新房，不计作成交价或二手挂牌。",
+      "source": "房天下 · 新房取证报道",
+      "url": "https://sz.newhouse.fang.com/2026-08-10/54980545.htm"
+    }
+  }
+]

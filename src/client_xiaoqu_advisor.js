@@ -13,7 +13,7 @@ function refreshSelectedParcel() {
   if (!latest?.dist || latest.dist.id !== activeId || latest === previous) return;
   selectedMicroCompound = latest;
   const matched = latest.matchedItem;
-  if (previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
+  if (previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
       matched?.id === previous.matchedItem?.id && latest.plateName === previous.plateName &&
       previous.evidence?.samples === latest.evidence?.samples &&
       previous.evidence?.boards === latest.evidence?.boards) return;
@@ -36,16 +36,19 @@ function renderFocusedCommunity(r) {
   if (!mount || activeId !== r.id) return;
   const detail = selectedCommunityDetail?.regionId === r.id ? selectedCommunityDetail : null;
   const comp = selectedMicroCompound?.dist?.id === r.id ? selectedMicroCompound : null;
-  const provenance = comp?.isMatched
+  const provenance = comp?.matchedItem
     ? '<div class="metricBasis">按名称匹配平台样本。已知所属区县的样本限同区匹配，请核对地址和分期。</div>' : "";
-  let html = detail ? renderCommunitySpecCardHtml(detail, detail.platePrice)
+  let html = detail ? renderCommunitySpecCardHtml(detail, detail.platePrice, comp)
     : comp ? renderMicroCompoundCardHtml(comp, r) : "";
   if (loadingCommunityId && !html) html = '<p class="filterHelp">正在读取小区资料…</p>';
   const source = Number.isSafeInteger(comp?.osmId) ? `<a class="parcelCredit" href="${AtlasOsm.sourceUrl(comp.osmId)}" target="_blank" rel="noopener noreferrer">查看 OpenStreetMap 地块 ↗</a>` : "";
   const quote = !detail?.isXf && r.rentGuide?.matches?.find(row =>
     row[1] === (comp?.name || detail?.name) && (!detail?.name || row[1] === detail.name));
+  const previous = mount.querySelector(".nearHomes");
   mount.innerHTML = (html && !loadingCommunityId ? homeCompareActions(r) : "") +
     html + provenance + rentReferenceHtml(quote) + source;
+  const current = mount.querySelector(".nearHomes");
+  if (previous && current && previous.dataset.homeId === current.dataset.homeId) current.open = previous.open;
 }
 
 async function inspectCommunityItem(r, dp, item, fly = true, parcel = null) {
@@ -91,14 +94,15 @@ function onTapCommunityPin(xqId, xqC = "") {
   if (found) inspectCommunityItem(targetDist, dp, found, false);
 }
 
-function onTapResidentialCompound(compKey) {
+function onTapResidentialCompound(compKey, { signed = false } = {}) {
   const comp = renderedCompoundsByKey.get(compKey);
   if (!comp) return;
   if (comp.publicRef && !comp.isMatched) return openEstates(comp.publicRef.key, comp.publicRef);
-  if (!comp.dist || !(comp.unitPrice > 0)) {
+  if (!comp.dist || (!homeHasPrice(comp) && !comp.market?.program && !comp.market?.usage && !comp.market?.village && !comp.market?.layouts && !comp.market?.rent && !comp.market?.guide && !comp.market?.ijRents)) {
     inspectMapFeature({ ...comp, layer: "land" });
     return;
   }
+  comp.revealSigned = signed;
   const r = comp.dist;
   if (!r) return;
   if (comp.plateIdx >= 0 && typeof selectStreetPlate === "function") {
@@ -175,7 +179,8 @@ for (const layer of [microFootprintLayer, compoundLabelLayer]) {
           plateName: comp.plateName,
           lng: comp.center[0],
           lat: comp.center[1],
-          isMatched: comp.isMatched, evidence: comp.evidence, publicRef: comp.publicRef,
+          isMatched: comp.isMatched, yieldHint: comp.yieldHint, evidence: comp.evidence, publicRef: comp.publicRef,
+          market: comp.market, priceSource: comp.priceSource, fangQuote: comp.fangQuote,
         });
       });
     }
@@ -264,20 +269,67 @@ document.querySelector(".sideScroll").addEventListener("click", event => {
   if (window.innerWidth <= 900) mapShell.scrollIntoView({ block: "start" });
 });
 
-function communityBudget(price, yieldRate) {
-  if (!(price > 0)) return "";
+function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, report = "" }) {
+  const m = comp?.market;
+  const isLease = rentMap(), offer = isLease && rentalOffer(m);
+  const estimate = isLease ? !offer : comp && !comp.isMatched;
+  let amount = price, note = caption, tag = label;
+  if (isLease) {
+    const layout = RENT_LAYOUTS[rentLayout];
+    amount = monthlyForHome(price, r, yieldRate, m);
+    tag = !offer ? "月租估算" : monthlyQuote(m) ? "同室数挂牌" : "挂牌折算";
+    if (offer) {
+      const n = offer.count;
+      const type = monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : "整租";
+      const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
+      note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
+    } else if (homeRentEstimate(m)) {
+      note = `${layout.short} · ${layout.eqSqm}㎡ · 估算 · ${rentEstimateBasis(m.rentEstimate)}`;
+    } else {
+      note = layout.short + " · " + layout.eqSqm + "㎡ 等效面积 · " +
+        (rentLayout === "room" ? "单间按租售比估算" : "缺少可折算的整租报价，按租售比估算");
+    }
+  }
+  if (!(amount > 0) && (m?.usage || m?.program || m?.village)) {
+    tag = m.usage?.kind || m.program?.kind || "城中村私宅";
+    note = !isLease && m.partSales ? "详见下方分期数据。请先确认楼栋所属分期，再对照成交价。" : m.usage ? "当前口径没有可用报价，请核对项目资料。" : "不按附近商品住房推算。下列资料仅供核对原公告或历史参考价。";
+  }
+  const display = amount > 0 ? (estimate || (isLease && !monthlyQuote(m)) ? "≈ " : "") +
+    (isLease ? "¥" : "") + fmt(amount) + (isLease ? "<small>/月</small>" : "<small>元/㎡</small>") : !isLease && m?.partSales ? m.partSales.length + " 组成交记录" : "暂无报价";
+  return `<div class="homePrice">
+    <div class="homeTitle"><strong>${escapeHtml(name)}</strong><span class="${estimate ? "estimated" : ""}">${escapeHtml(tag)}</span></div>
+    <b class="parcelPrice">${display}</b>
+    <div class="metricBasis">${escapeHtml(note || "").replace(/\b\d{4}-\d\d-\d\d\b/g, d => "<time>" + d + "</time>")}${!isLease && report || ""}</div>
+    ${isLease && price && (!m?.[comp?.priceSource] || !comp) ?
+      '<div class="metricBasis">二手 ' + (comp && !comp.isMatched ? "≈ " : "") + fmt(price) + " 元/㎡ · " + escapeHtml(label) + "</div>" : ""}
+  </div>`;
+}
+
+function communityBudget(price, yieldRate, market) {
+  if (rentMap()) {
+    const monthly = monthlyForHome(price, null, yieldRate, market);
+    if (!(monthly > 0)) return "";
+    return `<div class="localBudget rentCash">
+      <div><small>押一付一</small><b>¥${fmt(monthly * 2)}</b></div>
+      <div><small>押一付三</small><b>¥${fmt(monthly * 4)}</b></div>
+      <div><small>一年租金</small><b>¥${fmt(monthly * 12)}</b></div>
+    </div><div class="metricBasis">首次支付含一个月押金。年租按 12 个月计算，未计押金、中介及管理费。</div>`;
+  }
+  if (!(price > 0) || market?.usage) return "";
   const area = homeBudgetArea();
   const total = price * area;
   const monthly = Math.round(calcMonthlyPayment(total * (1 - calcDown), calcRate, 30));
-  const rent = estimatedAreaRent(price, yieldRate, area);
+  const offer = rentalOffer(market);
+  const rent = HomeMarket.monthly(offer, area) ?? HomeMarket.monthly(homeRentEstimate(market), area) ?? estimatedAreaRent(price, yieldRate, area);
+  const title = area + "㎡ " + (offer ? "挂牌折算" : "估算月租");
   return `<div class="localBudget">
     <div><small>${area}㎡ 总价约</small><b>${(total / 10000).toFixed(1)} 万</b></div>
     <div><small>首付 ${Math.round(calcDown * 100)}% 月供</small><b>¥${fmt(monthly)}</b></div>
-    ${rent ? `<div><small>${area}㎡ 估算月租</small><b>¥${fmt(rent)}</b></div>` : ""}
+    ${rent ? `<div><small>${title}</small><b>¥${fmt(rent)}</b></div>` : ""}
   </div><div class="metricBasis">等额本息 30 年，年利率 ${calcRate}%。可在下方月供测算中调整。</div>`;
 }
 
-function renderCommunitySpecCardHtml(xq, platePrice) {
+function renderCommunitySpecCardHtml(xq, platePrice, comp) {
   if (!xq) return "";
   const ageTxt = xq.year ? `${xq.year}年 (${Math.max(0, new Date().getFullYear() - xq.year)}年楼龄)` : "待查";
   const prTxt = xq.plotRatio;
@@ -346,16 +398,15 @@ function renderCommunitySpecCardHtml(xq, platePrice) {
       ).join("") + '</div>';
   }
 
+  const district = placeById.get(xq.regionId);
+  const yieldRate = xq.estRentYield || effectiveRentYield(district);
+  const caption = [sampleInfo, alphaStr, xq.rating && "评分 " + xq.rating].filter(Boolean).join(" · ");
   return '<div class="xqSpecCard">' +
-    '<div class="plateHead">' +
-      '<span>' + escapeHtml(xq.name) + (xq.rating ? ' <small style="color:var(--brand-ink);font-weight:800">' + escapeHtml(xq.rating) + "分</small>" : "") + '</span>' +
-      '<small>' + escapeHtml(sampleInfo) + '</small>' +
-    '</div>' +
-    '<div style="font-size:12px;color:var(--ink)"><b>' + (xq.price ? fmt(xq.price) + " 元/㎡" : "暂无均价") + '</b>' +
-      (alphaStr ? ' · <span style="color:var(--ink-secondary)">' + alphaStr + '</span>' : '') +
-      (xq.address ? '<div style="font-size:11px;color:var(--ink-muted);margin-top:2px">地址：' + escapeHtml(xq.address) + '</div>' : '') +
-    '</div>' +
-    communityBudget(xq.price, xq.estRentYield || effectiveRentYield(placeById.get(xq.regionId))) +
+    homePriceHeader({ name: xq.name, price: xq.price, comp, r: district, yieldRate,
+      label: xq.isXf ? "新房参考" : "平台样本", caption }) +
+    (xq.address ? '<div class="metricBasis">' + escapeHtml(xq.address) + '</div>' : '') +
+    homeEvidence(comp) + (!xq.isXf ? comparableHomesHtml(comp) + rentReportHtml(district, true) : "") +
+    communityBudget(xq.price, yieldRate, comp?.market) +
     scoreBarHtml +
     (fields.length ? '<div class="xqSpecGrid">' + fields.map(([label, value]) =>
       `<div class="xqSpecCell"><span>${label}</span><b>${escapeHtml(value)}</b></div>`).join("") + '</div>' : "") +
@@ -375,12 +426,11 @@ function renderMicroCompoundCardHtml(comp, r) {
   const uPrice = comp.unitPrice || 0;
   const report = !comp.isMatched && uPrice && document.getElementById("estimateReport") ?
     '<button type="button" class="linkBtn" data-estimate-report aria-haspopup="dialog">查看估算误差</button>' : "";
-  const basis = comp.isMatched ? "平台同名样本，需核对楼盘地址。" : !uPrice ? "缺少价格，未计入小区统计。" : estimateBasis(comp.evidence);
+  const basis = observedPriceNote(comp) || (comp.isMatched ? "平台同名样本，需核对楼盘地址。" : !uPrice ? (comp.market?.partSales ? "分期成交分别列示。" : "暂无独立二手价格。") : estimateBasis(comp.evidence));
+  const yieldRate = comp.yieldHint || effectiveRentYield(r);
   return '<div class="xqSpecCard">' +
-    '<div class="plateHead"><span>' + escapeHtml(comp.name) + '</span><small>' + parcelBasis(comp) + '</small></div>' +
-    '<div class="parcelPrice"><b>' + (uPrice ? (comp.isMatched ? "" : "≈") + fmt(uPrice) + ' 元/㎡' : '暂无均价') + '</b></div>' +
-    '<div class="metricBasis">' + escapeHtml(basis) + report + '</div>' +
-    (uPrice ? communityBudget(uPrice, comp.yieldHint || effectiveRentYield(r)) : "") +
+    homePriceHeader({ name: comp.name, price: uPrice, comp, r, yieldRate, label: parcelBasis(comp), caption: basis, report }) +
+    homeEvidence(comp) + comparableHomesHtml(comp) + rentReportHtml(r, true) + communityBudget(uPrice, yieldRate, comp.market) +
     renderLivingCircleCardHtml(comp.center?.[0], comp.center?.[1]) + homeLines(comp.center?.[0], comp.center?.[1]) +
   '</div>';
 }

@@ -318,8 +318,158 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .localEntry i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #142a3e21; }
 .localEntry:hover, .localEntry:focus-visible { background: var(--brand-soft); }
 .localEntry span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.priceAlert {
+  display: inline-block; padding: 1px 4px; margin-right: 4px; border-radius: 4px;
+  color: #87430d; background: #fff0cc; font-style: normal; font-size: 11px; line-height: 1.4; font-weight: 650;
+}
+[data-theme="dark"] .priceAlert { background: #533716; color: #ffda9b; }
 .localEntry small { color: var(--ink-muted); font-weight: 500; }
 .localEntry small.hasSample { background: var(--brand-soft); color: var(--brand-ink); border-radius: 4px; padding: 2px 4px; }
+.localEntry small.smallSample {
+  background: color-mix(in srgb, #ca8416 13%, var(--bg-panel)); color: #81520e; border-radius: 4px; padding: 2px 4px;
+}
+[data-theme="dark"] .localEntry small.smallSample { color: #ffd28a; }
+.sampleOptions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.layoutChoice, #marketScope, #rentalSizeChoice {
+  border: 1px solid var(--line-strong); border-radius: 7px; min-height: 30px; padding: 0 6px;
+  color: var(--ink); background: var(--bg-panel); font-size: 12px;
+}
+.sampleOptions:has(#sampleSize:not([hidden])) .layoutChoice { flex: 1; }
+#sampleSize:not([hidden]) + #sampleChoices { flex-basis: 100%; }
+#sampleChoices { display: flex; flex: 1 0 auto; max-width: 100%; flex-wrap: wrap; gap: 4px; }
+#sampleChoices button {
+  flex: 1 0 auto; min-height: 31px; padding: 3px 6px; border: 1px solid var(--line);
+  color: var(--ink-secondary); background: var(--bg-panel); border-radius: 7px; font-size: 12px;
+}
+#sampleChoices button:hover { background: var(--bg-hover); }
+#sampleChoices button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); font-weight: 700; }
+.quoteFilter:not([hidden]) { display: flex; gap: 3px 9px; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-top: 5px; }
+.quoteFilter label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; min-height: 27px; color: var(--ink-secondary); font-size: 12px; }
+#saleEvidence label { white-space: nowrap; }
+#saleEvidenceChoice { flex: 1; min-width: 0; }
+.quoteFilter input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
+.quoteFilter > span { color: var(--ink-muted); font-size: 11.5px; }
+.quoteFilter .layoutChoice { margin-inline-start: auto; flex: 0 0 auto; font-size: 12px; }
+.offerWindow { background: var(--brand-soft); color: var(--brand-ink); padding: 6px 9px; font-weight: 600; border-radius: 6px; }
+.quoteFilter + .sampleCaption { padding-top: 1px; }
+.leaseWhen { font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--ink-muted); }
+.leaseWhen a { text-underline-offset: 2px; }
+#parcelTally:not([hidden]) {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 8px;
+  border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; line-height: 1.5;
+  color: var(--ink-secondary); font-variant-numeric: tabular-nums;
+}
+#parcelTally b { margin-right: auto; font-weight: 650; color: var(--ink); }
+#parcelTally > * { white-space: nowrap; }
+#parcelTally:not([hidden]) ~ .sampleCaption { padding-top: 0; }
+#unpricedToggle { min-height: 28px; padding: 2px; font: inherit; font-weight: 600; }
+#unpricedToggle:not(:disabled)::after {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 3px 3px 6px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+#unpricedToggle[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: 0; }
+#unpricedToggle:disabled { color: var(--ink-muted); cursor: default; }
+#unpricedPanel { border-left: 2px solid var(--line); margin: 2px 0 8px; padding-left: 7px; }
+#unpricedNote { font-size: 12px; color: var(--ink-secondary); margin: 4px; }
+.referenceList { max-height: min(32vh, 235px); overflow-y: auto; overscroll-behavior: contain; }
+.referenceList button {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 36px;
+  width: 100%; padding: 5px; border: 0; background: transparent; font: inherit; font-size: 12.5px;
+  line-height: 1.4; color: var(--ink); text-align: left; border-radius: 6px; outline-offset: -2px;
+}
+.referenceList span { overflow-wrap: anywhere; }
+.referenceList small { flex: 0 0 auto; max-width: 50%; text-align: right; font-size: 11.5px; color: var(--ink-secondary); }
+.referenceList button:hover, .referenceList button:focus-visible { background: var(--brand-soft); }
+.rentReferences { margin-top: 3px; font-size: 12px; color: var(--ink-secondary); }
+.rentReferences summary { padding-block: 5px; cursor: pointer; font-weight: 600; color: var(--brand-ink); }
+.rentReferences p { line-height: 1.5; margin: 2px 0 5px; }
+.rentReferences input[type="search"] {
+  display: block; width: 100%; min-width: 0; height: 34px; border: 1px solid var(--line); border-radius: 7px;
+  background: transparent; color: var(--ink); font: inherit; padding: 6px 9px; margin-bottom: 4px;
+}
+.rentReferences .referenceList small { display: block; text-align: left; max-width: none; font-weight: 400; }
+.rentReferences .referenceList button { border-bottom: 1px solid var(--line); }
+.rentReferences .referenceList span:last-child { flex-shrink: 0; max-width: 51%; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.signedLinks a { white-space: nowrap; display: inline-block; padding: 4px 0; color: var(--brand-ink); text-decoration: underline; }
+.signedTools { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.signedTools #signedSearch { flex: 1; margin: 0; width: 0; }
+.signedTools #exportSigned { padding-inline: 3px; white-space: nowrap; }
+.rentalGuide { padding: 5px 0; border-block: 1px solid var(--line); }
+.rentalGuide .offerRow { margin-top: 6px; }
+@media (pointer: coarse) {
+  .rentReferences summary { line-height: 2.5; }
+  .rentReferences input[type="search"] { font-size: 16px; min-height: 40px; }
+  #unpricedToggle { min-height: 36px; }
+  .referenceList button { min-height: 44px; }
+}
+.sampleCaption { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; font-size: 11.5px; color: var(--ink-muted); line-height: 1.45; }
+.sampleCaption button { flex-shrink: 0; min-height: 28px; padding-inline: 3px; }
+#sampleSummary { font-variant-numeric: tabular-nums; }
+#sampleStats { font-size: 11.5px; color: var(--brand-ink); }
+.nearHomes { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 0 11px; }
+.nearHomes summary { padding: 10px 0; font-weight: 650; color: var(--ink); cursor: pointer; }
+.nearHomes summary small { color: var(--ink-muted); font-weight: 500; margin-left: 4px; font-size: 12px; }
+.nearHomes ul { list-style: none; margin: 0; padding: 0; }
+.nearHomes p { margin: 0 0 9px; font-size: 12px; line-height: 1.5; color: var(--ink-secondary); }
+.nearHomes li { border-top: 1px solid var(--line); padding: 6px 0 8px; font-variant-numeric: tabular-nums; }
+.nearHomeLink, .nearHomeProof { display: flex; align-items: baseline; justify-content: space-between; gap: 3px 10px; flex-wrap: wrap; }
+.nearHomes a { color: var(--brand-ink); text-decoration: none; }
+.nearHomes a:hover strong, .nearHomeProof a:hover { text-decoration: underline; }
+.nearHomeLink { font-size: 13px; padding: 4px 0; overflow-wrap: anywhere; }
+.nearHomeLink b { color: var(--ink); white-space: nowrap; }
+.nearHomeMeta, .nearHomeProof { color: var(--ink-secondary); font-size: 12px; line-height: 1.55; }
+.nearHomeProof a { min-height: 24px; display: inline-flex; align-items: center; }
+
+#sampleBreakdown {
+  padding: 10px 12px; margin-top: 4px; border-radius: 9px; background: var(--bg-subtle);
+  font-size: 12px; line-height: 1.55; color: var(--ink-secondary);
+}
+#sampleBreakdown .pairedShortcut {
+  display: flex; gap: 4px 8px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  width: 100%; min-height: 36px; padding: 6px 9px; margin: 8px 0;
+  background: var(--brand-soft); color: var(--brand-ink); border: 1px solid transparent; border-radius: 6px;
+  font-size: 12px; font-weight: 650; cursor: pointer;
+}
+#sampleBreakdown .pairedShortcut:hover { border-color: var(--brand); }
+#sampleBreakdown .pairedShortcut span { font-weight: 500; }
+#sampleBreakdown .sampleMix { font-variant-numeric: tabular-nums; margin: 6px 0; }
+#sampleBreakdown .sw-total { --sw: #087c71; }
+#sampleBreakdown .sw-offer { --sw: #4282c4; }
+#sampleBreakdown .sw-reference { --sw: #9772bc; }
+#sampleBreakdown .sw-estimate { --sw: #b68b4a; }
+#sampleBreakdown .sw-area { --sw: #86929d; }
+#sampleBreakdown .sampleSegments { display: flex; height: 7px; gap: 2px; overflow: hidden; border-radius: 4px; }
+#sampleBreakdown .sampleSegments span { min-width: 1px; background: var(--sw); }
+#sampleBreakdown .sampleLegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; }
+#sampleBreakdown .sampleLegend span::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--sw); margin-right: 4px;
+}
+#sampleBreakdown .sampleBasis {
+  display: flex; align-items: center; justify-content: space-between; gap: 2px 6px;
+  flex-wrap: wrap; margin-top: 7px; font-weight: 600; color: var(--ink);
+}
+#sampleBreakdown .sampleBasis button { min-height: 30px; font-size: 12px; color: var(--brand-ink); }
+#sampleBreakdown .outlineStats { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
+#sampleBreakdown p { margin: 4px 0 0; }
+#sampleBreakdown dl { margin: 9px 0; display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; }
+#sampleBreakdown dd { margin: 0; position: relative; padding-right: 36px; align-self: center; }
+#sampleBreakdown dd::before, #sampleBreakdown i { content: ""; display: block; height: 6px; border-radius: 4px; }
+#sampleBreakdown dd::before { position: absolute; inset: 0 36px 0 0; background: var(--line); }
+#sampleBreakdown i { position: relative; background: var(--brand); }
+#sampleBreakdown dd b { position: absolute; top: 50%; right: 0; transform: translateY(-50%); font-variant-numeric: tabular-nums; color: var(--ink); }
+@media(pointer: coarse) { .sampleCaption button { min-height: 36px; } }
+@media(pointer: coarse) { #sampleChoices button, .layoutChoice, #marketScope, #rentalSizeChoice { min-height: 37px; } }
+.localEntry .pairedLease {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  grid-column: 2 / -1;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+.pairedLease strong { font-weight: 600; color: var(--brand-ink); }
 .localEntry b { text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .directoryFooter { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); }
 .directoryFooter span { flex: 1; }
@@ -433,3 +583,59 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
   .signingFilters select { font-size: 16px; }
   .localReport summary { gap: 6px; }
 }
+
+.homePrice time { white-space: nowrap; }
+.rentBenchmark {
+  color: var(--ink-secondary); font-size: 11.5px; line-height: 1.6;
+  border-inline-start: 2px solid var(--line-strong); padding-inline-start: 8px;
+}
+.rentBenchmark > div { display: flex; align-items: baseline; justify-content: space-between; gap: 0 8px; flex-wrap: wrap; }
+.rentBenchmark strong, .rentBenchmark b { font-weight: 600; color: var(--ink-secondary); }
+.rentBenchmark a { text-underline-offset: 2px; color: var(--brand-ink); }
+.homeEvidence {
+  display: grid; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums;
+  padding: 9px 0; border-block: 1px solid var(--line);
+}
+.offerRow { display: flex; gap: 4px 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.offerRow > span { color: var(--ink-secondary); }
+.offerRow b { font-weight: 720; color: var(--ink); white-space: nowrap; }
+.offerRow small { display: inline-block; margin-inline-start: 3px; color: var(--brand-ink); background: var(--brand-soft); padding: 2px 4px; border-radius: 4px; font-size: 11px; }
+.offerRow .limited { color: #885006; background: #fff0cc; }
+.restrictedOffer { padding: 8px 10px; background: var(--brand-soft); border-radius: 7px; }
+.restrictedOffer strong { color: var(--brand-ink); }
+.restrictedOffer .offerRow { margin: 3px 0; }
+.partSales .offerRow { border-top: 1px solid var(--line); padding: 7px 0 3px; font-variant-numeric: tabular-nums; }
+.partSales .offerRow small:last-child { background: transparent; color: var(--ink-secondary); margin: 0; padding: 2px 0; }
+.priceTrend { min-width: 0; padding-block: 3px; }
+.priceTrend svg { display: block; width: 100%; color: var(--brand-ink); margin-block: 6px; }
+.priceTrend text { font-size: 11px; fill: var(--ink-secondary); }
+.priceTrend dl { margin: 4px 0; display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+.priceTrend dl div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.priceTrend dt { color: var(--ink-secondary); }
+.priceTrend dd { margin: 0; font-weight: 650; }
+.saleBands { padding: 3px 0; }
+.saleBands .offerRow { padding: 5px 6px; }
+.saleBands .budgetBand { background: var(--brand-soft); border-radius: 6px; }
+.homeEvidence .marketGap {
+  margin: 0; padding: 7px 9px; border-radius: 6px; line-height: 1.55;
+  background: #fff2d7; color: #794605; border-inline-start: 3px solid #c77b0b;
+}
+.rentOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
+.leaseExample { border-top: 1px dashed var(--line); padding-top: 5px; }
+.leaseType { display: grid; gap: 5px; padding: 8px 0 3px; }
+.leaseType + .leaseType { border-top: 1px solid var(--line); margin-top: 6px; }
+.leaseExample a, .homeCompareTable td a { color: var(--brand-ink); text-underline-offset: 3px; }
+.leaseExample .leaseWhen { margin-top: 2px; }
+.homeEvidence :is(a,summary) { color: var(--brand-ink); font-weight: 600; }
+.homeEvidence summary { cursor: pointer; line-height: 1.7; }
+.homeEvidence p { font-size: 11.5px; line-height: 1.6; color: var(--ink-secondary); margin: 5px 0 0; }
+
+.homePrice { display: grid; gap: 6px; }
+.homeTitle { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.homeTitle strong { color: var(--ink); font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.homeTitle span { flex: none; padding: 3px 7px; color: var(--brand-ink); font-size: 11px; font-weight: 680; background: var(--brand-soft); border-radius: 5px; }
+.homeTitle span.estimated { color: var(--ink-secondary); background: var(--bg-subtle); }
+.homePrice .parcelPrice { font-variant-numeric: tabular-nums; font-size: 23px; line-height: 1.2; letter-spacing: -.02em; color: var(--ink); }
+.homePrice .parcelPrice small { margin-left: 4px; color: var(--ink-muted); font-size: 12px; letter-spacing: 0; font-weight: 550; }
+.homePrice .metricBasis { margin: 0; }
+.rentCash b { font-variant-numeric: tabular-nums; }

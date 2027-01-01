@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { PREWARM_CITIES, BUILTIN_CITY_CODES } = require("./cities");
+const HomeMarket = require("../../src/market_math");
 const { PROVINCES } = require("../../src/china_map_shared");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -31,6 +32,7 @@ function siteFiles() {
     "data/shenzhen_rents_2022.json", "data/china_local_reports.json", "data/china_estate_references.json", "data/macau_estate_places.json",
     "data/china_nbs.json", "data/china_community_names.json", "data/china_city_trends.json", "data/china_street_plates.json", "data/china_metro.json",
     ...PROVINCES.map(([, code]) => "data/layers/province-" + code + ".json"),
+    ...HomeMarket.codes.map(code => "data/home-markets/" + code + ".json"),
     ...shards, ...osm,
   ]);
 }

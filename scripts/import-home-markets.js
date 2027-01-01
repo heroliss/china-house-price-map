@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+// Offline, opt-in after review. The raw inputs stay outside the published site.
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const { PROVINCES, loadChinaFeatures } = require("../src/china_map_shared");
+const { buildProjection } = require("../src/simple_map_core");
+const { MAP_BOX } = require("../generate_china_map");
+const { parseSvgPathRings } = require("../src/map_geometry");
+const { normalizeCommName } = require("../src/community_math");
+const HomeMarket = require("../src/market_math");
+const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
+const { BUILTIN_CITY_CODES } = require("./lib/cities");
+const { collectOffers, boardPrices, trendPrices, historicGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
+const { agencyRecords } = require("./lib/agency-records");
+const { centanetSales } = require("./lib/centanet");
+const { contractBlocks } = require("./lib/portal-contracts");
+const { buildTransactions } = require("./lib/sz-deals");
+const { evidenceTotals } = require("./lib/home-coverage");
+const ROOT = path.join(__dirname, "..");
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function files(folder, pattern = /\.json$/) {
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder).filter(name => pattern.test(name)).sort().map(name => readJson(path.join(folder, name)));
+}
+
+function collisions(pages, code) {
+  const identities = new Map(), excluded = new Set();
+  for (const page of pages) {
+    for (const r of page.records) {
+      const key = keyFor(r.d, r.name, code);
+      if (identities.has(key) && identities.get(key) !== r.url) excluded.add(key);
+      identities.set(key, r.url);
+    }
+  }
+  return excluded;
+}
+
+function inputs(folder, code) {
+  const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
+  const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
+  if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
+  const f = periods[0]?.filters;
+  const tx = f ? buildTransactions(stats, { start: f.date_from, end: f.date_to }) : { records: new Map() };
+  if (f) {
+    console.log(code, "片区对平", tx.checked, "/", tx.total, "未覆盖", JSON.stringify(tx.missing),
+      "未合并的多组同名", tx.skipped.length);
+    assert.ok(tx.checked >= tx.total * .95, "分组覆盖不足，保留旧版");
+  }
+  const prefix = HomeMarket.listingCode(code);
+  const xfl = path.join(folder, "xfl", prefix);
+  const pages = files(xfl, /-list\.json$/);
+  const excluded = collisions(pages, code);
+  const named = new Set(pages.flatMap(p => p.records.map(r => [r.url, r.name, r.d, r.plate].join("|"))));
+  const listings = files(path.join(xfl, "audit"), /^\d+\.json$/);
+  for (const info of listings) {
+    assert.ok(named.has([`/xiaoqu/${prefix}-${info.id}.html`, info.n, info.district, info.plate].join("|")),
+      code + " 小区原名、编号或所属片区不能与目录对上");
+  }
+  const proofs = new Map();
+  for (const proof of files(path.join(xfl, "proof"), /^\d+\.json$/)) {
+    if (proof.discard) continue;
+    assert.ok(proof.id && !proofs.has(proof.id), "重复挂牌详情");
+    proofs.set(proof.id, proof);
+  }
+  const celine = path.join(folder, "celine.json");
+  const catalogue = code === "sz" && fs.existsSync(celine) ? readJson(celine) : null;
+  const sheets = code === "sz" ? files(path.join(folder, "zjj"), /^p\d{3}\.json$/) : [];
+  const reference = code === "gz" ? "gz-rents-2025.json" : code === "zs" ? "zs-rents-2024.json" : null;
+  const guides = reference && fs.existsSync(path.join(folder, reference)) ?
+    publicationGuides(readJson(path.join(folder, reference)), code) :
+    sheets.length ? historicGuides(sheets) : new Map();
+  const villagesPath = path.join(folder, "zjv");
+  const villageSheets = code === "sz" ? files(villagesPath, /^p\d{3}\.json$/) : [];
+  const villages = villageSheets.length ? historicGuides(villageSheets, true) : new Map();
+  const programs = new Map(), uses = new Map();
+  const aliases = new Map();
+  if (code === "sz") {
+    for (const item of require("./lib/shenzhen-programs.json")) {
+      const key = keyFor(item.district, item.name);
+      assert.ok(!programs.has(key) && item.ids?.length && item.reference, "政策住房项目重复或信息不完整");
+      programs.set(key, item);
+    }
+    const reserved = new Set();
+    for (const { district, sites, reference, parts } of require("./lib/shenzhen-uses.json")) {
+      if (parts) {
+        assert.ok(Object.keys(sites).length === 1 && reference.kind === "分期成交" &&
+          Array.isArray(parts) && parts.length >= 2 && parts.length <= 8, "分期范围不明");
+        for (const name of parts) {
+          const from = keyFor(district, name);
+          assert.ok(!reserved.has(from), "分期成交重复关联 " + name);
+          reserved.add(from);
+        }
+      }
+      for (const [name, id] of Object.entries(sites)) {
+        const key = keyFor(district, name);
+        assert.ok(!uses.has(key) && !programs.has(key) && Number.isSafeInteger(id) && reference, "用途资料重复或不完整");
+        uses.set(key, { name, id, reference, parts });
+      }
+    }
+    const sources = new Set(reserved);
+    for (const { district, name, id, source, base, evidence, also = [], salesName } of require("./lib/shenzhen-aliases.json")) {
+      const key = keyFor(district, name), from = keyFor(district, source);
+      if (base !== undefined) {
+        assert.ok(typeof base === "string" && base.length >= 2 && name.startsWith(base) && name !== base &&
+          ![...aliases.values()].some(a => a.id === id), "小区分区与原名不一致或地块重复");
+      }
+      assert.ok(name && district && source && key !== from && !aliases.has(key) && !sources.has(from) &&
+        (base !== source || name === base + "小区" && also.length >= 2) &&
+        Number.isSafeInteger(id) && Array.isArray(also) &&
+        [evidence, ...also].every(url => url?.startsWith("https://")), "别名冲突或依据缺失");
+      sources.add(from);
+      let salesKey;
+      if (salesName !== undefined) {
+        salesKey = keyFor(district, salesName);
+        assert.ok(salesName.length >= 3 && salesKey !== key && !sources.has(salesKey) && also.length,
+          "成交别名与报价别名重复，或缺少补充依据");
+        sources.add(salesKey);
+      }
+      aliases.set(key, { key: from, id, source, salesName, salesKey });
+    }
+  }
+  const combined = new Map();
+  // 深圳海昌街 3 号的目录只列 1986–1992 年房屋，但部分在售详情写着
+  // 2012 年、30 层。只保留另行核对的成交，不把有疑问的挂牌分配给邻盘。
+  // https://m.xflapp.com/xiaoqu/sz-6587276433771462916.html
+  // https://m.xflapp.com/ershoufang/sz-7639956343818305562.html
+  const skipSales = new Set(code === "sz" ? ["6587276433771462916"] : []);
+  // 待核查的单条未标日期报价。德馨花园 4 室 126㎡ 标为整租 3000 元，
+  // 龟山花园 407㎡ 标为 20 万元/月。暂不以这些孤例推算普通户型的月租。
+  // https://m.xflapp.com/zufang/sz-7721290845340909622.html
+  // https://m.xflapp.com/zufang/sz-7153604578452176934.html
+  const skipRents = new Set(code === "sz" ? ["7721290845340909622", "7153604578452176934"] : []);
+  const reviewed = path.join(folder, "fang", code + ".json");
+  const fang = fs.existsSync(reviewed) ? readJson(reviewed) : [];
+  const units = path.join(folder, "anjuke", code + ".json");
+  const offers = collectOffers({ code, excluded, listings, proofs, catalogue, aliases, combined, skipSales, skipRents, fang,
+    anjuke: fs.existsSync(units) ? readJson(units) : [],
+    apartments: files(path.join(folder, "stay", code + "-facts")) });
+  const boardPath = path.join(folder, "fang", code + "-boards.json");
+  const boards = boardPrices(fs.existsSync(boardPath) ? readJson(boardPath) : [], code);
+  const monthly = path.join(folder, "monthly", code + ".json");
+  const trends = fs.existsSync(monthly) ? trendPrices(readJson(monthly), code, excluded) : new Map();
+  const blocks = path.join(folder, "contracts", code + ".json");
+  const contracts = contractBlocks(fs.existsSync(blocks) ? readJson(blocks) : [], code, excluded);
+  const centanetPath = path.join(folder, "centanet", code + ".json");
+  const centanet = code === "sz" && fs.existsSync(centanetPath) ? centanetSales(readJson(centanetPath), excluded) : new Map();
+  const agencyPath = path.join(folder, "agency", code + ".json");
+  const agency = fs.existsSync(agencyPath) ? agencyRecords(readJson(agencyPath), code, excluded) : new Map();
+  return { ...tx, contracts, centanet, agency, offers, boards, trends, guides, villages, programs, uses, aliases, combined };
+}
+
+function locateCities(cities, projection) {
+  const allNames = new Set(), regions = new Map();
+  for (const [city, data] of cities) {
+    const districts = new Map();
+    regions.set(city, districts);
+    for (const group of [data.records, data.contracts, data.centanet, data.agency, data.offers, data.guides, data.villages,
+      data.programs, data.uses, data.aliases, data.boards, data.trends, data.spellings]) {
+      if (!group) continue;
+      for (const k of group.keys()) {
+        const [d, name] = k.split("|");
+        const sk = city + "|" + d;
+        if (!districts.has(sk)) districts.set(sk, new Set());
+        if (name && name.length >= 3) {
+          allNames.add(name);
+          districts.get(sk).add(name);
+        }
+      }
+    }
+  }
+  const candidates = findCandidateHomes(ROOT, projection, allNames);
+  const homes = new Map([...cities.keys()].map(city => [city, []]));
+  for (const [, province] of PROVINCES) {
+    const layer = readJson(path.join(ROOT, "data", "layers", "province-" + province + ".json"));
+    for (const r of layer.regions) {
+      const city = r.sk?.split("|")[0];
+      const keys = regions.get(city)?.get(r.sk);
+      if (!keys || r.underlaySeal) continue;
+      const shape = parseSvgPathRings(r.d);
+      if (!shape) continue;
+      for (const norm of keys) {
+        const points = insideHomes(candidates.get(norm), shape);
+        if (points.length) homes.get(city).push({ sk: r.sk, norm, points });
+      }
+    }
+  }
+  return homes;
+}
+
+function summarize(data) {
+  const a = data.homes;
+  return { ...evidenceTotals(a), homes: a.length, footprints: a.reduce((n, h) => n + h.ids.length, 0),
+    sales: a.filter(h => HomeMarket.dealKey(h) || h.ask || h.board || h.trend).length, trends: a.filter(h => h.trend).length, boards: a.filter(h => h.board).length,
+    broker: a.filter(h => h.deal).length,
+    contracts: a.filter(h => h.contract).length, centanet: a.filter(h => h.centanet).length,
+    ijSales: a.filter(h => h.ijSale).length, ijRents: a.filter(h => h.ijRents).length,
+    overlap: a.filter(h => HomeMarket.saleChannels.filter(source => h[source]).length > 1).length,
+    areaBands: a.filter(h => h.deal?.bands).length,
+    partialDeals: a.filter(h => h.deal?.partialPlate).length, rent: a.filter(h => h.rent).length,
+    layouts: a.filter(h => h.layouts).length,
+    robustRent: a.filter(h => h.rent?.count >= 3).length, historic: a.filter(h => h.guide).length,
+    villages: a.filter(h => h.village).length, programs: a.filter(h => h.program).length, uses: a.filter(h => h.usage).length };
+}
+
+function importMarkets(folder, output, codes) {
+  const cities = new Map();
+  for (const code of codes) {
+    const city = [...BUILTIN_CITY_CODES].find(([, id]) => id === code)?.[0];
+    if (!city) throw Error("未知城市 " + code);
+    cities.set(city, inputs(folder, code));
+  }
+  const date = readJson(path.join(ROOT, "data/osm/index.json")).timestamp.slice(0, 10);
+  const projection = buildProjection(loadChinaFeatures(ROOT), MAP_BOX);
+  const located = locateCities(cities, projection);
+  const checked = [];
+  for (const [city, data] of cities) {
+    const code = BUILTIN_CITY_CODES.get(city);
+    const homes = linkMarket(located.get(city), projection.scale, data);
+    const doc = { schema: 1, code, city, osm: date, ...(data.period ? { period: data.period } : {}), homes };
+    assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
+    assert.ok(homes.every(h => !h.deal || normalizeCommName(h.name) === normalizeCommName(h.deal.name) ||
+      data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0]), "小区名称冲突");
+    const file = path.join(output, code + ".json");
+    if (fs.existsSync(file)) {
+      const old = readJson(file);
+      const prev = summarize(old), current = summarize(doc);
+      for (const k of ["observed", "robust", "dated", "deals", "broker", "contracts", "centanet", "ijSales", "ijRents", "boards", "trends", "listings", "rent", "leases", "layouts", "historic", "villages", "programs", "uses"]) {
+        if (prev[k] && current[k] < prev[k] * .9) throw Error(city + " " + k + "样本数大幅下降，请在独立目录复核");
+      }
+      if (old.period && (!doc.period || doc.period.last < old.period.last)) throw Error(city + " 的成交数据日期倒退");
+    }
+    console.log(city, JSON.stringify(summarize(doc)));
+    checked.push([file, doc]);
+  }
+  fs.mkdirSync(output, { recursive: true });
+  for (const [file, { homes, ...info }] of checked) {
+    const data = JSON.stringify(info).slice(0, -1) + ',"homes":[\n' + homes.map(h => JSON.stringify(h)).join(",\n") + "\n]}\n";
+    fs.writeFileSync(file + ".tmp", data, "utf8");
+    fs.renameSync(file + ".tmp", file);
+  }
+}
+
+if (require.main === module) {
+  const [folder, output, ...codes] = process.argv.slice(2);
+  if (!folder || !output || !codes.length) throw Error("需要来源目录、输出目录和城市代码");
+  importMarkets(folder, output, codes);
+}
+
+module.exports = { importMarkets, inputs, summarize, collisions, locateCities };

@@ -27,13 +27,15 @@ function updateScaleBadge() {
   const micro = fineModeEnabled && state.scale >= osmThreshold();
   const { compounds, pins, outlines } = visibleParcels();
   if (micro) {
-    const samples = pins.length + compounds.filter(c => c.isMatched).length;
+    const samples = (rentMap() ? 0 : pins.length) + compounds.filter(homeIsSample).length;
     const estimates = compounds.length + pins.length - samples;
     const filtered = distanceRules.size || marketFilterCount || activeBin >= 0 || provFilter.value ||
       search.value.trim() || scopeMode !== "all" || (rangeFilterDim && dynamicColorCfg && colorScaleMode !== "global");
-    const prefix = osmPartial || osmUnavailable ? "部分 · " : filtered ? "筛选前 · " :
-      timelineActive || metricMode !== "resale" ? "二手底数 · " : "";
-    if (samples || estimates) text = prefix + "样本 " + samples + (estimates ? " · ≈ 估算 " + estimates : "");
+    const prefix = osmPartial || osmUnavailable || marketOffline() ? "部分 · " : filtered ? "筛选前 · " :
+      rentMap() ? "整租 · " : timelineActive || metricMode !== "resale" ? "二手底数 · " : "";
+    if (marketBusy()) text = "正在核对小区样本";
+    else if (samples || estimates) text = prefix + "样本 " + samples + (estimates ? " · ≈ 估算 " + estimates : "");
+    else if (sampleFilterOn()) text = marketOffline() ? "部分样本未加载" : "该条件下暂无样本";
     else if (estatesInView.length) text = "公开记录 " + estatesInView.length + " · 单独统计";
     else if (osmLoading || microCellLoading.size || contextView.pending) text = "正在加载小区";
     else if (osmUnavailable) text = "小区加载失败 · 稍后重试";
@@ -44,7 +46,7 @@ function updateScaleBadge() {
       for (const { cPt: p } of visibleContext.values()) {
         if (p.x >= view.minX && p.x <= view.maxX && p.y >= view.minY && p.y <= view.maxY) count++;
       }
-      if (!layerPrefs.estimates) text = "此处暂无平台样本";
+      if (!layerPrefs.estimates) text = "此处暂无直接样本";
       else if (count) text = "轮廓 " + count + " · 暂无可比价";
       else text = layerPrefs.outlines ? "未收录住宅轮廓" : "暂无可比价";
     }
@@ -78,8 +80,9 @@ function renderCommuteOverlay(hoverSvgPt = null) {
   const inv = getLabelSMul("poi", { kind: "rail" }) / state.scale;
   const tier = typeof getActiveCommuteTier === "function" ? getActiveCommuteTier() : { key: "metro", rings: [50, 30, 15] };
   if (typeof syncCommuteTitleBadge === "function") syncCommuteTitleBadge(tier);
-  if (typeof lastResolvedCommuteTierKey !== "undefined" && lastResolvedCommuteTierKey !== tier.key) {
-    lastResolvedCommuteTierKey = tier.key;
+  const panelKey = commutePanelKey(tier);
+  if (lastResolvedCommuteTierKey !== panelKey) {
+    lastResolvedCommuteTierKey = panelKey;
     clearTimeout(renderCommuteOverlay._panelTimer);
     renderCommuteOverlay._panelTimer = setTimeout(() => updateCommutePanel(), 90);
   }

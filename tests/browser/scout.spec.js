@@ -1,4 +1,4 @@
-/* globals directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
+/* globals marketBusy, marketCache, lastMicroPolySig, parcelDataVersion, directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
   distanceRules, rulesForLink, commuteAnchor, inspectedFeature, activeColorConfig, colorScaleMode, getComputedStyle, activeId, svgToLonLat, svgToContent, svgCenterPoint */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
@@ -187,6 +187,7 @@ test("无需选择小区即可核对并分享视野，选择性锁定分档且�
   await ready(p);
   await p.setViewportSize({ width: 360, height: 700 });
   await ready(p);
+  await p.waitForFunction(() => marketCache.has("sz") && !marketBusy() && lastMicroPolySig === parcelDataVersion());
   const [x, y, cuts] = await p.evaluate(() => {
     const c = svgToContent(svgCenterPoint());
     return [...svgToLonLat(c.x, c.y), activeColorConfig().breaks.slice(1, 8)];
