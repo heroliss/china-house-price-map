@@ -249,7 +249,7 @@ function updateCoverageStatus() {
   }
   const samples = coveragePairs ? counts.paired : counts.trade + counts.offer + counts.reference;
   const number = n => n.toLocaleString("zh-CN");
-  const labels = rentMap() ? { trade: "同室月租", offer: "单价折算", reference: "未标日期" } :
+  const labels = rentMap() ? { trade: roomMap() ? "单间挂牌" : "同室月租", offer: "单价折算", reference: "未标日期" } :
     { trade: "成交", offer: "逐套挂牌", reference: "平台参考" };
   const busy = marketBusy() || osmLoading;
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };

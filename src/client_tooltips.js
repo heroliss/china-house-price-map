@@ -46,7 +46,7 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
   const leaseLabel = monthlyQuote(opts.market) ? lCfg.short + "挂牌" : offer ? lCfg.eqSqm + "㎡ 折算" : "估算" + escapeHtml(lCfg.short || "两居");
   if (opts.market?.usage) {
     const rent = isRent && mRent > 0;
-    const value = isRent && !rent ? "暂无对应整租" : rent ?
+    const value = isRent && !rent ? (roomMap() ? "暂无合租单间" : "暂无对应整租") : rent ?
       "¥" + fmt(mRent) + "<small>/月 · " + leaseLabel + "</small>" : fmt(unitPrice) + "<small>元/㎡</small>";
     return '<div class="tipHeroBox"><div class="tipHeroPrice">' + value + '</div></div>';
   }
@@ -77,13 +77,13 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
       '</div>' +
       meterHtml +
       '<div class="tipGrid">' +
-         '<div>' + (monthlyQuote(opts.market) ? "二手参考 · 同室数挂牌" : offer ? "二手参考 · 整租挂牌单价" : nearby ? "二手参考 · 估租依据" : localRent ? "住宅参考 · 月租单价" : "二手参考 · 年租售比") + '<b>' + fmt(unitPrice) + '元/㎡ · ' + yldLabel + '</b></div>' +
+         '<div>' + (monthlyQuote(opts.market) ? (roomMap() ? "二手参考 · 单间挂牌" : "二手参考 · 同室数挂牌") : offer ? "二手参考 · 整租挂牌单价" : nearby ? "二手参考 · 估租依据" : localRent ? "住宅参考 · 月租单价" : "二手参考 · 年租售比") + '<b>' + fmt(unitPrice) + '元/㎡ · ' + yldLabel + '</b></div>' +
         (monthlyQuote(opts.market) ?
-          '<div>整套月租范围<b>¥' + fmt(offer.min) + (offer.min === offer.max ? " · 单一报价" : "–" + fmt(offer.max)) + '</b></div>' :
+          '<div>' + (roomMap() ? "单间" : "整套") + '月租范围<b>¥' + fmt(offer.min) + (offer.min === offer.max ? " · 单一报价" : "–" + fmt(offer.max)) + '</b></div>' :
           '<div>同面积月供 · 月供/月租<b>¥' + fmt(eqMort) + ' · ' + (mToR ? mToR + "x" : "--") + '</b></div>') +
       '</div>';
   }
-  const yldTitle = offer ? "整租挂牌 · " + offer.count + " 条" : nearby ? (nearby.samples ? "周边整租估算" : "区级月报估算") : localRent ? "月租单价 · " + localRent.area : opts.rentYield ? "年租金回报率" : r?.rentYield ? "区域年租金回报率" : "估租采用的年回报率";
+  const yldTitle = offer ? (roomMap() ? "单间挂牌 · " : "整租挂牌 · ") + offer.count + " 条" : nearby ? (nearby.samples ? "周边整租估算" : "区级月报估算") : localRent ? "月租单价 · " + localRent.area : opts.rentYield ? "年租金回报率" : r?.rentYield ? "区域年租金回报率" : "估租采用的年回报率";
   const chgSub = opts.chgStr ? ` · ${escapeHtml(opts.chgStr)}` : "";
   return '<div class="tipHeroBox">' +
       '<div class="tipHeroPrice">' + fmt(unitPrice) + '<small>元/㎡' + chgSub + '</small></div>' +
@@ -117,7 +117,7 @@ function showRichCommunityTooltip(event, ctx) {
   const offer = userIntent === "rent" && rentalOffer(ctx.market);
   const chosen = ctx.market?.[ctx.priceSource];
   const wide = !rentMap() && HomeMarket.wideSpread(ctx.market, ctx.fangQuote?.p ?? ctx.fangQuote?.price);
-  const rightTag = offer ? "整租挂牌 · " + offer.count + " 条" : reference ? (reference.key === "hk" ? "资助房成交" : "印花税申报") : (det?.rating ? det.rating + "分 · " : "") + parcelBasis(ctx);
+  const rightTag = offer ? (roomMap() ? "单间挂牌 · " : "整租挂牌 · ") + offer.count + " 条" : reference ? (reference.key === "hk" ? "资助房成交" : "印花税申报") : (det?.rating ? det.rating + "分 · " : "") + parcelBasis(ctx);
 
   const specTags = [];
   if (det?.year) specTags.push(`${det.year}年 (${Math.max(0, new Date().getFullYear() - det.year)}年楼龄)`);
@@ -136,10 +136,10 @@ function showRichCommunityTooltip(event, ctx) {
   const samples = [];
   if (offer) {
     const ex = offer.example;
-    samples.push(`整租 ${ex.rooms}室 ${ex.area ? ex.area + "㎡ " : ""}¥${fmt(ex.amount)}/月`);
+    samples.push(roomMap() ? `合租 ${ex.room} · ${ex.rooms}室 · ¥${fmt(ex.amount)}/月` : `整租 ${ex.rooms}室 ${ex.area ? ex.area + "㎡ " : ""}¥${fmt(ex.amount)}/月`);
   }
   if (det?.saleSamples?.[0]) { const s = det.saleSamples[0]; samples.push(`在售 ${s.layout} ${s.area}㎡ ${s.totalWan}万`); }
-  if (det?.rentSamples?.[0]) { const rt = det.rentSamples[0]; samples.push(`整租 ${rt.layout} ¥${fmt(rt.monthly)}/月`); }
+  if (!roomMap() && det?.rentSamples?.[0]) { const rt = det.rentSamples[0]; samples.push(`${rt.whole ? "整租" : "出租（租法未核）"} ${rt.layout} ¥${fmt(rt.monthly)}/月`); }
   if (det?.dealSamples?.[0]) { const dl = det.dealSamples[0]; samples.push(`近成交 ${dl.date.slice(2)} ${dl.layout} ${dl.totalWan}万`); }
 
   tooltip.style.display = "block";
@@ -149,7 +149,7 @@ function showRichCommunityTooltip(event, ctx) {
     '<div class="tipTitleRow"><strong>' + escapeHtml(ctx.name) + '</strong><span class="tipBadge ' + (det?.rating >= 8.5 ? "good" : "") + '">' + escapeHtml(rightTag) + '</span></div>' +
     (det?.address ? '<div style="font-size:11px;color:#9eb9ca;margin-bottom:4px">📍 ' + escapeHtml(det.address) + '</div>' : '') +
     (reference ? estateTooltip(reference) : unitPrice ? buildBuyRentGridHtml(unitPrice, r, { showRelMeter: true, chgStr: ctx.mom || (plateDiff !== null ? `较区${plateDiff >= 0 ? "+" : ""}${plateDiff.toFixed(0)}%` : ""), rentYield: ctx.yieldHint || det?.estRentYield, market: ctx.market }) :
-      offer ? '<div class="tipFoot">整租挂牌 · ' + leaseDateLabel(offer) + '</div>' :
+      offer ? '<div class="tipFoot">' + (roomMap() ? "单间" : "整租") + '挂牌 · ' + leaseDateLabel(offer) + '</div>' :
       ctx.market?.partSales ? "" :
       ctx.market?.program ? '<div class="tipFoot">有专项住房资料，点击核对适用范围</div>' :
       ctx.market?.village ? '<div class="tipFoot">有 2022 年城中村参考租金，仅供历史对照</div>' :
@@ -158,6 +158,7 @@ function showRichCommunityTooltip(event, ctx) {
       ctx.market.partSales.map(t => `<br>${escapeHtml(t.name)} · ${fmt(t.value)} 元/㎡（${t.count} 笔）`).join("") + '</div>' :
       ctx.market?.usage ? '<div class="tipFoot">' + escapeHtml(ctx.market.usage.kind) + ' · 点击核对项目及适用房源</div>' : '') +
     (rentMap() && ctx.market?.ijRents ? '<div class="tipFoot">另有租赁签约 · 未注明整租或合租</div>' : '') +
+    (sampleMetric() === "resale" && ctx.market?.saleGuide ? '<div class="tipFoot">可对照 2021 年二手住房参考价</div>' : '') +
     (rentMap() && ctx.market?.guide ? '<div class="tipFoot">可对照 ' + rentalGuide(ctx.market).year + ' 年官方参考租金</div>' : '') +
     (wide ? '<div class="tipFoot">价差较大 · ' + escapeHtml(spreadHint(wide)) + '</div>' : '') +
     (specTags.length ? '<div class="tipTags">' + specTags.slice(0, 6).map(t => '<span class="tipTag">' + escapeHtml(t) + '</span>').join("") + '</div>' : '') +

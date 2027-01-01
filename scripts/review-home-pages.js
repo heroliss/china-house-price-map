@@ -8,6 +8,7 @@ const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { agencySource, agencyPage, reviewAgencySales } = require("./lib/agency-pages");
 const { agencyRecords } = require("./lib/agency-records");
 const { listingSource, listingPage, soldLocation } = require("./lib/agency-listings");
+const { portalRoom } = require("./lib/shared-rooms");
 const { stationSource, stationPage } = require("./lib/station-offers");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, apartmentOffer, anjukeOffer, celineOffers, saleProof, rentProof } = require("./lib/home-offers");
@@ -42,7 +43,7 @@ function reviewPages(rows, readPage, prices) {
     assert.ok(validCodes.has(code) && typeof url === "string", "未知房源城市或链接");
     observedDate(at);
     const desktop = row.kind === "esf" && /^https:\/\/[a-z]+\.esf\.fang\.com\/chushou\/[38]_\d{8,12}\.htm$/.test(url);
-    const reference = desktop ? url + "#ask" : url;
+    const reference = desktop ? url + "#ask" : row.kind === "room" && url.includes(".5i5j.com/zufang/subway/") ? url + "#room" : url;
     assert.ok(!seen.has(reference), "重复的页面编号");
     seen.add(reference);
     if (row.kind === "agency-place") {
@@ -62,8 +63,9 @@ function reviewPages(rows, readPage, prices) {
     }
     if (/^https:\/\/[a-z]+\.5i5j\.com\/(?:zufang|ershoufang)\/subway\//.test(url)) {
       const source = stationSource(row);
-      const info = stationPage(readPage(source.file), source);
-      const file = (source.sale ? "agency-station-sales/" : "agency-stations/") + code + ".json";
+      const shared = row.kind === "room";
+      const info = stationPage(readPage(source.file), { ...source, shared });
+      const file = (source.sale ? "agency-station-sales/" : shared ? "agency-station-rooms/" : "agency-stations/") + code + ".json";
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
       continue;
@@ -156,9 +158,12 @@ function reviewPages(rows, readPage, prices) {
       const id = url.split("/").pop();
       const city = [...BUILTIN_CITY_CODES].find(([, k]) => k === code)[0];
       const info = anjukeOffer(readPage(code + "-anjuke-" + id + ".html"), row, city);
-      assert.ok(field(plate) && info && info.amount === row.price && anjukeListing(info, code),
-        name + " 的安居客房屋编码、位置、更新时间或整租数据不符");
-      const file = `anjuke/${code}.json`;
+      const shared = row.kind === "room";
+      assert.ok(field(plate) && info && info.amount === row.price &&
+        (shared ? info.date === row.date && info.area === row.area && info.rooms === row.rooms &&
+          info.room === row.room && portalRoom(info, code) : anjukeListing(info, code)),
+      name + " 的安居客房屋编码、位置、更新时间或" + (shared ? "合租" : "整租") + "数据不符");
+      const file = (shared ? "colease/" : "anjuke/") + code + ".json";
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
       continue;

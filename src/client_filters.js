@@ -24,7 +24,9 @@ function describeMarketFilters() {
   const summary = byFilterId("budgetSummary");
   if (basis === "estRent") {
     const layout = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
-    summary.textContent = listedRent() ? "小区按" + rentCaption() + "月租中位数筛选，单套报价可能超出预算。区域仍按面积折算。" :
+    summary.textContent = roomMap() ? "按单间月租中位数筛选。主次卧可能不同，需核对水电、管理费和押金。" +
+      (listedRent() ? "" : "未标价处按 23㎡ 估租。") :
+      listedRent() ? "小区按" + rentCaption() + "月租中位数筛选，单套报价可能超出预算。区域仍按面积折算。" :
       rentMap() && activeSampleScope() === "auto" && rentLayout !== "room" ?
         "优先有日期的报价，再优先" + layout.short + "整租月租。折算或估算按 " + layout.eqSqm + "㎡ 计算。单套报价可能超出预算。" :
       "按" + layout.label + "（约 " + layout.eqSqm + "㎡）折算或估算，可在租房模式切换户型。";

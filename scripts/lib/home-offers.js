@@ -192,6 +192,7 @@ function apartmentOffer(html, url) {
 // require the same listing id, district, neighbourhood and development.
 function anjukeOffer(html, row, city) {
   const { url, code, name, district, plate } = row;
+  const shared = row.kind === "room";
   const id = url.split("/").pop();
   const gPage = url.includes("/gfangyuan/");
   if (!url || url !== anjukeLink(code, { id, gPage })) return null;
@@ -199,15 +200,19 @@ function anjukeOffer(html, row, city) {
   const title = visibleText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(content)?.[1] || "").replace(/^(?:〖[^〗]*〗|【[^】]*】)/, "");
   if (!title.startsWith(name + "，" + plate + "租房，") ||
       !title.endsWith("，" + district + "租房-" + city + "58安居客") ||
-      /合租|短租|床位|日租|找室友|次卧|主卧|多人间|写字楼|商铺|工作室|办公|隔断|厂房|仓库|酒店|员工宿舍|单间出租|整栋出租|多户型可选|可分租/.test(title)) return null;
+      /短租|床位|日租|多人间|写字楼|商铺|工作室|办公|隔断|厂房|仓库|酒店|员工宿舍|整栋出租|多户型可选|可分租/.test(title) ||
+      (shared ? /整租|阁楼|地下室|沙发床|二房东|合住房|转租费/ : /合租|找室友|次卧|主卧|单间出租/).test(title)) return null;
   const text = visibleText(content).split(/猜你喜欢|推荐房源|相似房源|附近房源/)[0];
-  if (!/(?:^| )整租(?: |$)/.test(text) ||
-      /已下架|已出租|已过期|无效房源|已失效|已被删除|不再出租|已租出|合租|日租|短租|分租|次卧|主卧出租|隔断间|床位|商水商电|单间出租|房间出租/.test(text)) return null;
+  if (/已下架|已出租|已过期|无效房源|已失效|已被删除|不再出租|已租出|日租|短租|分租|隔断|床位|商水商电/.test(text) ||
+      (shared ? /整租|宿舍|酒店|厂房|写字楼|商住|合住房|次卧隔|隔出|转租费|找床位|二房东|沙发床出租|多人间|阁楼|地下室|工位|车位出租|月付起/ :
+        /合租|次卧|主卧出租|单间出租|房间出租/).test(text)) return null;
   const location = `小区： ${name} (${district} ${plate})`;
   const card = text.split(/房屋配套|房源概况|联系经纪人/)[0];
   if (!card.includes(location)) return null;
   const info = [...card.matchAll(/房屋编码：\s*(\d+)，更新时间：\s*(20\d\d)年(\d{1,2})月(\d{1,2})日/g)];
-  const rent = [...card.matchAll(/(?:^| )([1-9]\d{2,5})元\/月 (\d)室(\d)厅 (\d+(?:\.\d{1,2})?)平方米 整租(?: |$)/g)];
+  const pattern = shared ? /(?:^| )([1-9]\d{2,5})元\/月 (\d)室(\d)厅 (\d+(?:\.\d{1,2})?)平方米 合租(?: |$)/g :
+    /(?:^| )([1-9]\d{2,5})元\/月 (\d)室(\d)厅 (\d+(?:\.\d{1,2})?)平方米 整租(?: |$)/g;
+  const rent = [...card.matchAll(pattern)];
   if (info.length !== 1 || info[0][1] !== id || rent.length !== 1 || rent[0].index >= info[0].index) return null;
   const [, , year, month, d] = info[0];
   const date = year + "-" + month.padStart(2, "0") + "-" + d.padStart(2, "0");
@@ -226,7 +231,17 @@ function anjukeOffer(html, row, city) {
   if (!day(date) || !fields.includes(location) || areas.length !== 1 || Number(areas[0][1]) !== area ||
       totals.length !== 1 || Number(totals[0][1]) !== amount || plans.length !== 1 ||
       plans[0][1] !== bedrooms || plans[0][2] !== halls) return null;
-  return { code, district, name, zone: plate, id, ...(gPage ? { gPage } : {}), date, amount, area, rooms, detail: true, whole: true, at: row.at };
+  const result = { code, district, name, zone: plate, id, ...(gPage ? { gPage } : {}), date, amount, area, rooms, detail: true, at: row.at };
+  if (!shared) {
+    // 商住楼 can be part of the registered project name. Only an explicit
+    // residential unit permits the second (project and address) review.
+    if (/商住楼$/.test(name) && usage?.[1] === "普通住宅" && !gPage &&
+        !/商住两用|办公|商用|底商出租|商铺出租|商水|商电/.test(text)) result.housingUse = usage[1];
+    return { ...result, whole: true };
+  }
+  const room = [...fields.matchAll(/房间：\s*(主卧|次卧)(?: |$)/g)];
+  if (room.length !== 1 || !card.includes("房屋信息") || !fields.includes("楼层：") || !fields.includes("朝向：")) return null;
+  return { ...result, source: "anjuke", shared: true, room: room[0][1] };
 }
 
 // Parse only the signed-price section. A listing title, a recommendation

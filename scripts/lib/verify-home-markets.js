@@ -31,11 +31,11 @@ function assertPublicFields(doc) {
   only(doc, "schema code city osm period notices homes");
   for (const note of doc.notices || []) {
     only(note, "id sk name issues");
-    only(note.issues, "ask rent datedRent centanet ijSale ijArea ijRent ijPlace");
+    only(note.issues, "ask rent datedRent tenure centanet ijSale ijArea ijRent ijPlace");
   }
   only(doc.period, "start end last");
   for (const h of doc.homes) {
-    only(h, "name sk ids center xfl offerName deal contract centanet ijSale ijRents ask rent layouts guide board trend recent village program usage partSales unphased");
+    only(h, "name sk ids center xfl offerName deal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased");
     for (const part of h.partSales || []) only(part, "name count channels value meanArea");
     only(h.usage, "kind note source url location");
     only(h.trend, "name zone id month points value at");
@@ -49,10 +49,18 @@ function assertPublicFields(doc) {
     for (const group of [h.ijSale, ...h.ijSale?.bands || []]) only(group?.place, "section id zone at sold date");
     only(h.deal, "name value count channels meanArea partialPlate omitted bands");
     for (const row of h.deal?.bands || []) only(row, "band count value channels meanArea");
+    only(h.saleGuide, "street page number value");
     only(h.guide, "street values page");
     only(h.village, "street values page");
     only(h.program, "kind note date url operation");
     only(h.program?.operation, "period basis rate");
+    if (h.shared) {
+      only(h.shared.recent, "30 90");
+      for (const x of [h.shared, ...Object.values(h.shared.recent || {})]) {
+        only(x, "kind count value min max since at first last anjuke agency main secondary example low recent");
+        for (const r of [x.example, x.low]) only(r, "amount area rooms room source id date gPage");
+      }
+    }
     only(h.recent, "30 90");
     for (const slice of Object.values(h.recent || {})) only(slice, "ask rent one two three four");
     for (const view of offerViews(h)) {
@@ -94,7 +102,17 @@ function offerReferences(h, code, now) {
       }
     }
   }
-  return refs;
+  const rooms = new Set();
+  if (h.shared) for (const g of [h.shared, ...Object.values(h.shared.recent || {})]) {
+    assert.ok(g.at <= now, "合租挂牌核对日期异常");
+    for (const x of [g.example, g.low]) {
+      if (x?.source !== "anjuke") continue;
+      const id = "anjuke/" + x.id;
+      assert.ok(!refs.has(id), "同一房源同时标为合租和整租");
+      rooms.add(id);
+    }
+  }
+  return new Set([...refs, ...rooms]);
 }
 
 function verifyHomeMarkets(root, json, osm) {
@@ -113,7 +131,7 @@ function verifyHomeMarkets(root, json, osm) {
     assertPublicFields(doc);
     assert.equal(doc.osm, osm.timestamp.slice(0, 10), "地块版本已更新，请复核小区样本");
     if (doc.period) assert.ok(doc.period.end <= now, "未来的成交记录");
-    const records = new Map();
+    const records = new Map(), serials = new Set();
     const addresses = agencyAddresses(code);
     const uses = usageRecords(code);
     for (const h of doc.homes) {
@@ -134,6 +152,10 @@ function verifyHomeMarkets(root, json, osm) {
         assert.ok(entry && h.ids.length === 1 && h.ids[0] === entry.sites[h.name], "用途资料与地块不符");
         assert.deepEqual(entry.reference, h.usage);
         assert.deepEqual(h.partSales?.map(t => t.name), entry.parts, "分期来源名称变化");
+      }
+      if (h.saleGuide) {
+        assert.ok(!serials.has(h.saleGuide.number), "历史参考价序号重复 " + h.saleGuide.number);
+        serials.add(h.saleGuide.number);
       }
       if (h.program) {
         const entry = programs.find(t => t.district === district && t.name === h.name);

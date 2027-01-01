@@ -118,7 +118,7 @@ function renderLocalDirectory() {
     const origin = !s.estimated && sampleMetric() ? sampleOrigin(s) : "";
     const caution = small ? "样本不足 3 条，仅作个案参考" : "";
     const basis = origin && (rentMap()
-      ? { trade: "同室数整租挂牌", offer: "整租单价折算月租", reference: "未标发布日期的整租挂牌" }
+      ? { trade: roomMap() ? "合租单间挂牌" : "同室数整租挂牌", offer: "整租单价折算月租", reference: "未标发布日期的整租挂牌" }
       : { trade: "成交记录", offer: "逐套出售挂牌", reference: "平台参考价，未披露样本量" })[origin];
     const hint = [basis, caution].filter(Boolean).join("，");
     const approximate = s.estimated || timelineActive || (metricMode !== "resale" && !monthlyQuote(s.market));

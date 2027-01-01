@@ -560,5 +560,38 @@
       "https://house.leju.com/sz/165602/",
       "https://static.cninfo.com.cn/finalpage/2025-12-25/1224895385.PDF#page=25"
     ]
+  },
+  {
+    "district": "南山",
+    "name": "蛇口人才公寓",
+    "ids": [
+      376363171
+    ],
+    "reference": {
+      "kind": "安居房项目",
+      "date": "2016-04-14",
+      "url": "https://zjj.sz.gov.cn/ztfw/zfbz/xmxx/content/post_6565156.html",
+      "note": "2015 年竣工表列为安居型商品房，共 255 套，位于后海大道东、蓝天路北。当前产权和转让条件请逐套核实。"
+    },
+    "evidence": [
+      "https://www.sz.gov.cn/szzt2010/zdlyzl/zf/jsxx/content/post_1378793.html"
+    ]
+  },
+  {
+    "district": "南山",
+    "name": "壹栈人才公寓·花间",
+    "ids": [
+      1427028191
+    ],
+    "reference": {
+      "kind": "保障房计划",
+      "date": "2024-12-30",
+      "url": "https://zjj.sz.gov.cn/attachment/1/1530/1530842/11931130.pdf#page=7",
+      "note": "2024 年计划将壹栈人才公寓花间项目列为保障性住房建设重点项目，位于工业八路招商桃花园四期，计划 508 套。实际交付、租金和供应对象请以最新公告为准。"
+    },
+    "evidence": [
+      "https://www.sz.gov.cn/attachment/1/1530/1530842/11931129.pdf#page=7",
+      "https://zjj.sz.gov.cn/ztfw/zfbz/ndjh2017/"
+    ]
   }
 ]

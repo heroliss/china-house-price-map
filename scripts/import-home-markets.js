@@ -12,14 +12,15 @@ const HomeMarket = require("../src/market_math");
 const { usageRecords, districtCheck } = require("./lib/market-areas");
 const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
-const { collectOffers, boardPrices, trendPrices, historicGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
+const { collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
 const { refreshFang } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { buildTransactions } = require("./lib/sz-deals");
 const { previousLeases, confirmLeases } = require("./lib/previous-leases");
-const { stationIndex, stationLeases, stationSales } = require("./lib/station-offers");
+const { stationIndex, stationLeases, stationSales, stationRooms } = require("./lib/station-offers");
+const { collectRooms, separateTenure } = require("./lib/shared-rooms");
 const { guardCoverage } = require("./compare-home-markets");
 const { evidenceTotals } = require("./lib/home-coverage");
 const ROOT = path.join(__dirname, "..");
@@ -45,7 +46,7 @@ function collisions(pages, code) {
   return excluded;
 }
 
-function inputs(folder, code, city, osm, { stationRows, nearbySales, saleHomes = [] } = {}) {
+function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms = [], saleHomes = [] } = {}) {
   const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
   const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
   if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
@@ -85,6 +86,8 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, saleHomes =
   const guides = reference && fs.existsSync(path.join(folder, reference)) ?
     publicationGuides(readJson(path.join(folder, reference)), code) :
     sheets.length ? historicGuides(sheets) : new Map();
+  const saleFile = path.join(folder, "sz-sale-2021.json");
+  const saleGuides = code === "sz" && fs.existsSync(saleFile) ? historicalSaleGuides(readJson(saleFile)) : new Map();
   const villagesPath = path.join(folder, "zjv");
   const villageSheets = code === "sz" ? files(villagesPath, /^p\d{3}\.json$/) : [];
   const villages = villageSheets.length ? historicGuides(villageSheets, true) : new Map();
@@ -154,17 +157,20 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, saleHomes =
   const fang = fs.existsSync(updates) ? refreshFang(code, base, readJson(updates)) : base;
   const kfang = path.join(folder, "kfang-sales", code + ".json");
   const units = path.join(folder, "anjuke", code + ".json");
-  const anjuke = fs.existsSync(units) ? readJson(units) : [];
+  const whole = fs.existsSync(units) ? readJson(units) : [];
   const wuba = path.join(folder, "wuba", code + ".json");
   const priorPath = path.join(folder, "previous-leases", code + ".json");
   const previous = fs.existsSync(priorPath) ?
-    previousLeases(readJson(priorPath), code, city, osm, { anjuke, fang }) : new Map();
+    previousLeases(readJson(priorPath), code, city, osm, { anjuke: whole, fang }) : new Map();
+  const roomFile = path.join(folder, "colease", code + ".json");
+  const checks = new Map();
+  const { anjuke, shared } = separateTenure(code, whole, fs.existsSync(roomFile) ? readJson(roomFile) : [], checks);
+  const sharedRooms = collectRooms(code, shared, nearbyRooms, { excluded, anjuke, previous });
   const salePages = path.join(folder, "agency-sales", code + ".json");
   const rentalPages = path.join(folder, "agency-rentals", code + ".json");
   const agencySales = fs.existsSync(salePages) ? readJson(salePages) : [];
   const agencyRentals = fs.existsSync(rentalPages) ? readJson(rentalPages) : [];
-  const checks = new Map();
-  const offers = collectOffers({ code, checks, uses, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
+  const offers = collectOffers({ code, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
     anjuke, previous, stationRows, stationSales: nearbySales, wuba: fs.existsSync(wuba) ? readJson(wuba) : [],
     agencySales, agencyRentals,
@@ -185,7 +191,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, saleHomes =
   const areaReview = path.join(folder, "review", "agency-area", code + ".json");
   if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
   const addresses = agencyAddresses(code, excluded);
-  return { ...tx, checks, contracts, centanet, agency, addresses, offers, previous, boards, trends, guides, villages, programs, uses, aliases, combined };
+  return { ...tx, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, guides, saleGuides, villages, programs, uses, aliases, combined };
 }
 
 function locateCities(cities, projection) {
@@ -194,7 +200,7 @@ function locateCities(cities, projection) {
     const districts = new Map();
     regions.set(city, districts);
     if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
-    for (const group of [data.records, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.guides, data.villages,
+    for (const group of [data.records, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
       data.programs, data.uses, data.aliases, data.boards, data.trends, data.spellings]) {
       if (!group) continue;
       for (const k of group.keys()) {
@@ -244,6 +250,7 @@ function summarize(data) {
     partialDeals: a.filter(h => h.deal?.partialPlate).length, rent: a.filter(h => h.rent).length,
     layouts: a.filter(h => h.layouts).length,
     robustRent: a.filter(h => h.rent?.count >= 3).length, historic: a.filter(h => h.guide).length,
+    saleGuides: a.filter(h => h.saleGuide).length,
     villages: a.filter(h => h.village).length, programs: a.filter(h => h.program).length, uses: a.filter(h => h.usage).length };
 }
 
@@ -256,7 +263,9 @@ function locateStationPages(folder, byCity, projection) {
     const pages = fs.existsSync(file) ? readJson(file) : [];
     const saleFile = path.join(folder, "agency-station-sales", code + ".json");
     const sales = fs.existsSync(saleFile) ? readJson(saleFile) : [];
-    const cityNames = new Set([...pages, ...sales].flatMap(p => p.rows.map(r => normalizeCommName(r[1]))));
+    const roomsFile = path.join(folder, "agency-station-rooms", code + ".json");
+    const rooms = fs.existsSync(roomsFile) ? readJson(roomsFile) : [];
+    const cityNames = new Set([...pages, ...sales, ...rooms].flatMap(p => p.rows.map(r => normalizeCommName(r[1]))));
     // A district supplied by a sales page cannot be used to decide
     // whether the same name occurs elsewhere in the city.
     const trades = path.join(folder, "agency", code + ".json");
@@ -264,20 +273,37 @@ function locateStationPages(folder, byCity, projection) {
       if (!page.rent) for (const [name] of page.rows) cityNames.add(normalizeCommName(name));
     }
     if (!cityNames.size) continue;
-    pending.set(city, { pages, sales, cityNames });
+    pending.set(city, { pages, sales, rooms, cityNames });
   }
   if (!pending.size) return records;
   const locations = locateCities(pending, projection);
   const stops = stationIndex(ROOT, locations);
-  for (const [city, { pages, sales }] of pending) {
+  for (const [city, { pages, sales, rooms }] of pending) {
     const code = byCity.get(city), saleHomes = locations.get(city);
     records.set(city, {
       saleHomes,
+      nearbyRooms: rooms.length ? stationRooms(code, rooms, saleHomes, stops) : [],
       stationRows: pages.length ? stationLeases(code, pages, saleHomes, stops) : [],
       nearbySales: sales.length ? stationSales(code, sales, saleHomes, stops) : [],
     });
   }
   return records;
+}
+
+function guardReplacement(old, doc) {
+  const { city } = doc;
+  guardCoverage(old, doc);
+  const prev = summarize(old), current = summarize(doc);
+  for (const k of ["observed", "robust", "dated", "shared", "deals", "broker", "contracts", "centanet", "ijSales", "ijRents", "boards", "trends", "listings", "rent", "leases", "layouts", "historic", "saleGuides", "villages", "programs", "uses"]) {
+    if (prev[k] && current[k] < prev[k] * .9) throw Error(city + " " + k + "样本数大幅下降，请在独立目录复核");
+  }
+  if (old.period && (!doc.period || doc.period.last < old.period.last)) throw Error(city + " 的成交数据日期倒退");
+}
+
+// Keep one canonical encoding for import, verification and publication.
+// A duplicate key hidden by JSON.parse must never survive to the public file.
+function encodeMarket({ homes, ...info }) {
+  return JSON.stringify(info).slice(0, -1) + ',"homes":[\n' + homes.map(h => JSON.stringify(h)).join(",\n") + "\n]}\n";
 }
 
 function importMarkets(folder, output, codes) {
@@ -307,20 +333,14 @@ function importMarkets(folder, output, codes) {
     const file = path.join(output, code + ".json");
     if (fs.existsSync(file)) {
       const old = readJson(file);
-      guardCoverage(old, doc);
-      const prev = summarize(old), current = summarize(doc);
-      for (const k of ["observed", "robust", "dated", "deals", "broker", "contracts", "centanet", "ijSales", "ijRents", "boards", "trends", "listings", "rent", "leases", "layouts", "historic", "villages", "programs", "uses"]) {
-        if (prev[k] && current[k] < prev[k] * .9) throw Error(city + " " + k + "样本数大幅下降，请在独立目录复核");
-      }
-      if (old.period && (!doc.period || doc.period.last < old.period.last)) throw Error(city + " 的成交数据日期倒退");
+      guardReplacement(old, doc);
     }
     console.log(city, JSON.stringify(summarize(doc)));
     checked.push([file, doc]);
   }
   fs.mkdirSync(output, { recursive: true });
-  for (const [file, { homes, ...info }] of checked) {
-    const data = JSON.stringify(info).slice(0, -1) + ',"homes":[\n' + homes.map(h => JSON.stringify(h)).join(",\n") + "\n]}\n";
-    fs.writeFileSync(file + ".tmp", data, "utf8");
+  for (const [file, doc] of checked) {
+    fs.writeFileSync(file + ".tmp", encodeMarket(doc), "utf8");
     fs.renameSync(file + ".tmp", file);
   }
 }
@@ -331,4 +351,4 @@ if (require.main === module) {
   importMarkets(folder, output, codes);
 }
 
-module.exports = { importMarkets, inputs, summarize, collisions, locateCities, locateStationPages };
+module.exports = { encodeMarket, guardReplacement, importMarkets, inputs, summarize, collisions, locateCities, locateStationPages };

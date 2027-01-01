@@ -687,7 +687,7 @@ ${readSources(STYLES)}
       <div class="metricTabs" role="tablist" aria-label="地图指标切换">
         <button class="metricTab active" role="tab" aria-selected="true" data-metric="resale" title="各地二手住宅参考均价，月度样本优先">二手参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="newPrice" title="各地在售新建住宅参考均价">新房均价</button>
-        <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="整租按同室数挂牌月租、面积折算或周边估算（元/月）">月租参考</button>
+        <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="整租按同室数挂牌、面积折算或估算。合租优先用单间挂牌（元/月）">月租参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="yoy" title="与去年同期相比的房价涨跌幅">同比涨跌</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="rentYield" title="年租金除以房价的现金流回报率">租金回报</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="priceToIncome" title="当地普通家庭买一套90㎡住宅所需年数">房价收入比</button>
@@ -989,6 +989,7 @@ ${readSources(STYLES)}
           </div>
           <div class="quoteFilter" id="leaseTime" hidden>
             <label><input id="datedOnly" type="checkbox"> 只看房源页标有日期的挂牌</label>
+            <span id="roomDates" hidden>单间挂牌日期</span>
             <span id="dateSummary"></span>
             <select id="leaseDays" class="layoutChoice" aria-label="整租房源标注日期范围" hidden></select>
           </div>
@@ -1021,8 +1022,8 @@ ${readSources(STYLES)}
           </details>
           <details id="guideDirectory" class="rentReferences" hidden>
             <summary id="guideHeading"></summary>
-            <p>每平方米月租，按住宅类型分列。仅作历史对照，不计入当前挂牌、估租或预算。</p>
-            <input type="search" id="guideSearch" autocomplete="off" aria-label="筛选历史租金小区或街道" placeholder="查小区名或街道">
+            <p id="guideHelp"></p>
+            <input type="search" id="guideSearch" autocomplete="off" aria-label="按小区名或街道筛选历史对照" placeholder="查小区名或街道">
             <div id="guideList" class="referenceList" role="group" aria-labelledby="guideHeading"></div>
           </details>
         </div>
@@ -1152,6 +1153,8 @@ ${readSources(STYLES)}
     <h3>怎样看小区样本</h3>
     <p>二手价可切到「仅样本」再选「成交或逐套挂牌」，排除小区参考价和估算。需要多条依据时选「单项 ≥3 条」。成交按渠道分别计数，避免把不同平台上同一笔交易重复相加。</p>
     <p>租金可按室数和面积只看整套月租。勾选有日期的挂牌后可缩短回溯天数。逐套出售挂牌也能按日期筛选。天数从小区的核对日倒推，过期、未标日的报价不计入筛选后的价格与数量。更新日不等于首发日，页面可能已经下架。</p>
+    <p>「单间」只统计明确合租的每间月租。选「仅单间挂牌」可排除面积折算。主卧与次卧的租金可能相差很大，详情中可查房间类型和原报价。</p>
+    <p>深圳二手价下可查 2021 年官方参考价。历史参考价和参考租金另列，按名称或街道搜索后点小区可查原表，均不进入当前样本和估算。</p>
     <p>打开「覆盖明细」可看当前列表里各来源的小区数和实际填色依据。挂牌是房东或经纪人的开价。成交取自公开统计与平台签约记录，不能代表全部交易。条数少、房型或用途混杂时，建议再核对原页面。</p>
     <h3>哪些数字是估算</h3>
     <p>「市均」或「上级」表示沿用所属城市、县市或大片区的数据。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，新补充的记录按区划、名称和轮廓编号匹配，仍需核对地址和分期。缺少小区样本时，参考同区周边的多笔成交、挂牌或平台参考价，再结合本区均价和附近板块估算。挂牌、平台均价、估算和实际成交价可能有较大差异。</p>

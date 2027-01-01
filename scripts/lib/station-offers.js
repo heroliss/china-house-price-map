@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { normalizeCommName } = require("../../src/community_math");
-const { agencyRentalLink, agencyRentalQuote, agencyRentalZone, agencySaleLink, agencySaleQuote } = require("../../src/market_math");
+const { roomQuote, agencyRentalLink, agencyRentalQuote, agencyRentalZone, agencySaleLink, agencySaleQuote } = require("../../src/market_math");
 const { observedDate } = require("./home-samples");
 const { publicHtml, visibleText } = require("./home-offers");
 const saleZones = require("../../src/agency_submarkets");
@@ -31,7 +31,8 @@ function stationSource({ code, url, at, station }) {
   return { code, station, id, at, file: code + "-5i5j-" + id.replaceAll("/", "-") + ".html" };
 }
 
-function stationPage(html, { code, station, id, at, sale = false }) {
+function stationPage(html, { code, station, id, at, sale = false, shared = false }) {
+  assert.ok(!shared || code === "bj" && !sale, "仅核对北京出租站页的合租");
   const body = publicHtml(html);
   const title = visibleText(body.match(/<title\b[^>]*>([^<]{1,300})<\/title>/i)?.[1] || "");
   const city = [...BUILTIN_CITY_CODES].find(([, value]) => value === code)?.[0];
@@ -52,26 +53,34 @@ function stationPage(html, { code, station, id, at, sale = false }) {
   const start = city + station, end = "租房-" + city + "小区房源-房屋出租-房租价格-我爱我家";
   const filters = title.slice(start.length, -end.length);
   assert.ok(city && stationName(station) && route(code, id) && title.startsWith(start) && title.endsWith(end) &&
-    /^(?:\d+(?:-\d+)?(?:元|㎡)(?:以下|以上)?|[一二三四五六]室(?:及以上)?|业主直租|相寓|整租|精装|简装|最新发布|近地铁|随时看房)*$/.test(filters),
+    !filters.includes(shared ? "整租" : "合租") &&
+    /^(?:\d+(?:-\d+)?(?:元|㎡)(?:以下|以上)?|[一二三四五六]室(?:及以上)?|业主直租|相寓|整租|合租|精装|简装|最新发布|近地铁|随时看房)*$/.test(filters),
   "车站名称或出租页标题不符");
   const day = observedDate(at);
   const text = visibleText(body.replace(/<h2\b[^>]*>/gi, " ## ")).replace(/&middot;|&#183;/gi, "·");
   const cards = text.split(/猜你喜欢|同价位小区|周边在租|同商圈小区|附近房源|推荐房源|相关房源|为你推荐/)[0].split("## ");
   const seen = new Set(), rows = [];
   for (const card of cards) {
-    if (/商水商电|短租|合租|已下架|隔断|已租出|已失效|床位|商办|日租|分租/.test(card)) continue;
-    const m = /^整租·([\u3400-\u9fff0-9a-zA-Z·.-]{1,19})·([\u3400-\u9fff0-9a-zA-Z()（）·.-]{3,36})·([1-8])室(?:·\d厅)? \3 室 \d 厅 · (\d+(?:\.\d{1,2})?)㎡ · [东南西北/ ]{1,12} · [高中低底顶]楼层\/\d+层(?: · [\u3400-\u9fff]{1,8})? \1 \2(?: · 距离地铁([\u3400-\u9fff0-9a-zA-Z·]{2,16}?)(\d{1,4})米)? \d+\s*人关注 · 近30天带看\s*\d+\s*次 · (20\d\d-\d\d-\d\d)发布 ([1-9]\d{2,5})\s*元\/月 出租方式：整租(?: |$)/.exec(card);
+    if (card.includes(shared ? "整租" : "合租") ||
+        /商水商电|短租|已下架|隔断|已租出|已失效|床位|商办|日租|分租|已出租|已过期/.test(card)) continue;
+    const m = shared ?
+      /^合租·([\u3400-\u9fff0-9a-zA-Z·.-]{1,19})·([\u3400-\u9fff0-9a-zA-Z()（）·.-]{3,36})·([2-8])室·(房间[A-H]?) \3 室 \d 厅 · (\d+(?:\.\d{1,2})?)㎡ · [东南西北/ ]{1,12} · [高中低底顶]楼层\/\d+层(?: · [\u3400-\u9fff]{1,8})? \1 \2(?: · 距离地铁([\u3400-\u9fff0-9a-zA-Z·]{2,16}?)(\d{1,4})米)? \d+\s*人关注 · 近30天带看\s*\d+\s*次 · (20\d\d-\d\d-\d\d)发布 ([1-9]\d{2,5})\s*元\/月 出租方式：合租(?: |$)/.exec(card) :
+      /^整租·([\u3400-\u9fff0-9a-zA-Z·.-]{1,19})·([\u3400-\u9fff0-9a-zA-Z()（）·.-]{3,36})·([1-8])室(?:·\d厅)? \3 室 \d 厅 · (\d+(?:\.\d{1,2})?)㎡ · [东南西北/ ]{1,12} · [高中低底顶]楼层\/\d+层(?: · [\u3400-\u9fff]{1,8})? \1 \2(?: · 距离地铁([\u3400-\u9fff0-9a-zA-Z·]{2,16}?)(\d{1,4})米)? \d+\s*人关注 · 近30天带看\s*\d+\s*次 · (20\d\d-\d\d-\d\d)发布 ([1-9]\d{2,5})\s*元\/月 出租方式：整租(?: |$)/.exec(card);
     if (!m) continue;
+    const room = shared ? m.splice(4, 1)[0] : null;
     const [, zone, name, n, a, near, meters, date, p] = m;
     const rooms = Number(n), area = Number(a), amount = Number(p), distance = meters ? Number(meters) : null;
     if (!near && code !== "bj") continue;
-    if (!agencyRentalQuote({ id, date, rooms, area, amount }) || date > day ||
+    const valid = shared ? roomQuote({ source: "agency", id, date, rooms, area, amount, room }, code) :
+      agencyRentalQuote({ id, date, rooms, area, amount });
+    if (!valid || date > day ||
         Date.parse(day) - Date.parse(date) > 183 * 86400000 || near && (distance < 1 || distance > 2600)) continue;
     const row = [zone, name, near || null, distance, date, rooms, area, amount];
+    if (shared) row.push(room);
     if (!seen.has(row.join("|"))) rows.push(row);
     seen.add(row.join("|"));
   }
-  assert.ok(rows.length && rows.length <= 40, "没有近期整租卡片或记录数异常");
+  assert.ok(rows.length && rows.length <= 40, shared ? "没有近期合租卡片或记录数异常" : "没有近期整租卡片或记录数异常");
   return { code, station, id, at, rows };
 }
 
@@ -112,7 +121,12 @@ function stationSales(code, pages, homes, stops) {
   return stationOffers(code, pages, homes, stops, true);
 }
 
-function stationOffers(code, pages, homes, stops, sale) {
+function stationRooms(code, pages, homes, stops) {
+  assert.equal(code, "bj", "合租车站列表暂仅核对北京");
+  return stationOffers(code, pages, homes, stops, false, true);
+}
+
+function stationOffers(code, pages, homes, stops, sale, shared = false) {
   const areas = new Map();
   for (const [city, district, , zone] of saleZones) {
     if (city !== code) continue;
@@ -132,14 +146,14 @@ function stationOffers(code, pages, homes, stops, sale) {
     stations.set(path, station);
     const observed = observedDate(at);
     for (const row of rows) {
-      assert.ok(Array.isArray(row) && row.length === (sale ? 7 : 8), "缺少站点挂牌的位置或房源信息");
+      assert.ok(Array.isArray(row) && row.length === (sale ? 7 : shared ? 9 : 8), "缺少站点挂牌的位置或房源信息");
       const [zone, name, near, meters] = row;
       const missing = sale || (code === "bj" && near === null && meters === null);
       const [date, rooms, area, amount, total] = row.slice(sale ? 2 : 4);
-      const item = { source: "agency", at: observed, id, date, rooms, area, amount, ...(sale ? { total } : {}) };
+      const item = { source: "agency", at: observed, id, date, rooms, area, amount, ...(sale ? { total } : shared ? { room: total } : {}) };
       assert.ok(typeof zone === "string" && places.test(zone) && typeof name === "string" && community.test(name) &&
         (missing || (stationName(near) && Number.isInteger(meters) && meters > 0 && meters <= 2600)) &&
-        (sale ? agencySaleQuote(item) : agencyRentalQuote(item)) && date <= observed, "站点挂牌的区位、金额或日期异常");
+        (sale ? agencySaleQuote(item) : shared ? roomQuote(item, code) : agencyRentalQuote(item)) && date <= observed, "站点挂牌的区位、金额或日期异常");
       if (Date.parse(observed) - Date.parse(date) > (sale ? 365 : 183) * 86400000) continue;
       const home = unique.get(normalizeCommName(name));
       if (!home) continue;
@@ -156,4 +170,4 @@ function stationOffers(code, pages, homes, stops, sale) {
   return matched;
 }
 
-module.exports = { stationSource, stationPage, stationIndex, stationLeases, stationSales };
+module.exports = { stationSource, stationPage, stationIndex, stationLeases, stationSales, stationRooms };

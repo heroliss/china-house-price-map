@@ -643,7 +643,9 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .priceNotice { font-size: 11.5px; }
 .xqSpecCard > .priceNotice { margin-block: 8px; }
 :root[data-theme="dark"] :is(.priceNotice, .homeEvidence .marketGap) { color: #ffe0aa; background: #3c3022; }
-.rentOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
+.homeEvidence .roomOffer { border-inline-start: 3px solid var(--brand); }
+.roomOffer p { margin: 0; }
+.rentOffer, .roomOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
 .leaseExample { border-top: 1px dashed var(--line); padding-top: 5px; }
 .leaseType { display: grid; gap: 5px; padding: 8px 0 3px; }
 .leaseType + .leaseType { border-top: 1px solid var(--line); margin-top: 6px; }

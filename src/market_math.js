@@ -38,7 +38,7 @@ const HomeMarket = (() => {
     (r.count !== 1 || r.first === r.last) && epoch(r.at) - epoch(r.first) <= days * 86400000;
   const updatedCount = q => (q.fang || 0) + (q.anjuke || 0);
   const rentChannels = Object.freeze(["istay", "celine", "fang", "anjuke", "agency", "wuba"]);
-  const datedCount = q => q.istay + (q.celine || 0) + (q.agency || 0) + (q.wuba || 0) + updatedCount(q);
+  const datedCount = q => q.kind === "room" ? q.anjuke + q.agency : q.istay + (q.celine || 0) + (q.agency || 0) + (q.wuba || 0) + updatedCount(q);
   const dateBasis = x => !x?.date ? "" : x.source === "wuba" ? "页面标注" :
     ["fang", "anjuke"].includes(x.source) ? "更新" : "发布";
   const reviewedCities = new Set("sz sh bj gz dg huizhou fs hz cd zh zs nanjing wuhan cq suzhou xian hf xm tj wuxi taiyuan jm zhaoqing qd nb cs jn nc cz ts wf".split(" "));
@@ -80,6 +80,7 @@ const HomeMarket = (() => {
   const hasDates = q => !!q && positive(q.count) && datedCount(q) === q.count;
 
   function validExample(r, allowUnknown = false, x = r?.example) {
+    if (r?.kind === "room" || x?.room !== undefined) return false;
     if (!positive(r?.count) || !observed(r) || !Number.isInteger(r.istay) || !within(r.istay, 0, r.count) ||
         rentChannels.some(k => k !== "istay" && r[k] !== undefined && (!positive(r[k]) || r[k] > r.count)) ||
         (r.byStation !== undefined && (!Number.isInteger(r.byStation) || !r.agency || !within(r.byStation, 0, r.agency))) ||
@@ -348,6 +349,61 @@ const HomeMarket = (() => {
     return !filters.length || filters.includes(rooms) || rooms >= 4 && filters.includes(10);
   }
 
+  // A room quote is a price for one room. The floor area may describe a
+  // room or include shared space. It is never a per-m² observation.
+  function roomQuote(x, code) {
+    if (!x || !day(x.date) || !positive(x.rooms) || x.rooms < 2 || x.rooms > 8 ||
+        !positive(x.amount) || !within(x.amount, 300, 20000) || !within(x.area, 5, 60) ||
+        !within(x.amount / x.area, 10, 625) || !text(x.room)) return false;
+    if (x.source === "anjuke") return !!anjukeLink(code, x) && (x.gPage === undefined || x.gPage === true) &&
+      (x.room === "主卧" || x.room === "次卧");
+    if (code !== "bj" || x.source !== "agency" || x.gPage !== undefined || !agencyRentalLink(code, x) ||
+        !x.id.startsWith("subway/") || !/^房间[A-H]?$/.test(x.room) ||
+        (x.room.length === 3 && x.room.charCodeAt(2) - 64 > x.rooms)) return false;
+    const filters = Array.from(x.id.matchAll(/r(\d+)/g), m => Number(m[1]));
+    return !filters.length || filters.includes(x.rooms) || x.rooms >= 4 && filters.includes(10);
+  }
+
+  function validRoom(g, code, top = true) {
+    if (g?.kind !== "room" || !positive(g.count) || !observed(g) || !dateRange(g, 183) ||
+        ![g.value, g.min, g.max].every(positive) || !range(g) || g.min < 300 || g.max > 20000 ||
+        g.max > g.min * 2.5 || (g.count === 1 && g.min !== g.max) ||
+        (g.count === 2 && g.value !== Math.round((g.min + g.max) / 2)) ||
+        ![g.anjuke, g.agency, g.main, g.secondary].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        g.anjuke + g.agency !== g.count || g.main + g.secondary !== g.anjuke ||
+        (g.agency && code !== "bj") || !isReviewedCity(code) ||
+        Object.keys(g).some(k => !["kind", "count", "value", "min", "max", "since", "at", "first", "last",
+          "anjuke", "agency", "main", "secondary", "example", "low", ...(top ? ["recent"] : [])].includes(k))) return false;
+    const mid = g.example;
+    if (!roomQuote(mid, code) || mid.amount > g.value ||
+        (g.count % 2 && mid.amount !== g.value) || (g.count === 2 && mid.amount !== g.min) ||
+        (mid.amount > g.min ? !roomQuote(g.low, code) || g.low.amount !== g.min : g.low !== undefined)) return false;
+    const left = { "主卧": g.main, "次卧": g.secondary, room: g.agency };
+    for (const x of [mid, ...(g.low ? [g.low] : [])]) {
+      if (x.amount < g.min || x.date < g.first || x.date > g.last ||
+          --left[x.source === "agency" ? "room" : x.room] < 0 ||
+          Object.keys(x).some(k => !["id", "source", "gPage", "date", "room", "area", "rooms", "amount"].includes(k))) return false;
+    }
+    if (top) {
+      const parts = g.recent;
+      if (parts !== undefined && (!parts || typeof parts !== "object" || Array.isArray(parts) ||
+          !Object.keys(parts).length || Object.keys(parts).some(k => !offerWindows.map(String).includes(k)))) return false;
+      let longer = g;
+      for (const days of [90, 30]) {
+        const slice = parts?.[days];
+        const crosses = inWindow(g.last, g.at, days) && !inWindow(g.first, g.at, days);
+        if (!crosses) {
+          if (slice !== undefined) return false;
+          continue;
+        }
+        if (!validRoom(slice, code, false) || slice.count >= g.count || !inWindow(slice.first, g.at, days) ||
+            !withinGroup(slice, longer) || slice.main > longer.main || slice.secondary > longer.secondary) return false;
+        longer = slice;
+      }
+    }
+    return !g.low || mid.source !== "anjuke" || g.low.source !== "anjuke" || mid.id !== g.low.id;
+  }
+
   // A board is admitted only after its parent district and slug have
   // been checked against the site's visible navigation. The route alone
   // must never be enough to move a sale into a different district.
@@ -483,7 +539,7 @@ const HomeMarket = (() => {
   // An operating report discloses rents for qualifying units. It is not
   // an open-market listing or an offer for every building on the parcel.
   function validProgram(p) {
-    if (!["人才配售", "公共租赁", "保障性租赁", "定向配租"].includes(p?.kind) ||
+    if (!["人才配售", "公共租赁", "保障性租赁", "定向配租", "安居房项目", "保障房计划"].includes(p?.kind) ||
         !text(p.note) || !day(p.date) || typeof p.url !== "string") return false;
     const op = p.operation;
     if (op === undefined) {
@@ -504,6 +560,25 @@ const HomeMarket = (() => {
 
   // A usage note describes the project. It is never a transaction or a
   // licence to apply a particular rent, tenure or mortgage to every unit.
+  // Published in 2021. Never include these figures in the live price
+  // selection, nearby observations or sample counts.
+  const saleEdition = Object.freeze({
+    published: "2021-02-08",
+    notice: "https://zjj.sz.gov.cn/xxgk/tzgg/content/post_10193067.html",
+    source: "https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf",
+  });
+
+  // Final serial number in each district in the original attachment.
+  const saleSections = [[710, "罗湖"], [1429, "福田"], [2128, "南山"], [2294, "盐田"], [2723, "宝安"],
+    [3280, "龙岗"], [3498, "龙华"], [3536, "坪山"], [3566, "光明"], [3594, "大鹏"], [3595, "前海"]];
+
+  function validSaleGuide(g, code, district) {
+    if (!positive(g?.number) || code !== "sz" || !district ||
+        saleSections.find(([end]) => end >= g.number)?.[1] !== district) return false;
+    return g.page === 1 + Math.floor((g.number + 9) / 43) && typeof g.street === "string" &&
+      /^[\u4e00-\u9fff]{1,3}$/.test(g.street) && within(g.value, 16100, 132000) && g.value % 100 === 0;
+  }
+
   const gzRentPdf = "https://zfcj.gz.gov.cn/attachment/7/7994/7994412/10744919.pdf";
   const zsRentPdf = "https://jsj.zs.gov.cn/attachment/0/575/575092/2476771.pdf";
   const jmRentPdf = "https://www.jiangmen.gov.cn/attachment/0/366/366103/3439399.pdf";
@@ -650,8 +725,9 @@ const HomeMarket = (() => {
   function forWindow(h, days, kind) {
     if (!h || !offerWindows.includes(days)) return h;
     const part = h.recent?.[days], result = { ...h };
-    if (kind !== "rent") result.ask = windowGroup(h.ask, part?.ask, h.ask?.at, days);
-    if (kind !== "ask") {
+    if (kind !== "rent" && kind !== "room") result.ask = windowGroup(h.ask, part?.ask, h.ask?.at, days);
+    if (!kind || kind === "room") result.shared = windowGroup(h.shared, h.shared?.recent?.[days], h.shared?.at, days);
+    if (kind !== "ask" && kind !== "room") {
       const end = leaseAnchor(h), groups = {};
       result.rent = windowGroup(h.rent, part?.rent, end, days);
       for (const [key, q] of Object.entries(h.layouts || {})) {
@@ -742,7 +818,7 @@ const HomeMarket = (() => {
       seen.add(row.id);
       for (const [kind, at] of Object.entries(row.issues)) {
         if (!day(at) || !(kind === "ask" || kind === "rent" || kind === "datedRent" ||
-            (kind === "centanet" && code === "sz") ||
+            (["centanet", "tenure"].includes(kind) && code === "sz") ||
             (["ijSale", "ijArea", "ijRent", "ijPlace"].includes(kind) && agencyAreas.has(code)))) return false;
       }
     }
@@ -781,7 +857,7 @@ const HomeMarket = (() => {
       const h = data.homes[i];
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
           !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120 ||
-          !(h.deal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.guide || h.board || h.trend || h.village || h.program || h.usage)) return false;
+          !(h.deal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.village || h.program || h.usage)) return false;
       for (const osm of h.ids) {
         if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
         seen.add(osm);
@@ -817,6 +893,8 @@ const HomeMarket = (() => {
       if (h.offerName !== undefined && (code !== "sz" || !text(h.offerName) || h.ids.length !== 1 ||
           !(h.ask || h.rent || h.layouts))) return false;
       if (h.ask && (!validAsk(h.ask, code) || h.ask.agency && !agencyRentalZone(code, h.sk.split("|")[1]))) return false;
+      if (h.shared !== undefined && (!validRoom(h.shared, code) || h.ids.length !== 1 || h.program || h.usage ||
+          noEstimate(h.name) || (h.shared.agency && !agencyRentalZone(code, h.sk.split("|")[1])))) return false;
       if (h.rent && !validRent(h.rent)) return false;
       if (h.layouts && !validLayouts(h)) return false;
       if (!validRecent(h, code)) return false;
@@ -839,6 +917,11 @@ const HomeMarket = (() => {
             !positive(v.page) || v.page > 205 || !Array.isArray(v.values) || v.values.length !== 4 ||
             !v.values.some(positive) || !v.values.every(n => n === null || (positive(n) && n <= 50000))) return false;
       }
+      if (h.saleGuide !== undefined && (h.ids.length !== 1 || h.usage || h.program || h.village || noEstimate(h.name) ||
+          !validSaleGuide(h.saleGuide, code, h.sk.split("|")[1]) ||
+          (h.guide && h.guide.street !== h.saleGuide.street + "街道"))) return false;
+      if (code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke &&
+          (!h.guide || !h.saleGuide || h.offerName)) return false;
       if (h.guide !== undefined && !validGuide(h.guide, code, h.sk.split("|")[1])) return false;
     }
     return true;
@@ -937,7 +1020,7 @@ const HomeMarket = (() => {
   }
   function quoteSpread(g, kind) {
     if (!g || g.count < 2 || !(g.min > 0) || !(g.max >= g.min * 1.5)) return null;
-    const label = kind === "ask" ? "挂牌单价" : kind === "rent" ? "整租单价" : "同室数月租";
+    const label = g.kind === "room" ? "单间月租" : kind === "ask" ? "挂牌单价" : kind === "rent" ? "整租单价" : "同室数月租";
     return { high: "最高" + label, low: "最低" + label, min: g.min, max: g.max, multiple: g.max / g.min, kind };
   }
   function wideSpread(h, platform) {
@@ -952,6 +1035,7 @@ const HomeMarket = (() => {
   // Keep the units explicit. Prefer an observed total for the selected
   // number of rooms. A dated rate wins over a total of unknown age.
   function leaseFor(h, layout, scope = "auto", band = -1) {
+    if (layout === "room") return h?.shared || null;
     if (!h || !layoutKeys.includes(layout)) return null;
     const total = h.layouts?.[layout];
     if (scope === "layout" || scope === "layout3") return layoutBand(total, band);
@@ -967,7 +1051,8 @@ const HomeMarket = (() => {
       sized: 0, robustSized: 0, layout: 0, robustLayout: 0, rental: 0,
       monthly: 0, converted: 0, datedMonthly: 0, datedLayout: 0, datedSized: 0, quoted: 0, undated: 0, unmarked: 0 };
     for (const s of items) {
-      const h = s.market, q = layoutBand(h?.layouts?.[layout], band), fang = !!(s.hasFang || s.pin || h?.board);
+      const h = s.market, q = layout === "room" ? h?.shared : layoutBand(h?.layouts?.[layout], band);
+      const fang = !!(s.hasFang || s.pin || h?.board);
       if (s.estimated) {
         if (s.regional) c.regional++;
       } else {
@@ -1025,17 +1110,18 @@ const HomeMarket = (() => {
     if (h?.ids?.length !== 1 || h.village || h.program || h.usage || noEstimate(h.name)) return false;
     // Signed leases have their own entry point. They are never nearby
     // whole-home examples or price/rent comparables.
+    if (source === "room") return !!h.shared;
     if (source === "signed") return !!h.ijRents?.length;
     return !!(dealKey(h) || h.ask || Object.values(h.layouts || {}).some(hasDates));
   }
 
   function needsCenter(h) {
-    return !h.usage && !!(comparable(h) || hasDates(h.rent) || canLocate(h) || canLocate(h, "signed"));
+    return !h.usage && !!(comparable(h) || hasDates(h.rent) || canLocate(h) || canLocate(h, "signed") || canLocate(h, "room"));
   }
 
   function nearbyQuote(h, layout, scope, band = -1) {
     if (layout) {
-      const group = layoutBand(h.layouts?.[layout], band);
+      const group = layout === "room" ? h.shared : layoutBand(h.layouts?.[layout], band);
       return hasDates(group) && group.count >= (scope === "layout3" || scope === "multi" ? 3 : 1) ?
         { source: "layout", group } : null;
     }
@@ -1058,7 +1144,7 @@ const HomeMarket = (() => {
     const rows = [];
     for (const point of candidates) {
       const h = point.home;
-      if (!canLocate(h) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
+      if (!canLocate(h, layout) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
       const km = distance(point);
       if (!within(km, 0, 2)) continue;
       const sample = nearbyQuote(h, layout, scope, band);
@@ -1246,10 +1332,10 @@ const HomeMarket = (() => {
   }
 
   function monthly(rent, area) {
-    return rent?.value > 0 && area > 0 && Number.isFinite(area) ?
+    return rent?.kind !== "room" && rent?.value > 0 && area > 0 && Number.isFinite(area) ?
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { codes: [...reviewedCities], isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { codes: [...reviewedCities], roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

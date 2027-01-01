@@ -23,11 +23,11 @@ function comparisonCandidate(r) {
     date: comp && !comp.unitPrice ? "" : saleDate(comp) || (record ? sampleDay(record.at) : detail?.sampleDate || r.period || r.priceDate),
     sk: comp?.market?.sk, ijRents: comp?.market?.ijRents,
     windowLabel: comp?.market?.windowLabel, windowEnd: comp?.market?.windowEnd,
-    trend: comp?.market?.trend, guide: comp?.market?.guide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
+    trend: comp?.market?.trend, guide: comp?.market?.guide, saleGuide: comp?.market?.saleGuide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
     usage: comp?.market?.usage, program: comp?.market?.program, village: comp?.market?.village,
     wide: HomeMarket.wideSpread(comp?.market, comp?.fangQuote?.p ?? comp?.fangQuote?.price),
     url: priceLink(comp, item) || boardUrl(slug), channel: comp ? priceChannel(comp) : "房天下",
-    offers: comp?.market?.rent, rentEstimate: comp?.market?.rentEstimate, layouts: comp?.market?.layouts, code: comp?.market?.code,
+    shared: comp?.market?.shared, offers: comp?.market?.rent, rentEstimate: comp?.market?.rentEstimate, layouts: comp?.market?.layouts, code: comp?.market?.code,
     count: comp?.market?.[comp.priceSource]?.count, bands: comp?.market?.deal?.bands,
     yieldRate: detail?.estRentYield || comp?.yieldHint || effectiveRentYield(r),
   };
@@ -39,9 +39,9 @@ function homeCompareActions(r) {
   const saved = homeComparisons.get(candidate.key);
   if (saved && (saved.price !== candidate.price || saved.basis !== candidate.basis || saved.date !== candidate.date ||
       saved.windowLabel !== candidate.windowLabel || saved.windowEnd !== candidate.windowEnd ||
-      saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.partSales !== candidate.partSales || saved.unphased !== candidate.unphased || saved.listing !== candidate.listing ||
+      saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.saleGuide !== candidate.saleGuide || saved.partSales !== candidate.partSales || saved.unphased !== candidate.unphased || saved.listing !== candidate.listing ||
       saved.wide?.multiple !== candidate.wide?.multiple || saved.usage !== candidate.usage ||
-      saved.program !== candidate.program || saved.village !== candidate.village || saved.bands !== candidate.bands || saved.offers !== candidate.offers || saved.rentEstimate !== candidate.rentEstimate || saved.layouts !== candidate.layouts || saved.yieldRate !== candidate.yieldRate)) {
+      saved.program !== candidate.program || saved.village !== candidate.village || saved.bands !== candidate.bands || saved.offers !== candidate.offers || saved.shared !== candidate.shared || saved.rentEstimate !== candidate.rentEstimate || saved.layouts !== candidate.layouts || saved.yieldRate !== candidate.yieldRate)) {
     Object.assign(saved, candidate);
     if (comparisonVisible()) renderHomeComparison();
   }
@@ -182,6 +182,10 @@ function comparedHomeRows() {
   if (homes.some(h => h.program)) rows.push(["专项住房（非市场价）", h =>
     h.program ? [h.program.kind + " · " + h.program.date,
       [HomeMarket.operationText(h.program.operation), h.program.note].filter(Boolean).join("。")] : ["—"], "program"]);
+  if (homes.some(h => h.saleGuide)) rows.push(["2021 年二手住房参考价", h => {
+    const g = h.saleGuide;
+    return g ? [fmt(g.value) + " 元/㎡", "历史对照 · " + g.street + " · 第 " + g.page + " 页 · 序号 " + g.number] : ["—"];
+  }, "saleGuide"]);
   if (homes.some(h => h.guide)) rows.push(["官方租金 · 历史对照", h => {
     const g = rentalGuide(h);
     return g ? [g.summary + " 元/㎡·月", g.year + " 年 · " + h.guide.street + " · 第 " + h.guide.page + " 页"] : ["—"];
@@ -204,7 +208,18 @@ function comparedHomeRows() {
     rows.push([area + "㎡ 总价", h => [h.price ? (h.price * area / 10000).toFixed(1) + " 万" : "—"]],
       ["估算月供", h => [h.partSales ? "需选定分期" : h.usage ? "需核实用途" : h.price ? quote(payment(h)) : "—"]]);
   }
-  if (homes.some(h => h.offers || (!h.usage && !h.manual && h.price && h.yieldRate))) {
+  if (homes.some(h => h.shared)) {
+    rows.push(["合租单间挂牌", h => {
+      const g = h.shared;
+      return g ? [quote(g.value) + "/月", g.count + " 条 · " + leaseDateLabel(g) +
+        (g.count < 3 ? " · 个案参考" : " · 中位数")] : ["—"];
+    }], ["单间报价示例", h => {
+      const x = h.shared?.example;
+      return x ? [quote(x.amount) + "/月", x.room + " · " + x.rooms + " 室合租 · " + leaseBrand(x) + " · " +
+        x.date + " " + HomeMarket.dateBasis(x)] : ["—"];
+    }, "room"]);
+  }
+  if (!roomMap() && homes.some(h => h.offers || (!h.usage && !h.manual && h.price && h.yieldRate))) {
     rows.push([area + "㎡ 月租", h => {
       if (h.offers && !(userIntent === "rent" && rentLayout === "room")) {
         return [quote(HomeMarket.monthly(h.offers, area)), h.offers.count + " 条整租折算 · " + leaseDateLabel(h.offers)];
@@ -217,7 +232,7 @@ function comparedHomeRows() {
       return [quote(rent), rent ? "估算" : ""];
     }]);
   }
-  if (homes.some(h => h.offers || h.layouts)) {
+  if (!roomMap() && homes.some(h => h.offers || h.layouts)) {
     if (userIntent === "rent" && rentLayout !== "room") {
       rows.push([RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌", h => {
         const group = comparedLayout(h);
@@ -273,11 +288,14 @@ function exportHomeComparison() {
     ...(records.some(h => h.ijRents) ? [["租赁签约来源", ...records.map(h => h.ijRents?.map(g => HomeMarket.agencyLink(h, g)).join(" ") || "")]] : []),
     ...(records.some(h => h.unphased) ? [["待核分期挂牌明细（不计价）", ...records.map(unphasedCsv)]] : []),
     ...(records.some(h => h.partSales) ? [["分期成交来源", ...records.map(h => h.partSales ? openSalesLink : "")]] : []),
+    ...(records.some(h => h.saleGuide) ? [["2021 年二手住房参考价原表", ...records.map(resaleGuideUrl)]] : []),
     ...(records.some(h => h.guide) ? [["历史参考租金来源", ...records.map(h => rentalGuide(h)?.url || "")]] : []),
     ...(records.some(h => h.usage) ? [["用途资料来源", ...records.map(h => h.usage?.url || "")]] : []),
     ...(records.some(h => h.usage?.location) ? [["项目地址核对链接", ...records.map(h => h.usage?.location || "")]] : []),
     ...(records.some(h => h.program || h.village) ? [["专项住房或历史租金来源", ...records.map(h =>
       h.program?.url || (h.village ? villageLink : ""))]] : []),
+    ...(records.some(h => h.shared) ? [["单间样本来源", ...records.map(h =>
+      h.shared ? leaseSources(h.shared) + " " + leaseLink(h, h.shared.example) : "")]] : []),
     ["整租样本来源", ...records.map(h => {
       const group = comparedLease(h);
       return group ? leaseSources(group) + " " + leaseLink(h, group.example) : "";
@@ -308,9 +326,9 @@ function renderHomeComparison() {
   const body = comparedHomeRows().map(([label, read, type]) => {
     const cells = homes.map(home => {
       const [a, b] = read(home);
-      const ex = type === "example" ? comparedLease(home)?.example : type === "low" ? comparedLayout(home)?.low : null;
+      const ex = type === "room" ? home.shared?.example : type === "example" ? comparedLease(home)?.example : type === "low" ? comparedLayout(home)?.low : null;
       const url = ex ? leaseLink(home, ex) : type === "usage" ? home.usage?.url : type === "program" ? home.program?.url :
-        type === "guide" ? rentalGuide(home)?.url : type === "partSales" && home.partSales ? openSalesLink : type === "village" && home.village ? villageLink : "";
+        type === "saleGuide" ? resaleGuideUrl(home) : type === "guide" ? rentalGuide(home)?.url : type === "partSales" && home.partSales ? openSalesLink : type === "village" && home.village ? villageLink : "";
       const value = url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(a)} ↗</a>` : escapeHtml(a);
       return `<td>${value}${b ? `<small>${escapeHtml(b)}</small>` : ""}</td>`;
     });

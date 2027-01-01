@@ -1125,7 +1125,9 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .priceNotice { font-size: 11.5px; }
 .xqSpecCard > .priceNotice { margin-block: 8px; }
 :root[data-theme="dark"] :is(.priceNotice, .homeEvidence .marketGap) { color: #ffe0aa; background: #3c3022; }
-.rentOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
+.homeEvidence .roomOffer { border-inline-start: 3px solid var(--brand); }
+.roomOffer p { margin: 0; }
+.rentOffer, .roomOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
 .leaseExample { border-top: 1px dashed var(--line); padding-top: 5px; }
 .leaseType { display: grid; gap: 5px; padding: 8px 0 3px; }
 .leaseType + .leaseType { border-top: 1px solid var(--line); margin-top: 6px; }
@@ -2319,7 +2321,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
       <div class="metricTabs" role="tablist" aria-label="地图指标切换">
         <button class="metricTab active" role="tab" aria-selected="true" data-metric="resale" title="各地二手住宅参考均价，月度样本优先">二手参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="newPrice" title="各地在售新建住宅参考均价">新房均价</button>
-        <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="整租按同室数挂牌月租、面积折算或周边估算（元/月）">月租参考</button>
+        <button class="metricTab" role="tab" aria-selected="false" data-metric="estRent" title="整租按同室数挂牌、面积折算或估算。合租优先用单间挂牌（元/月）">月租参考</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="yoy" title="与去年同期相比的房价涨跌幅">同比涨跌</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="rentYield" title="年租金除以房价的现金流回报率">租金回报</button>
         <button class="metricTab" role="tab" aria-selected="false" data-metric="priceToIncome" title="当地普通家庭买一套90㎡住宅所需年数">房价收入比</button>
@@ -2621,6 +2623,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
           </div>
           <div class="quoteFilter" id="leaseTime" hidden>
             <label><input id="datedOnly" type="checkbox"> 只看房源页标有日期的挂牌</label>
+            <span id="roomDates" hidden>单间挂牌日期</span>
             <span id="dateSummary"></span>
             <select id="leaseDays" class="layoutChoice" aria-label="整租房源标注日期范围" hidden></select>
           </div>
@@ -2653,8 +2656,8 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
           </details>
           <details id="guideDirectory" class="rentReferences" hidden>
             <summary id="guideHeading"></summary>
-            <p>每平方米月租，按住宅类型分列。仅作历史对照，不计入当前挂牌、估租或预算。</p>
-            <input type="search" id="guideSearch" autocomplete="off" aria-label="筛选历史租金小区或街道" placeholder="查小区名或街道">
+            <p id="guideHelp"></p>
+            <input type="search" id="guideSearch" autocomplete="off" aria-label="按小区名或街道筛选历史对照" placeholder="查小区名或街道">
             <div id="guideList" class="referenceList" role="group" aria-labelledby="guideHeading"></div>
           </details>
         </div>
@@ -2771,18 +2774,19 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
     <details id="marketIndex">
     <summary>31 城小区样本 · 按城市查看</summary>
     <div class="indexTotals">
-      <div><b>10,666</b>成交或挂牌<span>单项 ≥3 条 · 2,666</span></div>
-      <div><b>12,660</b>整租挂牌<span>有日期 · 7,858</span></div>
+      <div><b>11,111</b>成交或挂牌<span>单项 ≥3 条 · 2,767</span></div>
+      <div><b>13,112</b>整租挂牌<span>有日期 · 8,182</span></div>
     </div>
     <p>点带下划线的数字，在新窗口查看样本街区。买卖只看成交或逐套挂牌。租金只看有日期的整租，优先显示两居月租，缺少两居报价时按单价折算。</p>
     <table>
       <caption>按小区计 · 买卖和整租可能重合</caption>
       <thead><tr><th scope="col">城市</th><th scope="col">成交</th><th scope="col">出售<br>挂牌</th><th scope="col">买卖<br>去重</th><th scope="col">整租</th><th scope="col">整租<br>有日期</th><th scope="col">买租<br>同看</th></tr></thead>
-      <tbody><tr data-market="sz"><th scope="row">深圳</th><td>1,723</td><td>890</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.933902&amp;lat=22.513482&amp;z=1050" aria-label="深圳成交或逐套挂牌，2,161 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">2,161</a></td><td>1,986</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.933911&amp;lat=22.502502&amp;z=1050" aria-label="深圳标有日期的整租挂牌，1,090 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,090</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.933911&amp;lat=22.502502&amp;z=1050" aria-label="深圳买租同看，867 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">867</a></td></tr><tr data-market="sh"><th scope="row">上海</th><td>1,359</td><td>683</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=121.548585&amp;lat=31.238894&amp;z=1050" aria-label="上海成交或逐套挂牌，1,839 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,839</a></td><td>2,148</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=121.431807&amp;lat=31.256964&amp;z=1050" aria-label="上海标有日期的整租挂牌，1,783 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,783</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=121.431807&amp;lat=31.256964&amp;z=1050" aria-label="上海买租同看，943 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">943</a></td></tr><tr data-market="bj"><th scope="row">北京</th><td>1,010</td><td>567</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=116.336700&amp;lat=40.072784&amp;z=1050" aria-label="北京成交或逐套挂牌，1,380 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,380</a></td><td>976</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=116.459998&amp;lat=39.999140&amp;z=1050" aria-label="北京标有日期的整租挂牌，629 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">629</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=116.321666&amp;lat=40.072775&amp;z=1050" aria-label="北京买租同看，420 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">420</a></td></tr><tr data-market="gz"><th scope="row">广州</th><td>101</td><td>541</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.331966&amp;lat=23.117558&amp;z=1050" aria-label="广州成交或逐套挂牌，597 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">597</a></td><td>984</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.322949&amp;lat=23.128495&amp;z=1050" aria-label="广州标有日期的整租挂牌，252 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">252</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.322949&amp;lat=23.128495&amp;z=1050" aria-label="广州买租同看，176 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">176</a></td></tr><tr data-market="dg"><th scope="row">东莞</th><td>4</td><td>256</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.726124&amp;lat=23.015931&amp;z=1050" aria-label="东莞成交或逐套挂牌，258 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">258</a></td><td>414</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.762248&amp;lat=23.000939&amp;z=1050" aria-label="东莞标有日期的整租挂牌，176 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">176</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.752794&amp;lat=22.998139&amp;z=1050" aria-label="东莞买租同看，126 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">126</a></td></tr><tr data-market="huizhou"><th scope="row">惠州</th><td>0</td><td>192</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=114.409604&amp;lat=23.063507&amp;z=1050" aria-label="惠州成交或逐套挂牌，192 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">192</a></td><td>306</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=114.409604&amp;lat=23.063507&amp;z=1050" aria-label="惠州标有日期的整租挂牌，144 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">144</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=114.409604&amp;lat=23.063507&amp;z=1050" aria-label="惠州买租同看，109 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">109</a></td></tr><tr data-market="fs"><th scope="row">佛山</th><td>5</td><td>193</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.126451&amp;lat=22.991035&amp;z=1050" aria-label="佛山成交或逐套挂牌，197 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">197</a></td><td>405</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.140478&amp;lat=23.004435&amp;z=1050" aria-label="佛山标有日期的整租挂牌，183 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">183</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.130059&amp;lat=22.994133&amp;z=1050" aria-label="佛山买租同看，111 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">111</a></td></tr><tr data-market="hz"><th scope="row">杭州</th><td>712</td><td>318</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.184737&amp;lat=30.237352&amp;z=1050" aria-label="杭州成交或逐套挂牌，868 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">868</a></td><td>1,003</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.184737&amp;lat=30.237352&amp;z=1050" aria-label="杭州标有日期的整租挂牌，910 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">910</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.184737&amp;lat=30.237352&amp;z=1050" aria-label="杭州买租同看，558 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">558</a></td></tr><tr data-market="cd"><th scope="row">成都</th><td>9</td><td>212</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=103.913245&amp;lat=30.588814&amp;z=1050" aria-label="成都成交或逐套挂牌，220 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">220</a></td><td>210</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=103.960705&amp;lat=30.667795&amp;z=1050" aria-label="成都标有日期的整租挂牌，165 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">165</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=103.960705&amp;lat=30.667795&amp;z=1050" aria-label="成都买租同看，73 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">73</a></td></tr><tr data-market="zh"><th scope="row">珠海</th><td>14</td><td>128</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.547081&amp;lat=22.236292&amp;z=1050" aria-label="珠海成交或逐套挂牌，136 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">136</a></td><td>258</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.525031&amp;lat=22.257893&amp;z=1050" aria-label="珠海标有日期的整租挂牌，126 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">126</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.525031&amp;lat=22.257893&amp;z=1050" aria-label="珠海买租同看，94 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">94</a></td></tr><tr data-market="zs"><th scope="row">中山</th><td>5</td><td>91</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.388817&amp;lat=22.511585&amp;z=1050" aria-label="中山成交或逐套挂牌，93 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">93</a></td><td>212</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.383412&amp;lat=22.510380&amp;z=1050" aria-label="中山标有日期的整租挂牌，103 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">103</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.364650&amp;lat=22.539158&amp;z=1050" aria-label="中山买租同看，60 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">60</a></td></tr><tr data-market="nanjing"><th scope="row">南京</th><td>297</td><td>143</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=118.822378&amp;lat=32.097931&amp;z=1050" aria-label="南京成交或逐套挂牌，397 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">397</a></td><td>231</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=118.805277&amp;lat=31.944695&amp;z=1050" aria-label="南京标有日期的整租挂牌，118 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">118</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=118.834792&amp;lat=32.097498&amp;z=1050" aria-label="南京买租同看，79 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">79</a></td></tr><tr data-market="wuhan"><th scope="row">武汉</th><td>30</td><td>146</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=114.274606&amp;lat=30.613673&amp;z=1050" aria-label="武汉成交或逐套挂牌，169 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">169</a></td><td>173</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=114.255941&amp;lat=30.623410&amp;z=1050" aria-label="武汉标有日期的整租挂牌，130 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">130</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=114.255941&amp;lat=30.623410&amp;z=1050" aria-label="武汉买租同看，54 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">54</a></td></tr><tr data-market="cq"><th scope="row">重庆</th><td>7</td><td>103</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=106.474222&amp;lat=29.520609&amp;z=1050" aria-label="重庆成交或逐套挂牌，108 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">108</a></td><td>248</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=106.498712&amp;lat=29.510655&amp;z=1050" aria-label="重庆标有日期的整租挂牌，108 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">108</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=106.488203&amp;lat=29.516198&amp;z=1050" aria-label="重庆买租同看，52 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">52</a></td></tr><tr data-market="suzhou"><th scope="row">苏州</th><td>332</td><td>183</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.598291&amp;lat=31.296512&amp;z=1050" aria-label="苏州成交或逐套挂牌，453 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">453</a></td><td>491</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.602420&amp;lat=31.296062&amp;z=1050" aria-label="苏州标有日期的整租挂牌，386 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">386</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.593554&amp;lat=31.293642&amp;z=1050" aria-label="苏州买租同看，232 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">232</a></td></tr><tr data-market="xian"><th scope="row">西安</th><td>8</td><td>179</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=108.944745&amp;lat=34.324037&amp;z=1050" aria-label="西安成交或逐套挂牌，184 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">184</a></td><td>234</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=108.929853&amp;lat=34.227987&amp;z=1050" aria-label="西安标有日期的整租挂牌，80 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">80</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=108.929853&amp;lat=34.227987&amp;z=1050" aria-label="西安买租同看，38 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">38</a></td></tr><tr data-market="hf"><th scope="row">合肥</th><td>6</td><td>96</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=117.242833&amp;lat=31.865985&amp;z=1050" aria-label="合肥成交或逐套挂牌，99 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">99</a></td><td>195</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=117.235484&amp;lat=31.854232&amp;z=1050" aria-label="合肥标有日期的整租挂牌，104 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">104</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=117.240214&amp;lat=31.863137&amp;z=1050" aria-label="合肥买租同看，35 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">35</a></td></tr><tr data-market="xm"><th scope="row">厦门</th><td>2</td><td>66</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=118.108441&amp;lat=24.472035&amp;z=1050" aria-label="厦门成交或逐套挂牌，66 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">66</a></td><td>100</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=118.109700&amp;lat=24.473305&amp;z=1050" aria-label="厦门标有日期的整租挂牌，68 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">68</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=118.109700&amp;lat=24.473305&amp;z=1050" aria-label="厦门买租同看，44 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">44</a></td></tr><tr data-market="tj"><th scope="row">天津</th><td>418</td><td>155</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=117.225613&amp;lat=39.148770&amp;z=1050" aria-label="天津成交或逐套挂牌，565 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">565</a></td><td>867</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=117.195985&amp;lat=39.075859&amp;z=1050" aria-label="天津标有日期的整租挂牌，563 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">563</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=117.249980&amp;lat=39.116725&amp;z=1050" aria-label="天津买租同看，259 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">259</a></td></tr><tr data-market="wuxi"><th scope="row">无锡</th><td>202</td><td>204</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.319551&amp;lat=31.583716&amp;z=1050" aria-label="无锡成交或逐套挂牌，373 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">373</a></td><td>523</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.335504&amp;lat=31.563215&amp;z=1050" aria-label="无锡标有日期的整租挂牌，273 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">273</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.335504&amp;lat=31.563215&amp;z=1050" aria-label="无锡买租同看，171 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">171</a></td></tr><tr data-market="taiyuan"><th scope="row">太原</th><td>20</td><td>7</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=112.583121&amp;lat=37.882571&amp;z=1050" aria-label="太原成交或逐套挂牌，27 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">27</a></td><td>30</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=112.594983&amp;lat=37.886582&amp;z=1050" aria-label="太原标有日期的整租挂牌，27 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">27</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=112.594983&amp;lat=37.886582&amp;z=1050" aria-label="太原买租同看，16 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">16</a></td></tr><tr data-market="jm"><th scope="row">江门</th><td>0</td><td>51</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.101741&amp;lat=22.605229&amp;z=1050" aria-label="江门成交或逐套挂牌，51 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">51</a></td><td>131</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.092076&amp;lat=22.607666&amp;z=1050" aria-label="江门标有日期的整租挂牌，37 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">37</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.092426&amp;lat=22.604646&amp;z=1050" aria-label="江门买租同看，11 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">11</a></td></tr><tr data-market="zhaoqing"><th scope="row">肇庆</th><td>0</td><td>71</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=112.490257&amp;lat=23.056009&amp;z=1050" aria-label="肇庆成交或逐套挂牌，71 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">71</a></td><td>155</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=112.479948&amp;lat=23.056278&amp;z=1050" aria-label="肇庆标有日期的整租挂牌，23 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">23</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=112.495541&amp;lat=23.071680&amp;z=1050" aria-label="肇庆买租同看，5 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">5</a></td></tr><tr data-market="qd"><th scope="row">青岛</th><td>29</td><td>12</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.395987&amp;lat=36.087416&amp;z=1050" aria-label="青岛成交或逐套挂牌，41 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">41</a></td><td>68</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.388755&amp;lat=36.086741&amp;z=1050" aria-label="青岛标有日期的整租挂牌，68 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">68</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.410484&amp;lat=36.116696&amp;z=1050" aria-label="青岛买租同看，1 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1</a></td></tr><tr data-market="nb"><th scope="row">宁波</th><td>6</td><td>20</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=121.457240&amp;lat=29.750397&amp;z=1050" aria-label="宁波成交或逐套挂牌，26 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">26</a></td><td>46</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=121.450093&amp;lat=29.337041&amp;z=1050" aria-label="宁波标有日期的整租挂牌，46 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">46</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=121.457240&amp;lat=29.750397&amp;z=1050" aria-label="宁波买租同看，1 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1</a></td></tr><tr data-market="cs"><th scope="row">长沙</th><td>3</td><td>14</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=112.999201&amp;lat=28.108865&amp;z=1050" aria-label="长沙成交或逐套挂牌，17 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">17</a></td><td>41</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=112.543935&amp;lat=28.266445&amp;z=1050" aria-label="长沙标有日期的整租挂牌，41 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">41</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=112.992776&amp;lat=28.080479&amp;z=1050" aria-label="长沙买租同看，3 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">3</a></td></tr><tr data-market="jn"><th scope="row">济南</th><td>6</td><td>14</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=117.111076&amp;lat=36.699238&amp;z=1050" aria-label="济南成交或逐套挂牌，19 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">19</a></td><td>55</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=117.055369&amp;lat=36.685377&amp;z=1050" aria-label="济南标有日期的整租挂牌，55 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">55</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=117.119067&amp;lat=36.703607&amp;z=1050" aria-label="济南买租同看，4 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">4</a></td></tr><tr data-market="nc"><th scope="row">南昌</th><td>3</td><td>25</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=115.933955&amp;lat=28.661889&amp;z=1050" aria-label="南昌成交或逐套挂牌，28 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">28</a></td><td>71</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=115.867866&amp;lat=28.627694&amp;z=1050" aria-label="南昌标有日期的整租挂牌，71 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">71</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=115.933355&amp;lat=28.666251&amp;z=1050" aria-label="南昌买租同看，12 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">12</a></td></tr><tr data-market="cz"><th scope="row">常州</th><td>5</td><td>14</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=119.969273&amp;lat=31.851936&amp;z=1050" aria-label="常州成交或逐套挂牌，19 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">19</a></td><td>44</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=119.954780&amp;lat=31.771926&amp;z=1050" aria-label="常州标有日期的整租挂牌，44 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">44</a></td><td>0</td></tr><tr data-market="ts"><th scope="row">唐山</th><td>1</td><td>4</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=118.070125&amp;lat=39.573032&amp;z=1050" aria-label="唐山成交或逐套挂牌，5 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">5</a></td><td>18</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=118.256598&amp;lat=39.670978&amp;z=1050" aria-label="唐山标有日期的整租挂牌，18 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">18</a></td><td>0</td></tr><tr data-market="wf"><th scope="row">潍坊</th><td>2</td><td>5</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=119.176408&amp;lat=36.759241&amp;z=1050" aria-label="潍坊成交或逐套挂牌，7 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">7</a></td><td>37</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=119.095497&amp;lat=36.722782&amp;z=1050" aria-label="潍坊标有日期的整租挂牌，37 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">37</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=119.176408&amp;lat=36.759241&amp;z=1050" aria-label="潍坊买租同看，2 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">2</a></td></tr></tbody>
-      <tfoot><tr><th scope="row">合计</th><td>6,319</td><td>5,583</td><td>10,666</td><td>12,660</td><td>7,858</td><td>4,556</td></tr></tfoot>
+      <tbody><tr data-market="sz"><th scope="row">深圳</th><td>1,723</td><td>915</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.933902&amp;lat=22.513482&amp;z=1050" aria-label="深圳成交或逐套挂牌，2,171 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">2,171</a></td><td>1,988</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.933911&amp;lat=22.502502&amp;z=1050" aria-label="深圳标有日期的整租挂牌，1,121 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,121</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.933911&amp;lat=22.502502&amp;z=1050" aria-label="深圳买租同看，897 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">897</a></td></tr><tr data-market="sh"><th scope="row">上海</th><td>1,359</td><td>799</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=121.548585&amp;lat=31.238894&amp;z=1050" aria-label="上海成交或逐套挂牌，1,909 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,909</a></td><td>2,167</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=121.431807&amp;lat=31.256964&amp;z=1050" aria-label="上海标有日期的整租挂牌，1,806 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,806</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=121.431807&amp;lat=31.256964&amp;z=1050" aria-label="上海买租同看，998 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">998</a></td></tr><tr data-market="bj"><th scope="row">北京</th><td>1,010</td><td>625</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=116.332040&amp;lat=40.073295&amp;z=1050" aria-label="北京成交或逐套挂牌，1,409 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1,409</a></td><td>1,008</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=116.459998&amp;lat=39.999140&amp;z=1050" aria-label="北京标有日期的整租挂牌，671 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">671</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=116.321666&amp;lat=40.072775&amp;z=1050" aria-label="北京买租同看，449 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">449</a></td></tr><tr data-market="gz"><th scope="row">广州</th><td>101</td><td>586</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.331966&amp;lat=23.117558&amp;z=1050" aria-label="广州成交或逐套挂牌，642 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">642</a></td><td>1,035</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.322949&amp;lat=23.128495&amp;z=1050" aria-label="广州标有日期的整租挂牌，284 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">284</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.322949&amp;lat=23.128495&amp;z=1050" aria-label="广州买租同看，221 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">221</a></td></tr><tr data-market="dg"><th scope="row">东莞</th><td>4</td><td>264</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.726124&amp;lat=23.015931&amp;z=1050" aria-label="东莞成交或逐套挂牌，266 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">266</a></td><td>414</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.762248&amp;lat=23.000939&amp;z=1050" aria-label="东莞标有日期的整租挂牌，197 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">197</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.752794&amp;lat=22.998139&amp;z=1050" aria-label="东莞买租同看，146 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">146</a></td></tr><tr data-market="huizhou"><th scope="row">惠州</th><td>0</td><td>192</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=114.409604&amp;lat=23.063507&amp;z=1050" aria-label="惠州成交或逐套挂牌，192 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">192</a></td><td>310</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=114.409604&amp;lat=23.063507&amp;z=1050" aria-label="惠州标有日期的整租挂牌，152 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">152</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=114.409604&amp;lat=23.063507&amp;z=1050" aria-label="惠州买租同看，116 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">116</a></td></tr><tr data-market="fs"><th scope="row">佛山</th><td>5</td><td>199</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.126451&amp;lat=22.991035&amp;z=1050" aria-label="佛山成交或逐套挂牌，203 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">203</a></td><td>406</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.126451&amp;lat=22.991035&amp;z=1050" aria-label="佛山标有日期的整租挂牌，194 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">194</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.126451&amp;lat=22.991035&amp;z=1050" aria-label="佛山买租同看，122 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">122</a></td></tr><tr data-market="hz"><th scope="row">杭州</th><td>712</td><td>349</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.184737&amp;lat=30.237352&amp;z=1050" aria-label="杭州成交或逐套挂牌，888 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">888</a></td><td>1,019</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.184737&amp;lat=30.237352&amp;z=1050" aria-label="杭州标有日期的整租挂牌，926 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">926</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.184737&amp;lat=30.237352&amp;z=1050" aria-label="杭州买租同看，584 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">584</a></td></tr><tr data-market="cd"><th scope="row">成都</th><td>9</td><td>212</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=103.913245&amp;lat=30.588814&amp;z=1050" aria-label="成都成交或逐套挂牌，220 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">220</a></td><td>211</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=103.960705&amp;lat=30.667795&amp;z=1050" aria-label="成都标有日期的整租挂牌，170 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">170</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=103.960705&amp;lat=30.667795&amp;z=1050" aria-label="成都买租同看，77 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">77</a></td></tr><tr data-market="zh"><th scope="row">珠海</th><td>14</td><td>132</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.547081&amp;lat=22.236292&amp;z=1050" aria-label="珠海成交或逐套挂牌，140 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">140</a></td><td>271</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.525031&amp;lat=22.257893&amp;z=1050" aria-label="珠海标有日期的整租挂牌，149 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">149</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.525031&amp;lat=22.257893&amp;z=1050" aria-label="珠海买租同看，110 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">110</a></td></tr><tr data-market="zs"><th scope="row">中山</th><td>5</td><td>95</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.388817&amp;lat=22.511585&amp;z=1050" aria-label="中山成交或逐套挂牌，97 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">97</a></td><td>214</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.383412&amp;lat=22.510380&amp;z=1050" aria-label="中山标有日期的整租挂牌，119 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">119</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.364650&amp;lat=22.539158&amp;z=1050" aria-label="中山买租同看，66 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">66</a></td></tr><tr data-market="nanjing"><th scope="row">南京</th><td>297</td><td>144</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=118.822378&amp;lat=32.097931&amp;z=1050" aria-label="南京成交或逐套挂牌，397 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">397</a></td><td>236</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=118.805277&amp;lat=31.944695&amp;z=1050" aria-label="南京标有日期的整租挂牌，125 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">125</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=118.834792&amp;lat=32.097498&amp;z=1050" aria-label="南京买租同看，86 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">86</a></td></tr><tr data-market="wuhan"><th scope="row">武汉</th><td>30</td><td>146</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=114.274606&amp;lat=30.613673&amp;z=1050" aria-label="武汉成交或逐套挂牌，169 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">169</a></td><td>177</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=114.255941&amp;lat=30.623410&amp;z=1050" aria-label="武汉标有日期的整租挂牌，134 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">134</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=114.255941&amp;lat=30.623410&amp;z=1050" aria-label="武汉买租同看，58 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">58</a></td></tr><tr data-market="cq"><th scope="row">重庆</th><td>7</td><td>103</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=106.474222&amp;lat=29.520609&amp;z=1050" aria-label="重庆成交或逐套挂牌，108 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">108</a></td><td>252</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=106.498712&amp;lat=29.510655&amp;z=1050" aria-label="重庆标有日期的整租挂牌，113 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">113</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=106.488203&amp;lat=29.516198&amp;z=1050" aria-label="重庆买租同看，57 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">57</a></td></tr><tr data-market="suzhou"><th scope="row">苏州</th><td>332</td><td>221</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.598291&amp;lat=31.296512&amp;z=1050" aria-label="苏州成交或逐套挂牌，467 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">467</a></td><td>501</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.602420&amp;lat=31.296062&amp;z=1050" aria-label="苏州标有日期的整租挂牌，401 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">401</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.593554&amp;lat=31.293642&amp;z=1050" aria-label="苏州买租同看，247 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">247</a></td></tr><tr data-market="xian"><th scope="row">西安</th><td>8</td><td>179</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=108.944745&amp;lat=34.324037&amp;z=1050" aria-label="西安成交或逐套挂牌，184 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">184</a></td><td>234</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=108.929853&amp;lat=34.227987&amp;z=1050" aria-label="西安标有日期的整租挂牌，82 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">82</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=108.929853&amp;lat=34.227987&amp;z=1050" aria-label="西安买租同看，40 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">40</a></td></tr><tr data-market="hf"><th scope="row">合肥</th><td>6</td><td>96</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=117.242833&amp;lat=31.865985&amp;z=1050" aria-label="合肥成交或逐套挂牌，99 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">99</a></td><td>197</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=117.235484&amp;lat=31.854232&amp;z=1050" aria-label="合肥标有日期的整租挂牌，109 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">109</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=117.240214&amp;lat=31.863137&amp;z=1050" aria-label="合肥买租同看，37 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">37</a></td></tr><tr data-market="xm"><th scope="row">厦门</th><td>2</td><td>66</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=118.108441&amp;lat=24.472035&amp;z=1050" aria-label="厦门成交或逐套挂牌，66 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">66</a></td><td>100</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=118.109700&amp;lat=24.473305&amp;z=1050" aria-label="厦门标有日期的整租挂牌，69 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">69</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=118.109700&amp;lat=24.473305&amp;z=1050" aria-label="厦门买租同看，44 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">44</a></td></tr><tr data-market="tj"><th scope="row">天津</th><td>418</td><td>174</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=117.225613&amp;lat=39.148770&amp;z=1050" aria-label="天津成交或逐套挂牌，584 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">584</a></td><td>877</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=117.195985&amp;lat=39.075859&amp;z=1050" aria-label="天津标有日期的整租挂牌，575 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">575</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=117.249980&amp;lat=39.116725&amp;z=1050" aria-label="天津买租同看，267 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">267</a></td></tr><tr data-market="wuxi"><th scope="row">无锡</th><td>202</td><td>260</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.319551&amp;lat=31.583716&amp;z=1050" aria-label="无锡成交或逐套挂牌，416 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">416</a></td><td>526</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.335504&amp;lat=31.563215&amp;z=1050" aria-label="无锡标有日期的整租挂牌，277 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">277</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.335504&amp;lat=31.563215&amp;z=1050" aria-label="无锡买租同看，178 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">178</a></td></tr><tr data-market="taiyuan"><th scope="row">太原</th><td>20</td><td>8</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=112.583121&amp;lat=37.882571&amp;z=1050" aria-label="太原成交或逐套挂牌，27 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">27</a></td><td>30</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=112.594983&amp;lat=37.886582&amp;z=1050" aria-label="太原标有日期的整租挂牌，27 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">27</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=112.594983&amp;lat=37.886582&amp;z=1050" aria-label="太原买租同看，16 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">16</a></td></tr><tr data-market="jm"><th scope="row">江门</th><td>0</td><td>66</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=113.086331&amp;lat=22.612633&amp;z=1050" aria-label="江门成交或逐套挂牌，66 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">66</a></td><td>140</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=113.086331&amp;lat=22.612633&amp;z=1050" aria-label="江门标有日期的整租挂牌，66 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">66</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=113.076940&amp;lat=22.629937&amp;z=1050" aria-label="江门买租同看，33 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">33</a></td></tr><tr data-market="zhaoqing"><th scope="row">肇庆</th><td>0</td><td>85</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=112.449395&amp;lat=23.053759&amp;z=1050" aria-label="肇庆成交或逐套挂牌，85 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">85</a></td><td>156</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=112.479948&amp;lat=23.056278&amp;z=1050" aria-label="肇庆标有日期的整租挂牌，35 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">35</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=112.577220&amp;lat=23.184016&amp;z=1050" aria-label="肇庆买租同看，17 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">17</a></td></tr><tr data-market="qd"><th scope="row">青岛</th><td>29</td><td>152</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=120.432914&amp;lat=36.116752&amp;z=1050" aria-label="青岛成交或逐套挂牌，181 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">181</a></td><td>308</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=120.388755&amp;lat=36.086741&amp;z=1050" aria-label="青岛标有日期的整租挂牌，68 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">68</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=120.410484&amp;lat=36.116696&amp;z=1050" aria-label="青岛买租同看，1 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1</a></td></tr><tr data-market="nb"><th scope="row">宁波</th><td>6</td><td>20</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=121.457240&amp;lat=29.750397&amp;z=1050" aria-label="宁波成交或逐套挂牌，26 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">26</a></td><td>69</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=121.450093&amp;lat=29.337041&amp;z=1050" aria-label="宁波标有日期的整租挂牌，46 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">46</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=121.457240&amp;lat=29.750397&amp;z=1050" aria-label="宁波买租同看，1 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">1</a></td></tr><tr data-market="cs"><th scope="row">长沙</th><td>3</td><td>14</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=112.999201&amp;lat=28.108865&amp;z=1050" aria-label="长沙成交或逐套挂牌，17 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">17</a></td><td>41</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=112.543935&amp;lat=28.266445&amp;z=1050" aria-label="长沙标有日期的整租挂牌，41 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">41</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=112.992776&amp;lat=28.080479&amp;z=1050" aria-label="长沙买租同看，3 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">3</a></td></tr><tr data-market="jn"><th scope="row">济南</th><td>6</td><td>14</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=117.111076&amp;lat=36.699238&amp;z=1050" aria-label="济南成交或逐套挂牌，19 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">19</a></td><td>55</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=117.055369&amp;lat=36.685377&amp;z=1050" aria-label="济南标有日期的整租挂牌，55 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">55</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=117.119067&amp;lat=36.703607&amp;z=1050" aria-label="济南买租同看，4 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">4</a></td></tr><tr data-market="nc"><th scope="row">南昌</th><td>3</td><td>29</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=115.933955&amp;lat=28.661889&amp;z=1050" aria-label="南昌成交或逐套挂牌，32 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">32</a></td><td>71</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=115.867866&amp;lat=28.627694&amp;z=1050" aria-label="南昌标有日期的整租挂牌，71 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">71</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=115.933355&amp;lat=28.666251&amp;z=1050" aria-label="南昌买租同看，12 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">12</a></td></tr><tr data-market="cz"><th scope="row">常州</th><td>5</td><td>14</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=119.969273&amp;lat=31.851936&amp;z=1050" aria-label="常州成交或逐套挂牌，19 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">19</a></td><td>44</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=119.954780&amp;lat=31.771926&amp;z=1050" aria-label="常州标有日期的整租挂牌，44 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">44</a></td><td>0</td></tr><tr data-market="ts"><th scope="row">唐山</th><td>1</td><td>4</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=118.070125&amp;lat=39.573032&amp;z=1050" aria-label="唐山成交或逐套挂牌，5 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">5</a></td><td>18</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=118.256598&amp;lat=39.670978&amp;z=1050" aria-label="唐山标有日期的整租挂牌，18 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">18</a></td><td>0</td></tr><tr data-market="wf"><th scope="row">潍坊</th><td>2</td><td>5</td><td><a href="?metric=resale&amp;evidence=observed&amp;lng=119.176408&amp;lat=36.759241&amp;z=1050" aria-label="潍坊成交或逐套挂牌，7 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">7</a></td><td>37</td><td><a href="?metric=estRent&amp;layout=two&amp;dated=1&amp;lng=119.095497&amp;lat=36.722782&amp;z=1050" aria-label="潍坊标有日期的整租挂牌，37 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">37</a></td><td><a href="?metric=resale&amp;evidence=paired&amp;lng=119.176408&amp;lat=36.759241&amp;z=1050" aria-label="潍坊买租同看，2 个小区，在新窗口查看样例片区" target="_blank" rel="noopener">2</a></td></tr></tbody>
+      <tfoot><tr><th scope="row">合计</th><td>6,319</td><td>6,168</td><td>11,111</td><td>13,112</td><td>8,182</td><td>4,889</td></tr></tfoot>
     </table>
-    <p><strong>买租同看</strong>要求同一小区有成交或逐套出售挂牌，也有标注日期与面积的整租挂牌。买租各至少 3 条的有 899 个小区。两组记录可能来自不同房源。</p>
+    <p><strong>买租同看</strong>要求同一小区有成交或逐套出售挂牌，也有标注日期与面积的整租挂牌。买租各至少 3 条的有 967 个小区。两组记录可能来自不同房源。</p>
     <p>只统计与公开住宅轮廓匹配的记录。成交包括平台签约，挂牌指逐套出售报价，买卖按小区去重。整租不限户型，日期指发布或更新日。平台均价、参考表和估算均不计入。</p>
+    <p><strong>合租单间</strong> · 293 个小区有带日期的单间挂牌。仅看每间月租，独立于整租和买租同看。</p><p class="signedLinks"><a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=113.933021&amp;lat=22.506021&amp;z=1050" data-rooms="sz" target="_blank" rel="noopener">深圳 20</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=121.505054&amp;lat=31.289176&amp;z=1050" data-rooms="sh" target="_blank" rel="noopener">上海 23</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=116.332040&amp;lat=40.073295&amp;z=1050" data-rooms="bj" target="_blank" rel="noopener">北京 138</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=113.350644&amp;lat=23.124015&amp;z=1050" data-rooms="gz" target="_blank" rel="noopener">广州 9</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=113.738677&amp;lat=23.006607&amp;z=1050" data-rooms="dg" target="_blank" rel="noopener">东莞 3</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=114.424064&amp;lat=23.105909&amp;z=1050" data-rooms="huizhou" target="_blank" rel="noopener">惠州 3</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=113.137126&amp;lat=23.070228&amp;z=1050" data-rooms="fs" target="_blank" rel="noopener">佛山 1</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=120.221457&amp;lat=30.193571&amp;z=1050" data-rooms="hz" target="_blank" rel="noopener">杭州 11</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=103.976479&amp;lat=30.769885&amp;z=1050" data-rooms="cd" target="_blank" rel="noopener">成都 7</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=113.545115&amp;lat=22.212084&amp;z=1050" data-rooms="zh" target="_blank" rel="noopener">珠海 4</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=113.332311&amp;lat=22.724153&amp;z=1050" data-rooms="zs" target="_blank" rel="noopener">中山 3</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=118.716654&amp;lat=31.965176&amp;z=1050" data-rooms="nanjing" target="_blank" rel="noopener">南京 15</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=114.311443&amp;lat=30.557909&amp;z=1050" data-rooms="wuhan" target="_blank" rel="noopener">武汉 8</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=106.516594&amp;lat=29.592871&amp;z=1050" data-rooms="cq" target="_blank" rel="noopener">重庆 7</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=120.627149&amp;lat=31.405921&amp;z=1050" data-rooms="suzhou" target="_blank" rel="noopener">苏州 11</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=108.944821&amp;lat=34.274395&amp;z=1050" data-rooms="xian" target="_blank" rel="noopener">西安 1</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=117.318216&amp;lat=31.872117&amp;z=1050" data-rooms="hf" target="_blank" rel="noopener">合肥 9</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=118.032834&amp;lat=24.476201&amp;z=1050" data-rooms="xm" target="_blank" rel="noopener">厦门 4</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=117.229880&amp;lat=39.072049&amp;z=1050" data-rooms="tj" target="_blank" rel="noopener">天津 14</a>&emsp;<a href="?metric=estRent&amp;layout=room&amp;evidence=layout&amp;lng=120.376727&amp;lat=31.559083&amp;z=1050" data-rooms="wuxi" target="_blank" rel="noopener">无锡 2</a></p>
     <p>另有 2,804 个小区可查我爱我家租赁签约，整租或合租未标明。按室数单列，不计入整租统计和估算。</p><p class="signedLinks"><a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=121.534003&amp;lat=31.286531&amp;z=1050" data-leases="sh" target="_blank" rel="noopener">上海 1,060</a>&emsp;<a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=116.332040&amp;lat=40.073295&amp;z=1050" data-leases="bj" target="_blank" rel="noopener">北京 746</a>&emsp;<a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=118.829212&amp;lat=32.084191&amp;z=1050" data-leases="nanjing" target="_blank" rel="noopener">南京 68</a>&emsp;<a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=120.599800&amp;lat=31.291260&amp;z=1050" data-leases="suzhou" target="_blank" rel="noopener">苏州 335</a>&emsp;<a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=117.663781&amp;lat=39.035863&amp;z=1050" data-leases="tj" target="_blank" rel="noopener">天津 376</a>&emsp;<a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=120.333281&amp;lat=31.568501&amp;z=1050" data-leases="wuxi" target="_blank" rel="noopener">无锡 193</a>&emsp;<a href="?metric=estRent&amp;layout=two&amp;signed=1&amp;lng=112.597213&amp;lat=37.887511&amp;z=1050" data-leases="taiyuan" target="_blank" rel="noopener">太原 26</a></p>
     <p>同一套房可能在多处发布。条数不等于独立房源数。小区数受可公开核对的记录和地图边界影响，不能用来比较城市之间的房源量。</p>
   </details>
@@ -2801,6 +2805,8 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
     <h3>怎样看小区样本</h3>
     <p>二手价可切到「仅样本」再选「成交或逐套挂牌」，排除小区参考价和估算。需要多条依据时选「单项 ≥3 条」。成交按渠道分别计数，避免把不同平台上同一笔交易重复相加。</p>
     <p>租金可按室数和面积只看整套月租。勾选有日期的挂牌后可缩短回溯天数。逐套出售挂牌也能按日期筛选。天数从小区的核对日倒推，过期、未标日的报价不计入筛选后的价格与数量。更新日不等于首发日，页面可能已经下架。</p>
+    <p>「单间」只统计明确合租的每间月租。选「仅单间挂牌」可排除面积折算。主卧与次卧的租金可能相差很大，详情中可查房间类型和原报价。</p>
+    <p>深圳二手价下可查 2021 年官方参考价。历史参考价和参考租金另列，按名称或街道搜索后点小区可查原表，均不进入当前样本和估算。</p>
     <p>打开「覆盖明细」可看当前列表里各来源的小区数和实际填色依据。挂牌是房东或经纪人的开价。成交取自公开统计与平台签约记录，不能代表全部交易。条数少、房型或用途混杂时，建议再核对原页面。</p>
     <h3>哪些数字是估算</h3>
     <p>「市均」或「上级」表示沿用所属城市、县市或大片区的数据。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，新补充的记录按区划、名称和轮廓编号匹配，仍需核对地址和分期。缺少小区样本时，参考同区周边的多笔成交、挂牌或平台参考价，再结合本区均价和附近板块估算。挂牌、平台均价、估算和实际成交价可能有较大差异。</p>
@@ -2813,12 +2819,12 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
     <p><b>有多条样本的小区</b> 按来源分别验证，限同一小区至少 3 条记录。右栏还移除 750 米内其他小区和板块参考点。</p>
     <table><thead><tr><th scope="col">核对目标</th><th scope="col">隐藏本小区</th><th scope="col">隐藏周边</th></tr></thead>
     <tbody><tr><th scope="row">成交或签约<small>2,239 个</small></th>
-        <td>15.7%</td><td>19.7%</td></tr><tr><th scope="row">挂牌 · 地图主价<small>515 个</small></th>
-        <td>20.2%</td><td>22.4%</td></tr><tr><th scope="row">挂牌 · 优先挂牌估算<small>515 个</small></th>
-        <td>18.6%</td><td>21.5%</td></tr><tr><th scope="row">整租单价<small>5,552 个</small></th>
-        <td>13.1%</td><td>13.8%</td></tr><tr><th scope="row">同时缺租售价<small>5,552 个</small></th>
+        <td>15.7%</td><td>19.8%</td></tr><tr><th scope="row">挂牌 · 地图主价<small>627 个</small></th>
+        <td>18.7%</td><td>21.1%</td></tr><tr><th scope="row">挂牌 · 优先挂牌估算<small>627 个</small></th>
+        <td>17.6%</td><td>19.5%</td></tr><tr><th scope="row">整租单价<small>5,824 个</small></th>
+        <td>13.2%</td><td>14%</td></tr><tr><th scope="row">同时缺租售价<small>5,824 个</small></th>
         <td>13.7%</td><td>15%</td></tr></tbody></table>
-    <p>均为绝对百分比误差中位数。若成交与挂牌都能独立估算，地图以成交估算为主，详情另列挂牌估算。整租按每平方米挂牌月租验证，含未标发布日期的报价。第一组租金可参考本小区已知售价，第二组同时隐藏售价。保留区县均价和公开板块统计。</p><p>单看房源标有日期的整租（含不足 3 条的小区），7547 个小区的单价误差中位数为 15%，同时隐藏 750 米内样本后为 15.8%。这部分房源偏向中高端。</p>
+    <p>均为绝对百分比误差中位数。若成交与挂牌都能独立估算，地图以成交估算为主，详情另列挂牌估算。整租按每平方米挂牌月租验证，含未标发布日期的报价。第一组租金可参考本小区已知售价，第二组同时隐藏售价。保留区县均价和公开板块统计。</p><p>单看房源标有日期的整租（含不足 3 条的小区），7852 个小区的单价误差中位数为 14.9%，同时隐藏 750 米内样本后为 15.7%。这部分房源偏向中高端。</p>
     <p><b>原有榜单基准</b> 只用房天下小区榜单、板块价和区县参考价，单独检查原有估算方法。</p>
     <table><thead><tr><th scope="col">隐藏范围</th><th scope="col">只用区县价</th><th scope="col">结合周边</th></tr></thead>
       <tbody><tr><th scope="row">单个小区<small>10,637 个</small></th>
@@ -2870,7 +2876,7 @@ const trendsUrl = "data/china_city_trends.json";
 const streetPlatesUrl = "data/china_street_plates.json";
 const monthlyRentReports = {"source":"中国房价行情","checked":"2027-01-01","cities":{"深圳":{"slug":"sz","period":"2026-11","unit":75.9,"areas":{"南山区":109.52,"福田区":108.57,"罗湖区":80.67,"宝安区":62.46,"盐田区":59.06,"龙华区":57.43,"龙岗区":48.9,"光明区":40.98,"坪山区":37.21},"checked":"2026-12-31"},"广州":{"slug":"gz","period":"2026-11","unit":51.3,"areas":{"越秀区":68.99,"天河区":67.91,"海珠区":64.81,"荔湾区":57.61,"白云区":44.65,"黄埔区":42.89,"番禺区":41.43,"花都区":25.13,"南沙区":24.92,"增城区":22.38},"checked":"2026-12-31"},"上海":{"slug":"sh","period":"2026-11","unit":93.7,"areas":{"黄浦区":145.45,"长宁区":131.54,"徐汇区":122.25,"静安区":120.68,"虹口区":108.33,"普陀区":107.98,"杨浦区":104.68,"浦东新区":93.27,"闵行区":84.17,"宝山区":74.54},"checked":"2026-12-31"},"北京":{"slug":"bj","period":"2026-11","unit":94.7,"areas":{"西城区":129.87,"海淀区":122.65,"东城区":119.73,"朝阳区":108.21,"丰台区":88.62,"石景山区":82.66,"昌平区":76.85,"大兴区":62,"通州区":60.27,"顺义区":52.36},"checked":"2026-12-31"},"东莞":{"slug":"dg","period":"2026-11","unit":26.6,"areas":{"南城区":31.19,"凤岗镇":30.41,"大朗镇":28.98,"塘厦镇":28.61,"长安镇":28.54,"寮步镇":28.31,"东城区":27.84,"万江区":27.03,"清溪镇":26.45,"东坑镇":25.94},"checked":"2026-12-31"},"珠海":{"slug":"zh","period":"2026-11","unit":33,"areas":{"香洲区":37.15,"金湾区":22.14,"斗门区":18.52},"checked":"2026-12-31"},"南京":{"slug":"nj","period":"2026-11","unit":43.6,"areas":{"建邺区":58.71,"秦淮区":54.46,"玄武区":54.31,"雨花台区":50.79,"鼓楼区":49.72,"栖霞区":40.6,"江宁区":40.2,"浦口区":27.59,"六合区":17.09,"高淳区":13.87},"checked":"2026-12-31"},"杭州":{"slug":"hz","period":"2026-11","unit":54.4,"areas":{"滨江区":65.94,"上城区":61.24,"拱墅区":57.87,"萧山区":56.94,"西湖区":54.11,"余杭区":49.07,"钱塘区":44.78,"临平区":31.43,"富阳区":27.33,"桐庐县":27.11},"checked":"2026-12-31"},"重庆":{"slug":"cq","period":"2026-11","unit":23.7,"areas":{"渝中区":28.68,"南岸区":24.64,"沙坪坝区":24.25,"九龙坡区":23.19,"北碚区":19.47,"大渡口区":18.66,"巴南区":17.47,"永川区":17.41},"checked":"2026-12-31"},"惠州":{"slug":"huizhou","period":"2026-10","unit":20.7,"areas":{"惠城区":22.28,"惠阳区":19.76,"博罗县":17.53,"惠东县":16.89},"checked":"2026-12-31"},"成都":{"slug":"cd","period":"2026-10","unit":33.9,"areas":{"锦江区":42.17,"武侯区":41.81,"成华区":38.73,"青羊区":38.07,"金牛区":35.04,"双流区":33.69,"郫都区":25.27,"龙泉驿区":25.2,"新都区":24.36,"温江区":23.71},"checked":"2026-12-31"},"厦门":{"slug":"xm","period":"2026-11","unit":42.4,"areas":{"思明区":49.44,"湖里区":45.06,"集美区":34.39,"海沧区":31.54,"翔安区":30.39,"同安区":27.43},"checked":"2026-12-31"},"苏州":{"slug":"su","period":"2026-11","unit":32.1,"areas":{"姑苏区":39.9,"吴中区":36.08,"虎丘区":35.64,"相城区":33.22,"吴江区":28.47,"昆山市":27.78,"太仓市":26.11,"常熟市":25.36,"张家港市":18.11},"checked":"2026-12-31"},"天津":{"slug":"tj","period":"2026-11","checked":"2027-01-01","unit":33.3,"areas":{"和平区":60.39,"南开区":46.92,"河西区":46.34,"河东区":38.76,"西青区":36.43,"河北区":35.76,"红桥区":35.26,"北辰区":31.73,"东丽区":26.08,"津南区":24.9}},"太原":{"slug":"ty","period":"2026-11","checked":"2027-01-01","unit":18.8,"areas":{"小店区":20.67,"迎泽区":19.99,"晋源区":19.37,"万柏林区":17.8,"杏花岭区":16.25,"尖草坪区":12.47}}}};
 const homeSections = new Map([[328412142,{"base":"宝能太古城","name":"宝能太古城南区"}],[328412135,{"base":"宝能太古城","name":"宝能太古城北区"}],[620827393,{"base":"荔园","name":"荔园小区"}],[456822255,{"base":"兰园","name":"兰园小区"}]]);
-const specialHomeIds = new Set([-19722619,-19477867,-17575798,-17322203,-12541444,219959468,219960263,219961345,219962153,220798559,221901478,222002887,222002890,222955980,227401311,227568546,227853185,227854419,227854423,237807338,243119792,245050368,247187936,248224192,251115566,263960691,263960694,268434572,269610386,269863561,269897168,302323234,302394752,303439919,313268145,313409098,316940943,318107582,325181972,325379693,325927555,330676400,330978661,334180573,335317384,335317405,369687268,378636093,380103117,380367143,380977112,422227400,422228666,493673753,497373354,513502371,517082059,527620889,539914029,539914036,541067847,543176193,565468013,610161919,620827416,638899230,638899231,638899233,638899234,653862058,653862059,653862060,685053535,693802000,706286094,708821970,708831999,708832001,708832004,708832010,708832011,708832012,770697242,773899334,773899335,782855788,783219905,801554121,808550767,819340559,819430089,839523992,839528267,839528268,903452928,912682127,916419696,925448029,942307431,942307437,959664643,989327510,995436676,1041179013,1044157137,1050513124,1057505053,1057505055,1081081881,1099267625,1144360436,1159017006,1159685080,1180361922,1182151551,1184100500,1184610796,1189691076,1451226821,1215260266,1215677439,1215840996,1215939862,1229897099,1230022760,1231644774,1231644783,1231644789,1231651986,1231651990,1231703463,1233510005,1233510012,1233510016,1233515768,1237304093,1242433510,1242737951,1242738006,1243957764,1243990452,1243990459,1244599913,1245285493,1245285549,1245469350,1245469356,1245469358,1247542907,1247741013,1250631471,1250631473,1251643057,1253156587,1258137627,1258544337,1264688049,1266417146,1267498000,1268616319,1271397213,1272954209,1275164667,1279015949,1279015950,1281253368,1281253369,1284812510,1285449442,1285497201,1285871931,1287599440,1296572385,1300872120,1301425170,1301456929,1301933965,1301933967,1301933968,1303396642,1304789925,1315046002,1334179500,1349725474,1350374061,1350941189,1351266561,1354146750,1354579235,1362544238,1365343031,1365743728,1366015080,1369006197,1369883476,1375801504,1375801506,1375801507,1384280740,1389723648,1389723652,1389723653,1394083778,1409383471,1415338941,1415338976,1415609234,1416983216,1420698209,1420698210,1420698211,1423794540,1424522871,1424522875,1425519753,1425759543,1426386879,1426426637,1430188923,1432481857,1433239257,1435557400,1435561485,1436119313,1436119318,1437035652,1443620630,1445921708,1446008221,1446194971,1446199214,1446199215,1446199216,1447983963,1448136975,1448136976,1448137179,1448137180,1448147523,1448147526,1448540002,1449929442,1450661851,1451250606,1453594327,1453784538,1453784547,1454560416,1455170801,1455170810,1455451072,1462801534,1498951949,1498951950,1498951963,1498951965,1502791265,1510457524,1595426757]);
+const specialHomeIds = new Set([-19722619,-19477867,-17575798,-17322203,-12541444,219959468,219960263,219961345,219962153,220798559,221901478,222002887,222002890,222955980,227401311,227568546,227853185,227854419,227854423,237807338,243119792,245050368,247187936,248224192,251115566,263960691,263960694,268434572,269610386,269863561,269897168,302323234,302394752,303439919,313268145,313409098,316940943,318107582,325181972,325379693,325927555,330676400,330978661,334180573,335317384,335317405,369687268,376363171,378636093,380103117,380367143,380977112,422227400,422228666,493673753,497373354,513502371,517082059,527620889,539914029,539914036,541067847,543176193,565468013,610161919,620827416,638899230,638899231,638899233,638899234,653862058,653862059,653862060,685053535,693802000,706286094,708821970,708831999,708832001,708832004,708832010,708832011,708832012,770697242,773899334,773899335,782855788,783219905,801554121,808550767,819340559,819430089,839523992,839528267,839528268,903452928,912682127,916419696,925448029,942307431,942307437,959664643,989327510,995436676,1041179013,1044157137,1050513124,1057505053,1057505055,1081081881,1099267625,1144360436,1159017006,1159685080,1180361922,1182151551,1184100500,1184610796,1189691076,1451226821,1215260266,1215677439,1215840996,1215939862,1229897099,1230022760,1231644774,1231644783,1231644789,1231651986,1231651990,1231703463,1233510005,1233510012,1233510016,1233515768,1237304093,1242433510,1242737951,1242738006,1243957764,1243990452,1243990459,1244599913,1245285493,1245285549,1245469350,1245469356,1245469358,1247542907,1247741013,1250631471,1250631473,1251643057,1253156587,1258137627,1258544337,1264688049,1266417146,1267498000,1268616319,1271397213,1272954209,1275164667,1279015949,1279015950,1281253368,1281253369,1284812510,1285449442,1285497201,1285871931,1287599440,1296572385,1300872120,1301425170,1301456929,1301933965,1301933967,1301933968,1303396642,1304789925,1315046002,1334179500,1349725474,1350374061,1350941189,1351266561,1354146750,1354579235,1362544238,1365343031,1365743728,1366015080,1369006197,1369883476,1375801504,1375801506,1375801507,1384280740,1389723648,1389723652,1389723653,1394083778,1409383471,1415338941,1415338976,1415609234,1416983216,1420698209,1420698210,1420698211,1423794540,1424522871,1424522875,1425519753,1425759543,1426386879,1426426637,1427028191,1430188923,1432481857,1433239257,1435557400,1435561485,1436119313,1436119318,1437035652,1443620630,1445921708,1446008221,1446194971,1446199214,1446199215,1446199216,1447983963,1448136975,1448136976,1448137179,1448137180,1448147523,1448147526,1448540002,1449929442,1450661851,1451250606,1453594327,1453784538,1453784547,1454560416,1455170801,1455170810,1455451072,1462801534,1498951949,1498951950,1498951963,1498951965,1502791265,1510457524,1595426757]);
 const osmCatalog = {"exit":{"label":"地铁出入口","group":"transit","short":"地铁口","icon":"exit","color":"#007460","shape":"diamond","priority":8,"min":520,"tags":["railway=subway_entrance"]},"subway":{"label":"地铁站","group":"transit","short":"地铁","icon":"metro","color":"#3c33b6","shape":"round","priority":9,"min":110,"tags":["station=subway"]},"tram":{"label":"有轨电车站","group":"transit","short":"电车","icon":"tram","color":"#b63461","shape":"square","priority":6,"min":380,"tags":["railway=tram_stop"]},"rail":{"label":"铁路车站","group":"transit","short":"火车","icon":"rail","color":"#213b5a","shape":"hex","priority":10,"min":64,"tags":["railway=station","railway=halt"]},"busHub":{"label":"汽车站或公交枢纽","group":"transit","short":"枢纽","icon":"coach","color":"#a34b09","shape":"hex","priority":8,"min":170,"tags":["amenity=bus_station"]},"bus":{"label":"公交站","group":"transit","short":"公交","icon":"bus","color":"#0067b6","shape":"square","priority":5,"min":640,"tags":["highway=bus_stop"]},"ferry":{"label":"客运码头","group":"transit","short":"客轮","icon":"ferry","color":"#006777","shape":"round","priority":8,"min":110,"tags":["amenity=ferry_terminal"]},"airport":{"footprint":true,"label":"机场","group":"transit","short":"机场","icon":"plane","color":"#5e388d","shape":"diamond","priority":10,"min":64,"tags":["aeroway=aerodrome"]},"hospital":{"label":"医院","group":"care","short":"医院","icon":"cross","color":"#ba1944","shape":"square","priority":9,"min":140,"tags":["amenity=hospital","healthcare=hospital"]},"clinic":{"label":"诊所与社区医疗","group":"care","short":"诊所","icon":"scope","color":"#863482","shape":"round","priority":4,"min":680,"tags":["amenity=clinic","healthcare=clinic","amenity=doctors"]},"pharmacy":{"label":"药店","group":"care","short":"药房","icon":"pill","color":"#006f63","shape":"hex","priority":3,"min":1100,"tags":["amenity=pharmacy"]},"school":{"label":"学校","group":"study","short":"学校","icon":"school","color":"#5544ad","shape":"square","priority":7,"min":260,"tags":["amenity=school"]},"kindergarten":{"label":"幼儿园","group":"study","short":"幼儿园","icon":"children","color":"#ae3c5c","shape":"round","priority":5,"min":520,"tags":["amenity=kindergarten","amenity=childcare"]},"campus":{"label":"高校与学院","group":"study","short":"高校","icon":"cap","color":"#283e76","shape":"hex","priority":8,"min":165,"tags":["amenity=university","amenity=college"]},"library":{"label":"图书馆","group":"study","short":"图书馆","icon":"book","color":"#793090","shape":"square","priority":7,"min":310,"tags":["amenity=library"]},"market":{"label":"菜场与集市","group":"daily","short":"菜场","icon":"basket","color":"#9a4010","shape":"round","priority":8,"min":300,"tags":["amenity=marketplace","shop=greengrocer","shop=farm"]},"shop":{"label":"超市","group":"daily","short":"超市","icon":"cart","color":"#156052","shape":"square","priority":6,"min":430,"tags":["shop=supermarket"]},"mall":{"label":"购物中心","group":"daily","short":"商场","icon":"bag","color":"#a42a57","shape":"hex","priority":8,"min":210,"tags":["shop=mall","shop=department_store"]},"shopping":{"label":"商业街区","group":"daily","short":"商街","icon":"store","color":"#7043a0","shape":"square","priority":7,"min":260,"tags":["landuse=retail","landuse=commercial"]},"park":{"footprint":true,"label":"公园与花园","group":"nature","short":"公园","icon":"tree","color":"#12733f","shape":"round","priority":8,"min":165,"tags":["leisure=park","leisure=garden","leisure=nature_reserve"]},"beach":{"footprint":true,"label":"海滩与沙滩","group":"nature","short":"海滩","icon":"beach","color":"#a35700","shape":"hex","priority":8,"min":175,"tags":["natural=beach","leisure=beach_resort"]},"view":{"label":"观景点与景点","group":"nature","short":"景点","icon":"view","color":"#405d38","shape":"diamond","priority":7,"min":260,"tags":["tourism=viewpoint","tourism=attraction","natural=peak","natural=waterfall","waterway=waterfall"]},"water":{"footprint":true,"label":"湖泊与水库","group":"nature","short":"湖库","icon":"waves","color":"#0563a0","shape":"square","priority":6,"min":310,"tags":["water=lake","water=reservoir","landuse=reservoir"]},"museum":{"label":"博物馆与展馆","group":"culture","short":"博物馆","icon":"museum","color":"#08667e","shape":"square","priority":8,"min":220,"tags":["tourism=museum","tourism=gallery","amenity=arts_centre"]},"theatre":{"label":"剧场与影院","group":"culture","short":"剧场","icon":"film","color":"#9c305d","shape":"round","priority":5,"min":490,"tags":["amenity=theatre","amenity=cinema"]},"sports":{"label":"运动场馆","group":"culture","short":"运动","icon":"sport","color":"#4748a0","shape":"hex","priority":6,"min":360,"tags":["leisure=sports_centre","leisure=stadium","leisure=sports_hall"]},"port":{"footprint":true,"label":"港区与码头","group":"environment","short":"港口","icon":"anchor","color":"#3b5569","shape":"hex","priority":8,"min":150,"tags":["industrial=port","industrial=harbour","landuse=port","harbour=yes","landuse=harbour","industrial=shipyard"]},"waste":{"footprint":true,"label":"废弃物处理设施","group":"environment","short":"废弃物","icon":"recycle","color":"#7d4b23","shape":"round","priority":9,"min":220,"tags":["landuse=landfill","amenity=waste_transfer_station","industrial=waste_management","industrial=waste_incinerator","man_made=waste_disposal"]},"sewage":{"footprint":true,"label":"污水处理设施","group":"environment","short":"污水","icon":"treatment","color":"#256175","shape":"square","priority":9,"min":220,"tags":["man_made=wastewater_plant","industrial=wastewater_plant"]},"quarry":{"footprint":true,"label":"采石与露天开采","group":"environment","short":"开采","icon":"quarry","color":"#824423","shape":"hex","priority":7,"min":250,"tags":["landuse=quarry","industrial=mine"]},"plant":{"footprint":true,"label":"发电设施","group":"environment","short":"发电","icon":"power","color":"#985006","shape":"diamond","priority":7,"min":260,"tags":["power=plant"]},"factory":{"footprint":true,"label":"工厂与生产设施","group":"environment","short":"工厂","icon":"factory","color":"#933727","shape":"square","priority":7,"min":350,"tags":["man_made=works","industrial=factory","industrial=refinery","industrial=steelmaking","industrial=chemical"]},"workshop":{"label":"工业建筑","group":"environment","short":"厂房","icon":"shed","color":"#6b5873","shape":"hex","priority":4,"min":720,"tags":["building=industrial"]},"industry":{"footprint":true,"label":"工业用地","group":"environment","short":"工业区","icon":"zone","color":"#66543d","shape":"diamond","priority":6,"min":350,"tags":["landuse=industrial"]},"depot":{"footprint":true,"label":"车辆段与铁路场站","group":"environment","short":"场站","icon":"yard","color":"#4e556e","shape":"square","priority":7,"min":350,"tags":["railway=yard","landuse=railway","industrial=depot"]},"place":{"label":"地名","tags":["place=suburb","place=town","place=neighbourhood","place=quarter","place=village"]}};
 const metroUrl = "data/china_metro.json";
 const projection = {"minX":73.502355,"minY":3.8399012854097303,"maxX":135.09567,"maxY":63.67205987533639,"scale":16.913981107316765,"ox":145.1059168764947,"oy":1168};
@@ -3255,12 +3261,14 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
     info.nearbyComms.push({ name: nm, year: yr, price: Math.round(pr * sf) });
   }
 
-  const rentRe = /(?:([\d.]+)\s*㎡\s*)?(\d室\d厅)\s*(?:整租|合租)[\s\S]{0,45}?([\d,]+)\s*元\/月/g;
+  // 历史小区详情里合租、整租可能相邻。不要跨过下一个户型或出租方式取金额。
+  const rentRe = /(?:([1-9]\d{0,2}(?:\.\d{1,2})?)\s*㎡\s*)?([1-8]室\d厅)\s*整租(?:(?!\d室\d厅|合租|整租|床位|日租|短租|主卧|次卧|隔断)[\s\S]){0,45}?([\d,]+)\s*元\/月/g;
   let rtm;
   while ((rtm = rentRe.exec(plain)) && info.rentSamples.length < 3) {
     const monthly = Number(String(rtm[3]).replace(/,/g, ""));
     if (monthly >= 300 && monthly <= 250000) {
       info.rentSamples.push({
+        whole: true,
         area: rtm[1] ? Number(rtm[1]) : null,
         layout: rtm[2],
         monthly,
@@ -3270,7 +3278,7 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
 
   // Compute empirical community rental yield if paired area/layout rent + unit price exist
   const refUnit = info.rawPrice || info.saleSamples[0]?.unitPrice;
-  const rentWithArea = info.rentSamples.find(r => r.area && r.area >= 20);
+  const rentWithArea = info.rentSamples.find(r => r.whole && r.area >= 20 && r.area <= 600);
   if (refUnit && rentWithArea) {
     const yld = ((rentWithArea.monthly * 12) / (refUnit * rentWithArea.area)) * 100;
     if (yld >= 0.4 && yld <= 9.5) info.estRentYield = Number(yld.toFixed(2));
@@ -4541,7 +4549,7 @@ const HomeMarket = (() => {
     (r.count !== 1 || r.first === r.last) && epoch(r.at) - epoch(r.first) <= days * 86400000;
   const updatedCount = q => (q.fang || 0) + (q.anjuke || 0);
   const rentChannels = Object.freeze(["istay", "celine", "fang", "anjuke", "agency", "wuba"]);
-  const datedCount = q => q.istay + (q.celine || 0) + (q.agency || 0) + (q.wuba || 0) + updatedCount(q);
+  const datedCount = q => q.kind === "room" ? q.anjuke + q.agency : q.istay + (q.celine || 0) + (q.agency || 0) + (q.wuba || 0) + updatedCount(q);
   const dateBasis = x => !x?.date ? "" : x.source === "wuba" ? "页面标注" :
     ["fang", "anjuke"].includes(x.source) ? "更新" : "发布";
   const reviewedCities = new Set("sz sh bj gz dg huizhou fs hz cd zh zs nanjing wuhan cq suzhou xian hf xm tj wuxi taiyuan jm zhaoqing qd nb cs jn nc cz ts wf".split(" "));
@@ -4583,6 +4591,7 @@ const HomeMarket = (() => {
   const hasDates = q => !!q && positive(q.count) && datedCount(q) === q.count;
 
   function validExample(r, allowUnknown = false, x = r?.example) {
+    if (r?.kind === "room" || x?.room !== undefined) return false;
     if (!positive(r?.count) || !observed(r) || !Number.isInteger(r.istay) || !within(r.istay, 0, r.count) ||
         rentChannels.some(k => k !== "istay" && r[k] !== undefined && (!positive(r[k]) || r[k] > r.count)) ||
         (r.byStation !== undefined && (!Number.isInteger(r.byStation) || !r.agency || !within(r.byStation, 0, r.agency))) ||
@@ -4851,6 +4860,61 @@ const HomeMarket = (() => {
     return !filters.length || filters.includes(rooms) || rooms >= 4 && filters.includes(10);
   }
 
+  // A room quote is a price for one room. The floor area may describe a
+  // room or include shared space. It is never a per-m² observation.
+  function roomQuote(x, code) {
+    if (!x || !day(x.date) || !positive(x.rooms) || x.rooms < 2 || x.rooms > 8 ||
+        !positive(x.amount) || !within(x.amount, 300, 20000) || !within(x.area, 5, 60) ||
+        !within(x.amount / x.area, 10, 625) || !text(x.room)) return false;
+    if (x.source === "anjuke") return !!anjukeLink(code, x) && (x.gPage === undefined || x.gPage === true) &&
+      (x.room === "主卧" || x.room === "次卧");
+    if (code !== "bj" || x.source !== "agency" || x.gPage !== undefined || !agencyRentalLink(code, x) ||
+        !x.id.startsWith("subway/") || !/^房间[A-H]?$/.test(x.room) ||
+        (x.room.length === 3 && x.room.charCodeAt(2) - 64 > x.rooms)) return false;
+    const filters = Array.from(x.id.matchAll(/r(\d+)/g), m => Number(m[1]));
+    return !filters.length || filters.includes(x.rooms) || x.rooms >= 4 && filters.includes(10);
+  }
+
+  function validRoom(g, code, top = true) {
+    if (g?.kind !== "room" || !positive(g.count) || !observed(g) || !dateRange(g, 183) ||
+        ![g.value, g.min, g.max].every(positive) || !range(g) || g.min < 300 || g.max > 20000 ||
+        g.max > g.min * 2.5 || (g.count === 1 && g.min !== g.max) ||
+        (g.count === 2 && g.value !== Math.round((g.min + g.max) / 2)) ||
+        ![g.anjuke, g.agency, g.main, g.secondary].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        g.anjuke + g.agency !== g.count || g.main + g.secondary !== g.anjuke ||
+        (g.agency && code !== "bj") || !isReviewedCity(code) ||
+        Object.keys(g).some(k => !["kind", "count", "value", "min", "max", "since", "at", "first", "last",
+          "anjuke", "agency", "main", "secondary", "example", "low", ...(top ? ["recent"] : [])].includes(k))) return false;
+    const mid = g.example;
+    if (!roomQuote(mid, code) || mid.amount > g.value ||
+        (g.count % 2 && mid.amount !== g.value) || (g.count === 2 && mid.amount !== g.min) ||
+        (mid.amount > g.min ? !roomQuote(g.low, code) || g.low.amount !== g.min : g.low !== undefined)) return false;
+    const left = { "主卧": g.main, "次卧": g.secondary, room: g.agency };
+    for (const x of [mid, ...(g.low ? [g.low] : [])]) {
+      if (x.amount < g.min || x.date < g.first || x.date > g.last ||
+          --left[x.source === "agency" ? "room" : x.room] < 0 ||
+          Object.keys(x).some(k => !["id", "source", "gPage", "date", "room", "area", "rooms", "amount"].includes(k))) return false;
+    }
+    if (top) {
+      const parts = g.recent;
+      if (parts !== undefined && (!parts || typeof parts !== "object" || Array.isArray(parts) ||
+          !Object.keys(parts).length || Object.keys(parts).some(k => !offerWindows.map(String).includes(k)))) return false;
+      let longer = g;
+      for (const days of [90, 30]) {
+        const slice = parts?.[days];
+        const crosses = inWindow(g.last, g.at, days) && !inWindow(g.first, g.at, days);
+        if (!crosses) {
+          if (slice !== undefined) return false;
+          continue;
+        }
+        if (!validRoom(slice, code, false) || slice.count >= g.count || !inWindow(slice.first, g.at, days) ||
+            !withinGroup(slice, longer) || slice.main > longer.main || slice.secondary > longer.secondary) return false;
+        longer = slice;
+      }
+    }
+    return !g.low || mid.source !== "anjuke" || g.low.source !== "anjuke" || mid.id !== g.low.id;
+  }
+
   // A board is admitted only after its parent district and slug have
   // been checked against the site's visible navigation. The route alone
   // must never be enough to move a sale into a different district.
@@ -4986,7 +5050,7 @@ const HomeMarket = (() => {
   // An operating report discloses rents for qualifying units. It is not
   // an open-market listing or an offer for every building on the parcel.
   function validProgram(p) {
-    if (!["人才配售", "公共租赁", "保障性租赁", "定向配租"].includes(p?.kind) ||
+    if (!["人才配售", "公共租赁", "保障性租赁", "定向配租", "安居房项目", "保障房计划"].includes(p?.kind) ||
         !text(p.note) || !day(p.date) || typeof p.url !== "string") return false;
     const op = p.operation;
     if (op === undefined) {
@@ -5007,6 +5071,25 @@ const HomeMarket = (() => {
 
   // A usage note describes the project. It is never a transaction or a
   // licence to apply a particular rent, tenure or mortgage to every unit.
+  // Published in 2021. Never include these figures in the live price
+  // selection, nearby observations or sample counts.
+  const saleEdition = Object.freeze({
+    published: "2021-02-08",
+    notice: "https://zjj.sz.gov.cn/xxgk/tzgg/content/post_10193067.html",
+    source: "https://zjj.sz.gov.cn/attachment/0/749/749839/10193067.pdf",
+  });
+
+  // Final serial number in each district in the original attachment.
+  const saleSections = [[710, "罗湖"], [1429, "福田"], [2128, "南山"], [2294, "盐田"], [2723, "宝安"],
+    [3280, "龙岗"], [3498, "龙华"], [3536, "坪山"], [3566, "光明"], [3594, "大鹏"], [3595, "前海"]];
+
+  function validSaleGuide(g, code, district) {
+    if (!positive(g?.number) || code !== "sz" || !district ||
+        saleSections.find(([end]) => end >= g.number)?.[1] !== district) return false;
+    return g.page === 1 + Math.floor((g.number + 9) / 43) && typeof g.street === "string" &&
+      /^[\u4e00-\u9fff]{1,3}$/.test(g.street) && within(g.value, 16100, 132000) && g.value % 100 === 0;
+  }
+
   const gzRentPdf = "https://zfcj.gz.gov.cn/attachment/7/7994/7994412/10744919.pdf";
   const zsRentPdf = "https://jsj.zs.gov.cn/attachment/0/575/575092/2476771.pdf";
   const jmRentPdf = "https://www.jiangmen.gov.cn/attachment/0/366/366103/3439399.pdf";
@@ -5153,8 +5236,9 @@ const HomeMarket = (() => {
   function forWindow(h, days, kind) {
     if (!h || !offerWindows.includes(days)) return h;
     const part = h.recent?.[days], result = { ...h };
-    if (kind !== "rent") result.ask = windowGroup(h.ask, part?.ask, h.ask?.at, days);
-    if (kind !== "ask") {
+    if (kind !== "rent" && kind !== "room") result.ask = windowGroup(h.ask, part?.ask, h.ask?.at, days);
+    if (!kind || kind === "room") result.shared = windowGroup(h.shared, h.shared?.recent?.[days], h.shared?.at, days);
+    if (kind !== "ask" && kind !== "room") {
       const end = leaseAnchor(h), groups = {};
       result.rent = windowGroup(h.rent, part?.rent, end, days);
       for (const [key, q] of Object.entries(h.layouts || {})) {
@@ -5245,7 +5329,7 @@ const HomeMarket = (() => {
       seen.add(row.id);
       for (const [kind, at] of Object.entries(row.issues)) {
         if (!day(at) || !(kind === "ask" || kind === "rent" || kind === "datedRent" ||
-            (kind === "centanet" && code === "sz") ||
+            (["centanet", "tenure"].includes(kind) && code === "sz") ||
             (["ijSale", "ijArea", "ijRent", "ijPlace"].includes(kind) && agencyAreas.has(code)))) return false;
       }
     }
@@ -5284,7 +5368,7 @@ const HomeMarket = (() => {
       const h = data.homes[i];
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
           !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120 ||
-          !(h.deal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.guide || h.board || h.trend || h.village || h.program || h.usage)) return false;
+          !(h.deal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.village || h.program || h.usage)) return false;
       for (const osm of h.ids) {
         if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
         seen.add(osm);
@@ -5320,6 +5404,8 @@ const HomeMarket = (() => {
       if (h.offerName !== undefined && (code !== "sz" || !text(h.offerName) || h.ids.length !== 1 ||
           !(h.ask || h.rent || h.layouts))) return false;
       if (h.ask && (!validAsk(h.ask, code) || h.ask.agency && !agencyRentalZone(code, h.sk.split("|")[1]))) return false;
+      if (h.shared !== undefined && (!validRoom(h.shared, code) || h.ids.length !== 1 || h.program || h.usage ||
+          noEstimate(h.name) || (h.shared.agency && !agencyRentalZone(code, h.sk.split("|")[1])))) return false;
       if (h.rent && !validRent(h.rent)) return false;
       if (h.layouts && !validLayouts(h)) return false;
       if (!validRecent(h, code)) return false;
@@ -5342,6 +5428,11 @@ const HomeMarket = (() => {
             !positive(v.page) || v.page > 205 || !Array.isArray(v.values) || v.values.length !== 4 ||
             !v.values.some(positive) || !v.values.every(n => n === null || (positive(n) && n <= 50000))) return false;
       }
+      if (h.saleGuide !== undefined && (h.ids.length !== 1 || h.usage || h.program || h.village || noEstimate(h.name) ||
+          !validSaleGuide(h.saleGuide, code, h.sk.split("|")[1]) ||
+          (h.guide && h.guide.street !== h.saleGuide.street + "街道"))) return false;
+      if (code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke &&
+          (!h.guide || !h.saleGuide || h.offerName)) return false;
       if (h.guide !== undefined && !validGuide(h.guide, code, h.sk.split("|")[1])) return false;
     }
     return true;
@@ -5440,7 +5531,7 @@ const HomeMarket = (() => {
   }
   function quoteSpread(g, kind) {
     if (!g || g.count < 2 || !(g.min > 0) || !(g.max >= g.min * 1.5)) return null;
-    const label = kind === "ask" ? "挂牌单价" : kind === "rent" ? "整租单价" : "同室数月租";
+    const label = g.kind === "room" ? "单间月租" : kind === "ask" ? "挂牌单价" : kind === "rent" ? "整租单价" : "同室数月租";
     return { high: "最高" + label, low: "最低" + label, min: g.min, max: g.max, multiple: g.max / g.min, kind };
   }
   function wideSpread(h, platform) {
@@ -5455,6 +5546,7 @@ const HomeMarket = (() => {
   // Keep the units explicit. Prefer an observed total for the selected
   // number of rooms. A dated rate wins over a total of unknown age.
   function leaseFor(h, layout, scope = "auto", band = -1) {
+    if (layout === "room") return h?.shared || null;
     if (!h || !layoutKeys.includes(layout)) return null;
     const total = h.layouts?.[layout];
     if (scope === "layout" || scope === "layout3") return layoutBand(total, band);
@@ -5470,7 +5562,8 @@ const HomeMarket = (() => {
       sized: 0, robustSized: 0, layout: 0, robustLayout: 0, rental: 0,
       monthly: 0, converted: 0, datedMonthly: 0, datedLayout: 0, datedSized: 0, quoted: 0, undated: 0, unmarked: 0 };
     for (const s of items) {
-      const h = s.market, q = layoutBand(h?.layouts?.[layout], band), fang = !!(s.hasFang || s.pin || h?.board);
+      const h = s.market, q = layout === "room" ? h?.shared : layoutBand(h?.layouts?.[layout], band);
+      const fang = !!(s.hasFang || s.pin || h?.board);
       if (s.estimated) {
         if (s.regional) c.regional++;
       } else {
@@ -5528,17 +5621,18 @@ const HomeMarket = (() => {
     if (h?.ids?.length !== 1 || h.village || h.program || h.usage || noEstimate(h.name)) return false;
     // Signed leases have their own entry point. They are never nearby
     // whole-home examples or price/rent comparables.
+    if (source === "room") return !!h.shared;
     if (source === "signed") return !!h.ijRents?.length;
     return !!(dealKey(h) || h.ask || Object.values(h.layouts || {}).some(hasDates));
   }
 
   function needsCenter(h) {
-    return !h.usage && !!(comparable(h) || hasDates(h.rent) || canLocate(h) || canLocate(h, "signed"));
+    return !h.usage && !!(comparable(h) || hasDates(h.rent) || canLocate(h) || canLocate(h, "signed") || canLocate(h, "room"));
   }
 
   function nearbyQuote(h, layout, scope, band = -1) {
     if (layout) {
-      const group = layoutBand(h.layouts?.[layout], band);
+      const group = layout === "room" ? h.shared : layoutBand(h.layouts?.[layout], band);
       return hasDates(group) && group.count >= (scope === "layout3" || scope === "multi" ? 3 : 1) ?
         { source: "layout", group } : null;
     }
@@ -5561,7 +5655,7 @@ const HomeMarket = (() => {
     const rows = [];
     for (const point of candidates) {
       const h = point.home;
-      if (!canLocate(h) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
+      if (!canLocate(h, layout) || h.sk !== selected.sk || h.ids[0] === selected.id || h.norm === selected.norm) continue;
       const km = distance(point);
       if (!within(km, 0, 2)) continue;
       const sample = nearbyQuote(h, layout, scope, band);
@@ -5749,11 +5843,11 @@ const HomeMarket = (() => {
   }
 
   function monthly(rent, area) {
-    return rent?.value > 0 && area > 0 && Number.isFinite(area) ?
+    return rent?.kind !== "room" && rent?.value > 0 && area > 0 && Number.isFinite(area) ?
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { codes: [...reviewedCities], isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { codes: [...reviewedCities], roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validAsync, noEstimate, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;
 
@@ -6057,9 +6151,9 @@ function initLayerControls() {
   }
   document.getElementById("resetLayers").onclick = () => {
     Object.assign(layerPrefs, LAYER_DEFAULTS);
-    sampleScopes.resale = sampleScopes.estRent = "auto";
+    sampleScopes.resale = sampleScopes.estRent = sampleScopes.room = "auto";
     datedLeasesOnly = false;
-    saleDays = leaseDays = 0;
+    saleDays = leaseDays = roomDays = 0;
     rentalSize = dealSize = -1;
     if (sampleMetric()) setSampleScope("auto");
     else syncMarketScope();
@@ -6148,6 +6242,7 @@ function visibleParcels(vb = visibleContentBounds()) {
   const signature = [enabled, metricMode, rentLayout, timelineActive, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
   if (lastParcelView?.signature === signature) return lastParcelView;
   const compounds = [], pins = [], seen = new Set();
+  const saleHistory = sampleMetric() === "resale";
   const unpricedList = [], guideList = [], signed = [], references = new Set();
   let outlines = 0, withheld = 0, sampledOutlines = 0;
   const inside = p => p && p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
@@ -6155,9 +6250,10 @@ function visibleParcels(vb = visibleContentBounds()) {
     for (const c of renderedCompoundsByKey.values()) {
       if (!inside(c.cPt)) continue;
       outlines++;
-      if ((c.market?.guide || c.market?.ijRents) && !references.has(c.market.ids[0])) {
+      const guide = saleHistory ? c.market?.saleGuide : rentMap() && c.market?.guide;
+      if ((guide || c.market?.ijRents) && !references.has(c.market.ids[0])) {
         references.add(c.market.ids[0]);
-        if (c.market.guide) guideList.push(c);
+        if (guide) guideList.push(c);
         if (c.market.ijRents) signed.push(c);
       }
       // This denominator is every residential polygon, including several
@@ -6945,7 +7041,7 @@ function previewViewportLink() {
     coverageOn() ? (coveragePairs ? "买租覆盖" : "地图取值") : "",
     coverageOn() && coverageFocus ? "突出" + scoutNode("coverageRatio").textContent : "",
     METRIC_CONFIGS[metricMode].short,
-    activeSampleScope() === "auto" ? "" : sampleMenus[metricMode]?.[activeSampleScope()],
+    activeSampleScope() === "auto" ? "" : sampleMenus[sampleMetric()]?.[activeSampleScope()],
     metricMode === "estRent" ? RENT_LAYOUTS[rentLayout].short : "", rentalBandText() || saleBandText(),
     offerWindowLabel() || (datedFilter() ? "仅有房源日期" : ""), ruleSummary(),
   ].filter(Boolean).join(" · ");
@@ -7008,7 +7104,13 @@ async function openSharedView() {
   const size = q.get("rentBand");
   rentalSize = metric === "estRent" && ["layout", "layout3"].includes(scope) &&
     HomeMarket.layoutKeys.includes(q.get("layout")) && /^[0-4]$/.test(size) ? Number(size) : -1;
-  if (Object.hasOwn(sampleMenus, metric) && Object.hasOwn(sampleMenus[metric], scope)) sampleScopes[metric] = scope;
+  const room = metric === "estRent" && q.get("layout") === "room";
+  const menu = room ? "room" : metric;
+  if ((metric === "resale" || metric === "estRent") && Object.hasOwn(sampleMenus[menu], scope)) sampleScopes[menu] = scope;
+  if (room) {
+    roomDays = scope === "layout" || scope === "layout3" ? days : 0;
+    if (!Object.hasOwn(sampleMenus.room, scope)) sampleScopes.room = "auto";
+  }
   if (metric === "estRent" && Object.hasOwn(RENT_LAYOUTS, q.get("layout"))) {
     rentLayout = q.get("layout");
     syncEstRentMetricConfig();
@@ -7151,6 +7253,9 @@ function exportParcelCsv() {
     "附近整租样本小区数", "其中可比租售小区数", "最近整租小区约距(米)", "其中未标日期的整租小区数", "估租采用的区级月报单价(元/㎡·月)",
     "整套挂牌月租面积档", ...HomeMarket.layoutKeys.flatMap(key =>
       ["整租月租中位数(元)", "整租条数", "其中我爱我家地铁周边整租", "最低月租(元)", "最高月租(元)", "标注面积条数", "最小面积(㎡)", "面积中位数(㎡)", "最大面积(㎡)", "挂牌来源", "核对日期", "房源日期范围", "示例链接", "示例房源日期", "示例日期类型", "最低月租房源", "最低月租面积(㎡)", "最低月租示例日期", "最低月租日期类型"].map(label => RENT_LAYOUTS[key].short + label)),
+    "合租单间月租中位数(元)", "合租单间条数", "单间最低月租(元)", "单间最高月租(元)", "单间挂牌来源", "单间核对日期", "单间房源日期范围",
+    "其中主卧", "其中次卧", "其中未标主次卧", "单间示例链接", "单间示例房间", "单间示例套内室数", "单间示例标注面积(㎡)", "单间示例月租(元)", "单间示例日期", "单间示例日期类型",
+    "2021年深圳二手住房参考价(元/㎡)", "二手住房参考街道", "二手住房参考序号", "二手住房参考页码", "二手住房参考原表",
     "小区历史参考来源", "参考价页码", "历史参考所在街镇", "2022年小区租金参考(元/㎡·月)", "2025年广州参考租金(元/㎡·月)", "2024年中山参考租金(元/㎡·月)", "2025年江门参考租金(元/㎡·月)", "2022年城中村各户型参考(元/月)",
     "专项住房类型", "专项住房披露日", "适用范围（非市场价）", "专项住房来源",
     "专项住房报告季度", "专项住房均价口径", "专项住房均价（元/㎡·月）",
@@ -7168,7 +7273,8 @@ function exportParcelCsv() {
     const fang = sample || rec?.fangQuote;
     const history = rentalGuide(h);
     const spread = HomeMarket.spread(h, fang?.p ?? fang?.price);
-    const bucket = rentMap() ? rentalOffer(h) : rent || (h?.layouts && Object.values(h.layouts)[0]);
+    const single = h?.shared, room = single?.example;
+    const bucket = rentMap() && !roomMap() ? rentalOffer(h) : rent || (h?.layouts && Object.values(h.layouts)[0]);
     const ex = bucket?.example;
     const raw = sample?.rp ?? sample?.p ?? sample?.price ?? sample?.rawSample;
     const osm = AtlasOsm.sourceUrl(rec?.osmId);
@@ -7202,8 +7308,8 @@ function exportParcelCsv() {
       h?.trend?.value, h?.trend?.month, h?.trend?.at, h?.trend?.name, HomeMarket.trendUrl(h?.trend, h?.code),
       h?.trend && HomeMarket.trendSeries(h.trend).map(q => q.date + " " + q.value).join(" / "),
       spread ? Number(spread.multiple.toFixed(3)) : "", spread?.high, spread?.low,
-      rent?.value, rent?.min, rent?.max, rent?.count, rent?.byStation, rentObservation(rent), leaseSources(rent), rent ? (salePeriod(rent) || "未标日期") : "", ex && leaseBrand(ex), ex?.rooms, ex?.area, ex?.amount, leaseLink(h, ex), ex ? ex.date || "未标日期" : "", dateKind(ex),
-      monthlyQuote(h) ? rentCaption(h) + " · 整套月租中位数" : rentMap() ? (rentalOffer(h) ? rentCaption(h) : homeRentEstimate(h) ? rentEstimateBasis(homeRentEstimate(h)) + "估算" : "租售比推算") + " · " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡" : "",
+      rent?.value, rent?.min, rent?.max, rent?.count, rent?.byStation, rentObservation(rent), leaseSources(rent), rent ? (salePeriod(rent) || "未标日期") : "", ex && leaseBrand(ex), ex?.rooms, ex?.area, ex?.amount, ex ? leaseLink(h, ex) : "", ex ? ex.date || "未标日期" : "", dateKind(ex),
+      monthlyQuote(h) ? rentCaption(h) + (roomMap() ? " · 每间月租中位数" : " · 整套月租中位数") : rentMap() ? (rentalOffer(h) ? rentCaption(h) : homeRentEstimate(h) ? rentEstimateBasis(homeRentEstimate(h)) + "估算" : "租售比推算") + " · " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡" : "",
       homeRentEstimate(h)?.samples, homeRentEstimate(h)?.paired, homeRentEstimate(h)?.nearest, homeRentEstimate(h)?.undated, homeRentEstimate(h)?.districtRent,
       rentalBandText() || "不限", ...HomeMarket.layoutKeys.flatMap(key => {
         const g = leaseGroupInView(h?.layouts?.[key]);
@@ -7213,6 +7319,9 @@ function exportParcelCsv() {
           a ? Number(a.median.toFixed(2)) : "", a?.max, leaseSources(g), rentObservation(g), g ? (salePeriod(g) || "未标日期") : "", g ? leaseLink(h, g.example) : "", g ? g.example.date || "未标日期" : "", dateKind(g?.example),
           low ? leaseLink(h, low) : "", low?.area, low ? low.date || "未标日期" : "", dateKind(low)];
       }),
+      single?.value, single?.count, single?.min, single?.max, leaseSources(single), rentObservation(single), salePeriod(single),
+      single?.main, single?.secondary, single?.agency, room ? leaseLink(h, room) : "", room?.room, room?.rooms, room?.area, room?.amount, room?.date, dateKind(room),
+      h?.saleGuide?.value, h?.saleGuide?.street, h?.saleGuide?.number, h?.saleGuide?.page, resaleGuideUrl(h),
       history?.url || (h?.village ? villageLink : ""), h?.guide?.page || h?.village?.page, h?.guide?.street || h?.village?.street,
       ...["sz", "gz", "zs", "jm"].map(code => history && h.code === code ? history.summary : ""),
       h?.village?.values.map((x, i) => x && villageTypes[i] + x).filter(Boolean).join(" · "),
@@ -8225,7 +8334,7 @@ function ensureHomeMarket(code) {
         if (!h.center) continue;
         const sample = HomeMarket.neighborhoodSample(h);
         const [lon, lat] = wgs84ToGcj02Coord(h.center[0] / 1e5, h.center[1] / 1e5);
-        if (HomeMarket.canLocate(h)) {
+        if (HomeMarket.canLocate(h) || HomeMarket.canLocate(h, "room")) {
           if (!examples.has(h.sk)) examples.set(h.sk, []);
           examples.get(h.sk).push({ lon, lat, home: record });
         }
@@ -8302,15 +8411,17 @@ const sampleMenus = {
   resale: { auto: "综合", direct: "仅样本", observed: "成交或逐套挂牌", observed3: "成交或逐套挂牌，单项 ≥3 条",
     paired: "买租同看 · 整租有日期", paired3: "买租同看 · 双方各 ≥3 条",
     deals: "成交", deals3: "成交 ≥3", asking: "报价", verified: "逐套核对的挂牌" },
+  room: { auto: "综合", layout: "仅单间挂牌", layout3: "单间 ≥3" },
   estRent: { auto: "综合", direct: "挂牌折算", multi: "折算 ≥3", layout: "同室数", layout3: "同室 ≥3" },
 };
 let datedLeasesOnly = false;
-let saleDays = 0, leaseDays = 0;
+let saleDays = 0, leaseDays = 0, roomDays = 0;
 const offerViews = new WeakMap();
 let rentalSize = -1, dealSize = -1;
-const sampleScopes = { resale: "auto", estRent: "auto" };
+const sampleScopes = { resale: "auto", estRent: "auto", room: "auto" };
 const rentMap = () => !timelineActive && metricMode === "estRent";
-const sampleMetric = () => !timelineActive && (metricMode === "resale" || (metricMode === "estRent" && rentLayout !== "room")) ? metricMode : "";
+const roomMap = () => rentMap() && rentLayout === "room";
+const sampleMetric = () => roomMap() ? "room" : !timelineActive && ["resale", "estRent"].includes(metricMode) ? metricMode : "";
 const activeSampleScope = () => sampleScopes[sampleMetric()] || "auto";
 const saleScope = (key = activeSampleScope()) => ["deals", "deals3", "verified", "observed", "observed3"].includes(key);
 const saleSizeLabel = () => activeSampleScope() === "verified" ? "挂牌面积" :
@@ -8318,13 +8429,13 @@ const saleSizeLabel = () => activeSampleScope() === "verified" ? "挂牌面积" 
 const activeSaleBand = () => saleScope() ? dealSize : -1;
 const saleBandText = () => HomeMarket.saleAreas[activeSaleBand()] || "";
 const datedFilter = () => sampleMetric() === "estRent" && datedLeasesOnly;
-const offerDays = () => datedFilter() ? leaseDays : activeSampleScope() === "verified" ? saleDays : 0;
-const offerWindowLabel = () => offerDays() ? (rentMap() ? "整租" : "在售") + " · 核对前 " + offerDays() + " 天" : "";
+const offerDays = () => roomMap() ? roomDays : datedFilter() ? leaseDays : activeSampleScope() === "verified" ? saleDays : 0;
+const offerWindowLabel = () => offerDays() ? (roomMap() ? "合租" : rentMap() ? "整租" : "在售") + " · 核对前 " + offerDays() + " 天" : "";
 
 function offersInView(h) {
   const days = offerDays(), band = activeSaleBand();
   if (!h || (!days && band < 0)) return h;
-  const kind = rentMap() ? "rent" : "ask";
+  const kind = roomMap() ? "room" : rentMap() ? "rent" : "ask";
   const slot = kind + days + "/" + band;
   if (!offerViews.has(h)) offerViews.set(h, new Map());
   const cache = offerViews.get(h);
@@ -8333,7 +8444,7 @@ function offersInView(h) {
     const filtered = HomeMarket.forSaleBand(recent, band);
     if (days) {
       filtered.windowLabel = offerWindowLabel();
-      filtered.windowEnd = rentMap() ? HomeMarket.leaseAnchor(h) : h.ask?.at;
+      filtered.windowEnd = roomMap() ? h.shared?.at : rentMap() ? HomeMarket.leaseAnchor(h) : h.ask?.at;
     }
     cache.set(slot, filtered);
   }
@@ -8349,7 +8460,7 @@ const pairedView = () => HomeMarket.pairedScope(activeSampleScope());
 const directChoice = key => key.startsWith("observed") || HomeMarket.pairedScope(key);
 const scopeAllowsPins = () => rentMap() ? layerPrefs.estimates && !sampleFilterOn() : !directChoice(activeSampleScope()) && !["deals", "deals3", "verified"].includes(activeSampleScope());
 const listedRent = () => rentMap() && activeSampleScope().startsWith("layout");
-const activeRentalBand = () => listedRent() ? rentalSize : -1;
+const activeRentalBand = () => listedRent() && !roomMap() ? rentalSize : -1;
 const activeHomeBand = () => saleScope() ? activeSaleBand() : activeRentalBand();
 const rentalBandText = () => HomeMarket.saleAreas[activeRentalBand()] || "";
 const rentalBandSuffix = () => rentalBandText() ? " " + rentalBandText() + " " : "";
@@ -8357,12 +8468,13 @@ function leaseGroupInView(group) {
   const g = HomeMarket.layoutBand(group, activeRentalBand());
   return datedFilter() && !HomeMarket.hasDates(g) ? null : g;
 }
-const rentalOffer = market => HomeMarket.leaseFor(market, rentLayout, rentMap() ? activeSampleScope() : "direct", activeRentalBand());
+const rentalOffer = market => rentLayout === "room" && !roomMap() ? null :
+  HomeMarket.leaseFor(market, rentLayout, rentMap() ? activeSampleScope() : "direct", activeRentalBand());
 const monthlyQuote = market => {
   const q = rentalOffer(market);
   return !!q && q !== market?.rent;
 };
-const rentCaption = market => (market ? monthlyQuote(market) : listedRent()) ?
+const rentCaption = market => roomMap() ? "合租单间挂牌" : (market ? monthlyQuote(market) : listedRent()) ?
   RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌" : market?.rent?.largeOnly ? "大户型挂牌折算" : "整租挂牌折算";
 const homeRentEstimate = market => rentLayout !== "room" && !listedRent() && market?.rentEstimate && !monthlyQuote(market) ?
   market.rentEstimate : null;
@@ -8413,6 +8525,10 @@ function marketOffline() {
 function setSampleScope(value, preserveDates = false) {
   const metric = sampleMetric();
   if (!metric || !Object.hasOwn(sampleMenus[metric], value)) return;
+  if (metric === "room" && value === "auto") {
+    if (preserveDates && roomDays) value = "layout";
+    else roomDays = 0;
+  }
   if (metric === "estRent" && value === "auto" && !preserveDates) datedLeasesOnly = false;
   if (metric === "estRent" && !datedLeasesOnly) leaseDays = 0;
   if (metric === "resale" && value !== "verified") saleDays = 0;
@@ -8451,10 +8567,10 @@ function syncMarketScope() {
     }
     el.value = rentLayout;
   }
-  const deals = saleScope(), sizing = deals || listedRent();
+  const deals = saleScope(), sizing = deals || listedRent() && !roomMap();
   const layer = document.getElementById("layerRentalSize");
   layer.hidden = !sizing;
-  document.getElementById("sampleSize").hidden = !listedRent();
+  document.getElementById("sampleSize").hidden = !listedRent() || roomMap();
   document.getElementById("saleSizeFilter").hidden = !deals;
   if (sizing) {
     const label = deals ? saleSizeLabel() : "整租面积";
@@ -8514,7 +8630,7 @@ function outlineCoverage(view) {
 // source table below counts all evidence, including overlapping sources.
 function sampleMix(c, rent) {
   const priced = rent ? [
-    ["同室月租", c.datedMonthly, "total"], ["单价折算", c.monthly + c.converted - c.datedMonthly - c.undated, "offer"],
+    [roomMap() ? "单间挂牌" : "同室月租", c.datedMonthly, "total"], ["单价折算", c.monthly + c.converted - c.datedMonthly - c.undated, "offer"],
     ["未标日期", c.undated, "reference"],
   ] : [
     ["成交", c.paintedDeals, "total"], ["逐套挂牌", c.paintedOffers, "offer"],
@@ -8548,7 +8664,7 @@ function listingDateLines(items) {
     if (q.at > last) last = q.at;
   }
   const lines = [];
-  if (last) lines.push((rent ? "整租" : "逐套出售") + "挂牌核对日 · " + (first === last ? last : first + " 至 " + last));
+  if (last) lines.push((roomMap() ? "合租" : rent ? "整租" : "逐套出售") + "挂牌核对日 · " + (first === last ? last : first + " 至 " + last));
   if (broker) lines.push("经纪统计收录的最晚成交日 · " + broker);
   return lines;
 }
@@ -8557,7 +8673,7 @@ function paintSampleBreakdown(c, view, items) {
   const box = document.getElementById("sampleBreakdown");
   const raw = listedRent(), rent = rentMap(), layout = RENT_LAYOUTS[rentLayout].short;
   const byRoom = [[layout + "挂牌", c.layout], [layout + " ≥3 条", c.robustLayout], [layout + "有日期", c.datedLayout]];
-  const rows = rent ? raw ? byRoom : [
+  const rows = roomMap() ? byRoom.slice(0, 2) : rent ? raw ? byRoom : [
     ["有整租挂牌", c.rental], ["实标面积", c.sized],
     ["实标面积且 ≥3 条", c.robustSized], ["实标面积及日期", c.datedSized],
     ...(activeSampleScope() === "auto" ? byRoom : []),
@@ -8571,7 +8687,10 @@ function paintSampleBreakdown(c, view, items) {
       ["经纪成交统计", c.broker], ["房天下签约记录", c.contracts], ["中原成交记录", c.centanet], ["我爱我家成交", c.ijSales],
     ].filter(([, count]) => count) : []),
   ];
-  const method = rent ? raw ? rentalBandText() ?
+  const method = roomMap() ?
+    "仅统计明确为合租、有日期的单间月租。主卧、次卧等合并取中位数，房间大小和费用可能不同。" +
+    (raw ? "不含估算。" : "无单间报价时按租售比和 23㎡ 等效面积估算，标“≈”。") :
+    rent ? raw ? rentalBandText() ?
     `只比较${layout}、${rentalBandText()}的整套挂牌。含起始面积，不含上限。未标面积的报价已排除。` :
     `只比较${layout}整套月租。可按实标面积筛选，未标面积的报价只在“面积不限”显示。` :
     activeSampleScope() === "auto" ?
@@ -8585,10 +8704,10 @@ function paintSampleBreakdown(c, view, items) {
       "只看成交或逐套挂牌，不含小区参考价、月均价与榜单。成交和挂牌分别判断是否达到 3 条。" :
       "上方按地图当前取值计数，每个小区只计一次。综合模式优先采用至少 3 笔成交，其次是至少 3 条逐套挂牌，再参考平台价或个案。") +
     (c.contracts || c.centanet || c.ijSales ? "各渠道成交可能重合，按单个来源判断笔数，不累加。" : "");
-  const basis = !rent ? "各来源覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
-  const dates = rent && c.quoted ? `<p>当前采用 ${fmt(c.quoted)} 条整租报价，${c.unmarked ?
+  const basis = !rent ? "各来源覆盖" : roomMap() ? "合租单间覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
+  const dates = rent && c.quoted ? `<p>当前采用 ${fmt(c.quoted)} 条${roomMap() ? "单间" : "整租"}报价，${c.unmarked ?
     `其中 ${fmt(c.unmarked)} 条未标发布日期，可能已过时。` : "房源均标有日期。"}</p>` : "";
-  const priceType = rent ? "采用的整租报价" : "不同来源的单价或逐套挂牌单价";
+  const priceType = roomMap() ? "采用的单间报价" : rent ? "采用的整租报价" : "不同来源的单价或逐套挂牌单价";
   const alert = c.wide ? `<p class="priceAlertLegend"><em class="priceAlert">价差</em> ${c.wide} 个小区${priceType}相差较大，最高至少是最低的 1.5 倍。点小区核对来源、面积和日期。</p>` : "";
   const pair = c.paired && sampleMetric() === "resale" && ["auto", "direct", "observed"].includes(activeSampleScope()) ?
     `<button type="button" class="pairedShortcut" data-paired-samples>买租同看 · ${c.paired} 个小区<span>整租含日期和面积 ›</span></button>` : "";
@@ -8643,7 +8762,7 @@ function refreshSampleChoices(items) {
   for (const b of choices.children) {
     const key = b.dataset.homeScope;
     b.setAttribute("aria-pressed", String(tab === key));
-    if (key.startsWith("layout") && rentMap()) {
+    if (key.startsWith("layout") && metric === "estRent") {
       const label = RENT_LAYOUTS[rentLayout].short + (key === "layout" ? "月租" : " ≥3");
       if (b.textContent !== label) b.textContent = label;
     }
@@ -8664,13 +8783,17 @@ function refreshSampleChoices(items) {
     document.getElementById("verifiedSummary").textContent = "含平台小区参考价";
   }
   const timing = document.getElementById("leaseTime");
-  timing.hidden = metric !== "estRent" || choices.hidden;
+  timing.hidden = !rentMap() || choices.hidden;
   const c = metric && !choices.hidden ? HomeMarket.coverage(items, rentMap() ? rentLayout : "", scope, activeRentalBand()) : null;
   if (!timing.hidden) {
     document.getElementById("datedOnly").checked = datedFilter();
     const menu = document.getElementById("leaseDays");
-    menu.hidden = !datedFilter();
-    menu.value = String(leaseDays);
+    const room = roomMap();
+    timing.querySelector("label").hidden = room;
+    document.getElementById("roomDates").hidden = !room;
+    menu.hidden = !room && !datedFilter();
+    menu.setAttribute("aria-label", (room ? "合租" : "整租") + "房源标注日期范围");
+    menu.value = String(room ? roomDays : leaseDays);
     document.getElementById("dateSummary").hidden = !menu.hidden;
     const old = c.undated;
     document.getElementById("dateSummary").textContent = old ? `* ${old} 个未标日期` : "";
@@ -8684,10 +8807,10 @@ function refreshSampleChoices(items) {
   showParcelTally(footprints);
   if (!metric || choices.hidden) {
     summary.textContent = rentLayout === "room" ?
-      "合租单间按 23㎡ 等效面积估算，不套用整租报价。" : "此处暂无整租挂牌，有估算时可点小区核对依据。";
+      "此处暂无合租单间挂牌。标“≈”的租金按 23㎡ 等效面积估算。" : "此处暂无整租挂牌，有估算时可点小区核对依据。";
     return;
   }
-  const method = listedRent() ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "月租" :
+  const method = roomMap() ? "合租单间 · " + c.quoted + " 条" : listedRent() ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "月租" :
     rentMap() && scope === "auto" ? `${RENT_LAYOUTS[rentLayout].short} ${c.monthly} · 折算 ${c.converted}` :
     rentMap() ? "按 " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡ 折算" :
     pairedView() ? "成交或挂牌 ＋ 整租" :
@@ -8699,7 +8822,7 @@ function refreshSampleChoices(items) {
   const tally = !c.total ? (footprints?.unpriced ? "当前视野暂无统一价格，展开上方列表核对。" : "当前筛选没有可用样本") :
     allSamples ? `${c.direct} 个小区 · ${saleBandText() ? saleBandText() + " " : ""}${method}${c.small ? " · " + c.small + (pairedView() ? " 个仅 1–2 条买卖记录" : " 个仅 1–2 条") : ""}` :
     `列表样本 ${c.direct}/${c.total}${rentMap() ? " · " : "\n"}${method}`;
-  summary.textContent = busy ? "正在核对小区成交与整租报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
+  summary.textContent = busy ? "正在核对小区成交与租售报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
   if (!blocked && !document.getElementById("sampleBreakdown").hidden) paintSampleBreakdown(c, footprints, items);
 }
 
@@ -8720,6 +8843,7 @@ for (const id of ["saleDays", "leaseDays"]) {
   menu.onchange = () => {
     const days = HomeMarket.offerWindows.includes(Number(menu.value)) ? Number(menu.value) : 0;
     if (id === "saleDays") saleDays = days;
+    else if (roomMap()) roomDays = days;
     else leaseDays = days;
     setSampleScope(activeSampleScope(), true);
   };
@@ -8894,7 +9018,7 @@ function priceTrend(t) {
   const limits = [Math.ceil(mid + range / 2), Math.floor(mid - range / 2)];
   const x = i => +(6 + i * 198 / (items.length - 1)).toFixed(2);
   const y = n => +(9 + 56 * (limits[0] - n) / (limits[0] - limits[1])).toFixed(2);
-  return `<details class="priceTrend"><summary>${items.length} 个月走势 · ${trendChange(t)}</summary>
+  return `<details class="priceTrend" data-market-panel="trend"><summary>${items.length} 个月走势 · ${trendChange(t)}</summary>
     <svg viewBox="0 0 264 88" aria-hidden="true" focusable="false">
       <path d="M6 9H208M6 37H208M6 65H208" stroke="currentColor" opacity=".2" stroke-dasharray="3 3"/>
       <polyline points="${items.map(({ value }, i) => x(i) + "," + y(value)).join(" ")}" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>
@@ -8933,6 +9057,7 @@ function priceCheckNotes(c) {
   const reasons = {
     ask: "出售挂牌单价相差过大",
     rent: "整租挂牌折合单价相差过大",
+    tenure: "两条相近房源的整租与合租标注不一致，已同时排除",
     datedRent: "带日期的整租挂牌折合单价相差过大，另有未标日期的房源",
     centanet: "中原成交单价相差过大",
     ijSale: "我爱我家成交单价相差过大",
@@ -8941,6 +9066,31 @@ function priceCheckNotes(c) {
     ijPlace: "我爱我家部分成交的区县或板块归属未核清",
   };
   return Object.entries(note.issues).map(([kind, date]) => reasons[kind] + "（" + date + " 核对）");
+}
+
+function sharedRoomDetails(h, links, row) {
+  const g = h.shared;
+  if (!g) return "";
+  const example = (x, name) => {
+    const source = x.source === "agency" ? "地铁周边出租页" : "安居客房源";
+    return `<div class="leaseExample">
+      ${row(links(leaseLink(h, x), name) + " · " + x.room, "¥" + fmt(x.amount) + "/月")}
+      <div class="leaseWhen">${source} · ${x.date} ${HomeMarket.dateBasis(x)}<br>${x.rooms} 室合租 · 标注 ${x.area}㎡</div>
+    </div>`;
+  };
+  const kinds = [g.main && "主卧 " + g.main + " 条", g.secondary && "次卧 " + g.secondary + " 条",
+    g.agency && "未标主次卧 " + g.agency + " 条"].filter(Boolean).join(" · ");
+  const range = g.min < g.max ? ` · ¥${fmt(g.min)}–${fmt(g.max)}/月` : "";
+  const variation = HomeMarket.quoteSpread(g, "room");
+  const body = `<div class="roomOffer">
+    ${row("房间类型", kinds)}
+    ${range || (!roomMap() && g.count > 1) ? `<div class="leaseWhen">${range ? "报价范围" + range : ""}${!roomMap() && g.count > 1 ? (range ? "<br>" : "") + leaseDateLabel(g) : ""}</div>` : ""}
+    ${variation ? `<p class="marketGap">${spreadHint(variation)}，不同房间的配置可能不同。</p>` : ""}
+    ${example(g.example, "查看示例")}${g.low ? example(g.low, "本组最低") : ""}
+    <div class="leaseWhen">${leaseSources(g)} · ${rentObservation(g)} 核对</div>
+    <p>按一间房计租。${g.count < 3 ? "仅供个案参考。" : "多条取中位数。"}标注面积可能含公共空间，请核实房间大小、费用和是否仍可租。</p></div>`;
+  return roomMap() ? body : `<details class="rentalGuide roomSummary" data-market-panel="room">
+    <summary>合租单间 · ¥${fmt(g.value)}/月 · ${g.count} 条</summary>${body}</details>`;
 }
 
 function homeEvidence(c) {
@@ -8954,6 +9104,9 @@ function homeEvidence(c) {
     `<div class="offerRow"><span>${prefix}${label}</span><b>${value}</b></div>`;
   const countText = (n, unit = "条") => `<small class="${n < 3 ? "limited" : ""}">${n} ${unit}</small>`;
   const quotes = [], notes = [];
+  if (h.code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke) {
+    notes.push("安居客把该套标为普通住宅。项目内可能有其他用途，请逐套核实登记用途和水电计费方式。");
+  }
   const saleBand = HomeMarket.saleAreas[h.saleBand];
   if (saleBand && (HomeMarket.isDeal(c.priceSource) || c.priceSource === "ask")) {
     quotes.push(`<div class="offerWindow">${saleSizeLabel()} · ${saleBand} · 含下限，不含上限</div>`);
@@ -9004,7 +9157,7 @@ function homeEvidence(c) {
     const overall = h.overallDeal;
     const total = overall ? row("不限面积" + countText(overall.count, "笔"), fmt(overall.value) + " 元/㎡") : "";
     const hint = saleBand ? "地图只用所选面积的成交或挂牌。" : "可在小区列表选择「成交」，再按面积筛选地图。";
-    quotes.push(`<details class="saleBands"><summary>经纪成交按面积分组 · ${deal.bands.length} 档</summary>
+    quotes.push(`<details class="saleBands" data-market-panel="deals"><summary>经纪成交按面积分组 · ${deal.bands.length} 档</summary>
       ${rows}${total}<p>各档为成交单价中位数，含起始面积、不含上限。1–2 笔仅供个案参考。${hint}</p></details>`);
   }
   if (ask) {
@@ -9018,7 +9171,7 @@ function homeEvidence(c) {
           const heading = row(label, fmt(group.value) + " 元/㎡");
           return `<div class="askBand">${heading}${askUnitCard(h, group, links)}</div>`;
         });
-        quotes.push(`<details class="saleBands askBands">
+        quotes.push(`<details class="saleBands askBands" data-market-panel="asks">
           <summary>按面积看出售挂牌 · ${ask.bands.length} 档</summary>
           <p>每档显示挂牌单价中位数和一套房源示例。示例是实际报价，可能与中位数不同。</p>
           ${entries.join("")}</details>`);
@@ -9061,14 +9214,21 @@ function homeEvidence(c) {
     notes.push(`${links(rankLink(h), rankName(ref))} · ${ref.date} 更新的第 ${ref.rank} 名，${ref.at} 核对。仅覆盖价格有变动的部分小区，排名会变化。平台未披露样本数量，未计入成交或逐套挂牌。`);
   }
   let lease = "";
-  if (listedRent() && !leaseGroupInView(layouts?.[rentLayout])) {
+  const rooms = sharedRoomDetails(h, links, row);
+  if (rooms) {
+    notes.push("单间按原名和单一地块核对。只含明确合租、核对前 " + (roomMap() && roomDays || 183) +
+      " 天内标有日期的挂牌。不同房间合并统计，未用于整租、租售比或周边估算。" +
+      (h.shared.anjuke ? "安居客用更新日，可能早已发布。" : "") +
+      (h.shared.agency ? "我爱我家用发布日，链接指向地铁周边列表，请按小区名、房间和报价查找。" : ""));
+  }
+  if (!roomMap() && listedRent() && !leaseGroupInView(layouts?.[rentLayout])) {
     lease = `<div class="rentOffer">本小区暂无符合筛选条件的${rentCaption()}。</div>`;
   } else if (rent || layouts) {
-    const chosen = monthlyQuote(h);
+    const chosen = !roomMap() && monthlyQuote(h);
     const primary = chosen ? rentLayout : rent ? "" : Object.keys(layouts)[0];
     const group = chosen ? rentalOffer(h) : primary ? layouts[primary] : rent;
     const variation = HomeMarket.quoteSpread(group, primary ? "layout" : "rent");
-    if (rentMap() && variation) {
+    if (rentMap() && !roomMap() && variation) {
       const unit = primary ? "元/月" : "元/㎡·月";
       quotes.push(`<p class="marketGap">${spreadHint(variation)}。本组范围 ${variation.min}–${variation.max} ${unit}。</p>`);
     }
@@ -9120,6 +9280,10 @@ function homeEvidence(c) {
       notes.push("“本组最低”是本次纳入的同室数挂牌里租金最低的一套，不能据此判断目前的最低可租价格。");
     }
   }
+  if (roomMap()) {
+    const other = lease ? `<details class="rentalGuide" data-market-panel="whole"><summary>另看整租挂牌</summary>${lease}</details>` : "";
+    lease = (rooms || (listedRent() ? '<div class="rentOffer">本小区暂无符合条件的单间挂牌。</div>' : "")) + other;
+  } else if (rooms) lease += rooms;
   if (homeRentEstimate(h)) {
     const t = h.rentEstimate;
     if (t.samples) {
@@ -9134,16 +9298,24 @@ function homeEvidence(c) {
       notes.push(`${t.samples ? "" : "周边可比整租不足。"}将 ${origin} 住宅均租（${t.districtRent} 元/㎡·月）与租售比推算的单价取几何平均${t.samples ? "，再结合周边整租挂牌" : ""}。该估算不计入本小区样本。`);
     }
   }
+  const past = h.saleGuide;
+  const saleHistory = past ? `<details class="rentalGuide resaleHistory" data-market-panel="resale">
+    <summary>2021 年二手住房参考价 · ${escapeHtml(past.street)}街道</summary>
+    ${row("历史参考", fmt(past.value) + " 元/㎡")}
+    <p>${links(HomeMarket.saleEdition.notice, "深圳市住建局")} · ${HomeMarket.saleEdition.published} 公布。
+    ${links(resaleGuideUrl(h), "查看原表")} · 第 ${past.page} 页，序号 ${past.number}。按同区同名匹配，仅供历史对照，未计入成交、挂牌或估算。</p>
+  </details>` : "";
   const history = rentalGuide(h);
-  let special = history ? `<details class="rentalGuide"${rentMap() && !h.rent && !h.layouts ? " open" : ""}>
+  const rentHistory = history ? `<details class="rentalGuide" data-market-panel="rent"${rentMap() && !h.rent && !h.layouts && !(roomMap() && h.shared) ? " open" : ""}>
     <summary>${history.year} 年官方参考租金 · ${escapeHtml(guide.street)}</summary>
     ${history.rates.map(t => row(t.label, fmt(t.value) + " 元/㎡·月")).join("")}
     <p>${links(history.url, history.publisher)} · 第 ${guide.page} 页。${history.note}仅供历史对照，不参与估租。</p>
   </details>` : "";
+  let special = rentMap() ? rentHistory + saleHistory : saleHistory + rentHistory;
   if (ijRents) {
     const groups = ijRents.map(g => `<div class="leaseType">${row(links(HomeMarket.agencyLink(h, g), g.rooms + " 室") + " " + countText(g.count, "笔"), fmt(g.value) + " 元/月")}
       <div class="leaseWhen">${salePeriod(g)} · 平均 ${g.meanArea}㎡<br>${escapeHtml(g.name)} · ${g.at} 核对</div></div>`).join("");
-    special += `<details class="rentalGuide signedRent"${rentMap() && (c.revealSigned || !h.rent && !h.layouts) ? " open" : ""}>
+    special += `<details class="rentalGuide signedRent" data-market-panel="signed"${rentMap() && !h.rent && !h.layouts && !roomMap() ? " open" : ""}>
       <summary>我爱我家租赁签约 · 租法未注明</summary>
       <p>按室数列出签约月租中位数。页面未区分整租与合租，未用于地图填色、估租或挂牌筛选。样本少时请谨慎比较。</p>
       ${groups}<p>来自公开成交列表的检索记录，点室数查看对应列表。页面顺序和显示内容可能变化。</p>
@@ -9153,6 +9325,8 @@ function homeEvidence(c) {
     const p = h.program;
     const source = p.operation ?
       `${links(p.url, "季度报告")} · 仅含项目内的专项住房，非对外招租报价。` :
+      p.kind === "安居房项目" || p.kind === "保障房计划" ?
+      `${links(p.url, "历史项目表")} · 只说明当年项目情况。` :
       `只适用于公告中的批次和对象。申请条件、房源及期限请查${links(p.url, "官方公告")}。`;
     special += `<div class="restrictedOffer"><strong>${escapeHtml(p.kind)} · ${p.date} 披露</strong>
       ${p.operation ? `<p>${escapeHtml(HomeMarket.operationText(p.operation))}</p>` : ""}
@@ -9167,7 +9341,7 @@ function homeEvidence(c) {
     if (h.unphased) {
       const examples = h.unphased.map(q => `<p>${escapeHtml(unphasedText(q))}
         ${links(askLink({ code: h.code, ask: q }), "查原挂牌")}</p>`).join("");
-      special += `<details class="restrictedOffer unphased">
+      special += `<details class="restrictedOffer unphased" data-market-panel="unphased">
         <summary>待核分期的出售挂牌 · ${h.unphased.length} 条示例</summary>
         <p>平台使用项目总名，未逐套确认分期和登记用途。以下挂牌仅供核实，不计入地块售价、估价或买租对照。</p>
         ${examples}</details>`;
@@ -9180,11 +9354,11 @@ function homeEvidence(c) {
   if (h.village) {
     const v = h.village;
     const figures = v.values.map((amount, i) => amount ? row(villageTypes[i], "¥" + fmt(amount) + "/月") : "").join("");
-    special += `<details class="restrictedOffer"${!h.rent && !h.layouts ? " open" : ""}>
+    special += `<details class="restrictedOffer"${!h.rent && !h.layouts && !(roomMap() && h.shared) ? " open" : ""}>
       <summary>2022 年城中村参考月租</summary>${figures}
       <p>${links(villageLink, "深圳住建局")} · ${escapeHtml(v.street)}，第 ${v.page} 页。按户型统计的空房含税月租，总价仅供历史对照，不参与估价。</p></details>`;
   }
-  if (!notes.length && !special) return "";
+  if (!notes.length && !special && !lease) return notice;
   const current = quotes.join("");
   const section = homeSections.get(c.osmId);
   const alias = [...new Set([h.offerName, deal?.name, contract?.name, centanet?.name].filter(n => n && normalizeCommName(n) !== h.norm))].join("、");
@@ -9230,8 +9404,10 @@ function unpricedEntry(c) {
   if (h?.partSales) other.push("分期成交 " + h.partSales.length + " 组");
   else if (h?.program || h?.usage) other.push(h?.program?.kind || h.usage.kind);
   if (h?.rent || h?.layouts) other.push("有整租");
+  if (h?.shared) other.push("有合租");
   if (h?.ijRents) other.push("有签约");
   if (rentMap() && c.isMatched) other.push("有售价");
+  if (!other.length && h?.saleGuide) other.push("2021 年参考价");
   if (!other.length && (h?.guide || h?.village)) other.push(HomeMarket.guideYear(h.code) + " 年租金");
   const rank = h?.partSales ? 0 : h?.program || h?.usage ? 1 : other.length ? 2 : 3;
   const detail = other.length ? other.join(" · ") : c.noEstimate || (c.publicRef ? "独立统计" : "暂无样本");
@@ -9275,7 +9451,7 @@ function bindReferenceList(node) {
     const c = target(e);
     if (!c) return;
     setSubHoverHighlight("", "");
-    onTapResidentialCompound(c.key, { signed: node.id === "signedList" });
+    onTapResidentialCompound(c.key, { signed: node.id === "signedList", history: node.id === "guideList" });
   };
 }
 bindReferenceList(unpricedList);
@@ -9293,8 +9469,8 @@ function fullSampleView() {
 
 function showParcelTally(view) {
   const node = document.getElementById("parcelTally");
-  showGuideDirectory(view && rentMap() ? view.guideList : null);
-  showSignedDirectory(view && rentMap() ? view.signed : null);
+  showGuideDirectory(view?.guideList);
+  showSignedDirectory(view && rentMap() && !roomMap() ? view.signed : null);
   node.hidden = !view?.outlines;
   if (!view?.unpriced && !unpricedPanel.hidden) setUnpriced(false);
   if (node.hidden) { unpricedList._view = null; return; }
@@ -9312,13 +9488,17 @@ function showParcelTally(view) {
   if (!unpricedPanel.hidden && unpricedList._view !== view) renderUnpriced(view);
 }
 
-// Official reference rents are dated by publication, never mixed into
+// Official reference values are dated by publication, never mixed into
 // listing statistics, estimates, rental budgets or the current map scale.
 const publishedRentNotes = {
   gz: ["广州市住建局", "依据 2025 年成交情况评定，按建筑面积。"],
   zs: ["中山市住建局", "2024 年 7 月 1 日基准，按普通装修和建筑面积评估。"],
   jm: ["江门市住建局", "基准日为 2025 年 7 月 1 日。按普通装修、配有家私电器的住宅建筑面积计，含增值税及附加，不含物业管理费及其他税费。"],
 };
+
+function resaleGuideUrl(h) {
+  return h?.saleGuide ? HomeMarket.saleEdition.source + "#page=" + h.saleGuide.page : "";
+}
 
 function rentalGuide(h) {
   if (!h?.guide) return null;
@@ -9343,8 +9523,10 @@ function renderGuideList() {
   if (guideDirectory.hidden || !guideDirectory.open || !entries?.length) return;
   const term = guideSearch.value.trim().toLowerCase();
   const items = entries.flatMap(c => {
-    const street = c.market.guide.street;
+    const sale = guideDirectory._sale && c.market.saleGuide;
+    const street = (sale || c.market.guide).street;
     if (term && !c.name.toLowerCase().includes(term) && !street.includes(term)) return [];
+    if (sale) return [{ c, street, year: "2021", line: fmt(sale.value) + " 元/㎡" }];
     const g = rentalGuide(c.market);
     return [{ c, street, year: g.year, line: g.summary }];
   });
@@ -9369,9 +9551,15 @@ function showGuideDirectory(entries) {
     guideList._rows = [];
     return;
   }
-  const year = rentalGuide(entries[0].market).year;
+  const sale = sampleMetric() === "resale";
+  if (guideDirectory._sale !== sale) guideSearch.value = "";
+  guideDirectory._sale = sale;
+  const year = sale ? "2021" : rentalGuide(entries[0].market).year;
   const label = entries.every(c => c.market.code === entries[0].market.code) ? year + " 年" : "历史";
-  document.getElementById("guideHeading").textContent = label + "官方参考租金 · " + entries.length + " 个小区";
+  document.getElementById("guideHeading").textContent = label + (sale ? "二手住房参考价" : "官方参考租金") + " · " + entries.length + " 个小区";
+  document.getElementById("guideHelp").textContent = sale ?
+    "深圳市住建局 2021 年公布的历史参考价。按同区同名匹配，不是实际成交，未用于当前定价或估算。" :
+    "每平方米月租，按住宅类型分列。仅作历史对照，不计入当前挂牌、估租或预算。";
   renderGuideList();
 }
 guideDirectory.ontoggle = () => {
@@ -9517,7 +9705,7 @@ function nearbyMapLink(item, region) {
   if (offerDays() && (lease || source === "ask")) q.set("days", String(offerDays()));
   if (lease) {
     q.set("layout", rentLayout);
-    q.set("dated", "1");
+    if (!roomMap()) q.set("dated", "1");
     if (activeRentalBand() >= 0) q.set("rentBand", activeRentalBand());
   }
   return url.href;
@@ -9527,12 +9715,12 @@ function nearbyHomeRow(item, region) {
   const { home, source, group, km } = item;
   const lease = source === "layout";
   const sale = { market: home, priceSource: source };
-  const type = lease ? "整租" : source === "ask" ? "挂牌" : source === "contract" ? "签约" : "成交";
+  const type = roomMap() ? "合租单间" : lease ? "整租" : source === "ask" ? "挂牌" : source === "contract" ? "签约" : "成交";
   const amount = fmt(group.value) + (lease ? " 元/月" : " 元/㎡");
   const count = group.count + (HomeMarket.isDeal(source) ? " 笔" : " 条");
   const label = lease ? leaseBrand(group.example) : priceChannel(sale);
   const date = lease ? leaseDateLabel(group) : saleDate(sale);
-  const areas = lease ? leaseAreaSummary(group) : group.meanArea ? "平均 " + group.meanArea + "㎡" :
+  const areas = roomMap() ? "示例为" + group.example.room : lease ? leaseAreaSummary(group) : group.meanArea ? "平均 " + group.meanArea + "㎡" :
     group.medianArea ? "中位 " + group.medianArea + "㎡" : "";
   const link = lease ? leaseLink(home, group.example) : priceLink(sale);
   const name = escapeHtml(home.name);
@@ -9561,9 +9749,9 @@ function comparableHomesHtml(comp) {
   const rows = HomeMarket.nearHomes(peers, selected, t => haversineKm(...comp.center, t.lon, t.lat),
     lease ? rentLayout : "", scope, activeRentalBand());
   if (!rows.length) return "";
-  const request = pairedView() ? "买租样本" : lease ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租" :
+  const request = roomMap() ? "合租单间" : pairedView() ? "买租样本" : lease ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租" :
     rows.every(t => t.source === "ask") ? "挂牌" : rows.some(t => t.source === "ask") ? "成交与挂牌" : "成交";
-  const text = pairedView() ? "整租挂牌均有日期和面积，可能与买卖记录不是同一套。" : lease ? "整套挂牌均有日期，按原价对照。" :
+  const text = roomMap() ? "只看有日期的合租挂牌，主次卧可能不同。" : pairedView() ? "整租挂牌均有日期和面积，可能与买卖记录不是同一套。" : lease ? "整套挂牌均有日期，按原价对照。" :
     saleBandText() ? "仅对照" + saleBandText() + "的" + request + "。" :
     request === "挂牌" ? "只列有日期的挂牌。" : request === "成交" ? "仅供核对成交。" : "同等条件下优先成交。";
   const sample = lease ? rentalOffer(comp.market) : comp.isMatched;
@@ -10416,7 +10604,7 @@ function updateCoverageStatus() {
   }
   const samples = coveragePairs ? counts.paired : counts.trade + counts.offer + counts.reference;
   const number = n => n.toLocaleString("zh-CN");
-  const labels = rentMap() ? { trade: "同室月租", offer: "单价折算", reference: "未标日期" } :
+  const labels = rentMap() ? { trade: roomMap() ? "单间挂牌" : "同室月租", offer: "单价折算", reference: "未标日期" } :
     { trade: "成交", offer: "逐套挂牌", reference: "平台参考" };
   const busy = marketBusy() || osmLoading;
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
@@ -12440,6 +12628,9 @@ function refreshSelectedParcel() {
   const previous = selectedMicroCompound;
   const latest = renderedCompoundsByKey.get(previous.key);
   if (!latest?.dist || latest.dist.id !== activeId || latest === previous) return;
+  // Rebuilding a parcel for a late price or geometry shard must not
+  // close the source the reader just opened or reopen one they closed.
+  latest.openPanels = previous.openPanels;
   selectedMicroCompound = latest;
   const matched = latest.matchedItem;
   if (previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
@@ -12481,6 +12672,16 @@ function renderFocusedCommunity(r) {
   const previous = mount.querySelector(".nearHomes");
   mount.innerHTML = (html && !loadingCommunityId ? homeCompareActions(r) : "") +
     html + provenance + rentReferenceHtml(quote) + source;
+  if (comp) {
+    const panels = comp.openPanels ??= new Map();
+    for (const el of mount.querySelectorAll("details[data-market-panel]")) {
+      const key = el.dataset.marketPanel;
+      if (panels.has(key)) el.open = panels.get(key);
+      el.ontoggle = () => {
+        if (el.isConnected && selectedMicroCompound?.openPanels === panels) panels.set(key, el.open);
+      };
+    }
+  }
   const current = mount.querySelector(".nearHomes");
   if (previous && current && previous.dataset.homeId === current.dataset.homeId) current.open = previous.open;
 }
@@ -12528,15 +12729,19 @@ function onTapCommunityPin(xqId, xqC = "") {
   if (found) inspectCommunityItem(targetDist, dp, found, false);
 }
 
-function onTapResidentialCompound(compKey, { signed = false } = {}) {
+function onTapResidentialCompound(compKey, { signed = false, history = false } = {}) {
   const comp = renderedCompoundsByKey.get(compKey);
   if (!comp) return;
   if (comp.publicRef && !comp.isMatched) return openEstates(comp.publicRef.key, comp.publicRef);
-  if (!comp.dist || (!homeHasPrice(comp) && !comp.market?.program && !comp.market?.usage && !comp.market?.village && !comp.market?.layouts && !comp.market?.rent && !comp.market?.guide && !comp.market?.ijRents)) {
+  const h = comp.market;
+  const notes = h && (h.program || h.usage || h.village || h.layouts || h.rent || h.shared || h.guide || h.saleGuide || h.ijRents);
+  if (!comp.dist || (!homeHasPrice(comp) && !notes)) {
     inspectMapFeature({ ...comp, layer: "land" });
     return;
   }
-  comp.revealSigned = signed;
+  comp.openPanels = new Map();
+  if (signed) comp.openPanels.set("signed", true);
+  if (history) comp.openPanels.set(rentMap() ? "rent" : "resale", true);
   const r = comp.dist;
   if (!r) return;
   if (comp.plateIdx >= 0 && typeof selectStreetPlate === "function") {
@@ -12711,11 +12916,11 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
   if (isLease) {
     const layout = RENT_LAYOUTS[rentLayout];
     amount = monthlyForHome(price, r, yieldRate, m);
-    tag = !offer ? "月租估算" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
+    tag = !offer ? "月租估算" : roomMap() ? "合租挂牌" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
     if (offer) {
       const n = offer.count;
-      const type = monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
-      const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
+      const type = roomMap() ? "单间" : monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
+      const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : roomMap() ? offer.example.room + "报价" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
       note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
     } else if (homeRentEstimate(m)) {
       note = `${layout.short} · ${layout.eqSqm}㎡ · 估算 · ${rentEstimateBasis(m.rentEstimate)}`;
@@ -12811,9 +13016,9 @@ function renderCommunitySpecCardHtml(xq, platePrice, comp) {
     const s = xq.saleSamples[0];
     sampleParts.push(`在售样本：${s.layout} ${s.area}㎡ 约 ${s.totalWan}万`);
   }
-  if (xq.rentSamples?.length) {
+  if (!roomMap() && xq.rentSamples?.length) {
     const rt = xq.rentSamples[0];
-    sampleParts.push(`整租参考：${rt.layout} ¥${fmt(rt.monthly)}/月` + (xq.estRentYield ? `（样本租售比 ${xq.estRentYield}%）` : ""));
+    sampleParts.push(`${rt.whole ? "整租参考" : "出租示例（租法未核）"} · ${escapeHtml(rt.layout)} ¥${fmt(rt.monthly)}/月` + (rt.whole && xq.estRentYield ? `（样本租售比 ${xq.estRentYield}%）` : ""));
   }
 
   let dealsHtml = "";
@@ -13199,7 +13404,8 @@ function housingSummary(r, isRent) {
     const basis = xq?.estRentYield || compound?.yieldHint ? "小区样本" : r.rentYield ? "区域参考" : cityOf(r)?.rentYield ? "所在城市" : "全国城市中位数";
     cards.push({
       icon: "cash", tag: layout.label, title: `${monthlyQuote(compound?.market) ? "挂牌" : offer ? "折算" : "估算"}月租 ¥${fmt(monthlyRent)}`,
-      detail: (monthlyQuote(compound?.market) ? `按 ${offer.count} 条${layout.short}整租的月租中位数计算，面积与楼层可能不同。` :
+      detail: (offer?.kind === "room" ? `按 ${offer.count} 条合租单间的月租中位数计算，主次卧和配套费用可能不同。` :
+        monthlyQuote(compound?.market) ? `按 ${offer.count} 条${layout.short}整租的月租中位数计算，面积与楼层可能不同。` :
         offer ? `取 ${offer.count} 条整租挂牌的单价${offer.count > 1 ? "中位数" : ""} ${offer.value} 元/㎡·月，按 ${area}㎡ 折算。未限定户型。` :
         nearby ? `按 ${area}㎡ 估算，参考${rentEstimateBasis(nearby)}${nearby.samples ? "及租售比" : ""}。` :
         quote ? `按 ${quote.area}住宅月租单价与 ${area}㎡ 等效面积折算。` :
@@ -13408,7 +13614,10 @@ function renderBuyingAdviceUI(r) {
           name: selectedMicroCompound.name, resale: selectedMicroCompound.unitPrice, basis: parcelBasis(selectedMicroCompound),
           samplePeriod: saleDate(selectedMicroCompound), source: priceChannel(selectedMicroCompound),
           sampleCount: selectedMicroCompound.market?.[selectedMicroCompound.priceSource]?.count,
-          ...(rentalOffer(selectedMicroCompound.market) ? { wholeLease: {
+          ...(roomMap() && selectedMicroCompound.market?.shared ? { sharedRoom: {
+            medianMonthly: selectedMicroCompound.market.shared.value, count: selectedMicroCompound.market.shared.count,
+            observed: selectedMicroCompound.market.shared.at, source: leaseSources(selectedMicroCompound.market.shared),
+          } } : rentalOffer(selectedMicroCompound.market) ? { wholeLease: {
             ...(monthlyQuote(selectedMicroCompound.market) ? { bedrooms: RENT_LAYOUTS[rentLayout].short, medianMonthly: rentalOffer(selectedMicroCompound.market).value } :
               { monthlyPerSqm: rentalOffer(selectedMicroCompound.market).value }),
             count: rentalOffer(selectedMicroCompound.market).count, observed: rentalOffer(selectedMicroCompound.market).at,
@@ -13456,7 +13665,7 @@ const RENT_LAYOUTS = {
     key: "room",
     label: "合租单间",
     short: "单间",
-    desc: "按23㎡等效面积折算",
+    desc: "单间挂牌优先，估算按 23㎡",
     eqSqm: 23,
     breaks: [0, 450, 700, 1000, 1400, 2000, 2800, 4000, 25000],
     labels: ["<450", "450-700", "700-1k", "1k-1.4k", "1.4k-2k", "2k-2.8k", "2.8k-4k", "4k+"],
@@ -13501,7 +13710,7 @@ const RENT_LAYOUTS = {
 
 const METRIC_BEGINNER_TIPS = {
   resale: "色阶从左到右，二手参考单价递增。放大可看区县和小区，≈ 表示估算。",
-  estRent: "综合模式优先有日期的整租报价，再优先同室数月租。带“≈”的数值按面积折算或根据周边、租售比估算。合租单间只估算。",
+  estRent: "综合模式优先有日期的整租报价，再优先同室数月租。带“≈”的数值按面积折算或根据周边、租售比估算。合租单间优先按每间挂牌月租，缺报价时按 23㎡ 等效面积估算。",
   newPrice: "新建住宅均价或按比例推算的参考值。各地供应结构和统计周期可能不同。",
   yoy: "与去年同一时期的价格比较。负值表示下降，正值表示上涨，灰色表示缺少样本。",
   rentYield: "年租金除以房价。未扣除空置、物业、税费和维护成本。",
@@ -15689,7 +15898,7 @@ function updateKPIs(filteredList, opts = {}) {
     }
     const context = timelineActive ? "折算 · " + (tlMonths[tlIndex] || "") : metricMode === "resale" ? "" : listedRent() ? rentCaption() : rentMap() ? RENT_LAYOUTS[rentLayout].short + "月租参考" : "推算";
     display((filtered ? "筛选后" : osmPartial || osmUnavailable ? "已加载" : "视野内") + " · 小区" + context + (regional ? "（含 " + fmt(regional) + " 个区域参考）" : ""),
-      [medianName, rentMap() ? "整租挂牌" : "小区样本", regional ? "估算与沿用" : "周边估算", "合计"],
+      [medianName, roomMap() ? "单间挂牌" : rentMap() ? "整租挂牌" : "小区样本", regional ? "估算与沿用" : "周边估算", "合计"],
       [fmtMedian(medianNum(nums)), fmt(nums.length - estimates), fmt(estimates), fmt(nums.length)]);
     if (!opts.skipDistBar) updateLegendDistBar(null, nums);
     return;
@@ -15758,7 +15967,9 @@ function describeMarketFilters() {
   const summary = byFilterId("budgetSummary");
   if (basis === "estRent") {
     const layout = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
-    summary.textContent = listedRent() ? "小区按" + rentCaption() + "月租中位数筛选，单套报价可能超出预算。区域仍按面积折算。" :
+    summary.textContent = roomMap() ? "按单间月租中位数筛选。主次卧可能不同，需核对水电、管理费和押金。" +
+      (listedRent() ? "" : "未标价处按 23㎡ 估租。") :
+      listedRent() ? "小区按" + rentCaption() + "月租中位数筛选，单套报价可能超出预算。区域仍按面积折算。" :
       rentMap() && activeSampleScope() === "auto" && rentLayout !== "room" ?
         "优先有日期的报价，再优先" + layout.short + "整租月租。折算或估算按 " + layout.eqSqm + "㎡ 计算。单套报价可能超出预算。" :
       "按" + layout.label + "（约 " + layout.eqSqm + "㎡）折算或估算，可在租房模式切换户型。";
@@ -16744,11 +16955,11 @@ function comparisonCandidate(r) {
     date: comp && !comp.unitPrice ? "" : saleDate(comp) || (record ? sampleDay(record.at) : detail?.sampleDate || r.period || r.priceDate),
     sk: comp?.market?.sk, ijRents: comp?.market?.ijRents,
     windowLabel: comp?.market?.windowLabel, windowEnd: comp?.market?.windowEnd,
-    trend: comp?.market?.trend, guide: comp?.market?.guide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
+    trend: comp?.market?.trend, guide: comp?.market?.guide, saleGuide: comp?.market?.saleGuide, partSales: comp?.market?.partSales, unphased: comp?.market?.unphased, period: comp?.market?.period, listing: comp?.evidence?.listing?.price,
     usage: comp?.market?.usage, program: comp?.market?.program, village: comp?.market?.village,
     wide: HomeMarket.wideSpread(comp?.market, comp?.fangQuote?.p ?? comp?.fangQuote?.price),
     url: priceLink(comp, item) || boardUrl(slug), channel: comp ? priceChannel(comp) : "房天下",
-    offers: comp?.market?.rent, rentEstimate: comp?.market?.rentEstimate, layouts: comp?.market?.layouts, code: comp?.market?.code,
+    shared: comp?.market?.shared, offers: comp?.market?.rent, rentEstimate: comp?.market?.rentEstimate, layouts: comp?.market?.layouts, code: comp?.market?.code,
     count: comp?.market?.[comp.priceSource]?.count, bands: comp?.market?.deal?.bands,
     yieldRate: detail?.estRentYield || comp?.yieldHint || effectiveRentYield(r),
   };
@@ -16760,9 +16971,9 @@ function homeCompareActions(r) {
   const saved = homeComparisons.get(candidate.key);
   if (saved && (saved.price !== candidate.price || saved.basis !== candidate.basis || saved.date !== candidate.date ||
       saved.windowLabel !== candidate.windowLabel || saved.windowEnd !== candidate.windowEnd ||
-      saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.partSales !== candidate.partSales || saved.unphased !== candidate.unphased || saved.listing !== candidate.listing ||
+      saved.ijRents !== candidate.ijRents || saved.guide !== candidate.guide || saved.saleGuide !== candidate.saleGuide || saved.partSales !== candidate.partSales || saved.unphased !== candidate.unphased || saved.listing !== candidate.listing ||
       saved.wide?.multiple !== candidate.wide?.multiple || saved.usage !== candidate.usage ||
-      saved.program !== candidate.program || saved.village !== candidate.village || saved.bands !== candidate.bands || saved.offers !== candidate.offers || saved.rentEstimate !== candidate.rentEstimate || saved.layouts !== candidate.layouts || saved.yieldRate !== candidate.yieldRate)) {
+      saved.program !== candidate.program || saved.village !== candidate.village || saved.bands !== candidate.bands || saved.offers !== candidate.offers || saved.shared !== candidate.shared || saved.rentEstimate !== candidate.rentEstimate || saved.layouts !== candidate.layouts || saved.yieldRate !== candidate.yieldRate)) {
     Object.assign(saved, candidate);
     if (comparisonVisible()) renderHomeComparison();
   }
@@ -16903,6 +17114,10 @@ function comparedHomeRows() {
   if (homes.some(h => h.program)) rows.push(["专项住房（非市场价）", h =>
     h.program ? [h.program.kind + " · " + h.program.date,
       [HomeMarket.operationText(h.program.operation), h.program.note].filter(Boolean).join("。")] : ["—"], "program"]);
+  if (homes.some(h => h.saleGuide)) rows.push(["2021 年二手住房参考价", h => {
+    const g = h.saleGuide;
+    return g ? [fmt(g.value) + " 元/㎡", "历史对照 · " + g.street + " · 第 " + g.page + " 页 · 序号 " + g.number] : ["—"];
+  }, "saleGuide"]);
   if (homes.some(h => h.guide)) rows.push(["官方租金 · 历史对照", h => {
     const g = rentalGuide(h);
     return g ? [g.summary + " 元/㎡·月", g.year + " 年 · " + h.guide.street + " · 第 " + h.guide.page + " 页"] : ["—"];
@@ -16925,7 +17140,18 @@ function comparedHomeRows() {
     rows.push([area + "㎡ 总价", h => [h.price ? (h.price * area / 10000).toFixed(1) + " 万" : "—"]],
       ["估算月供", h => [h.partSales ? "需选定分期" : h.usage ? "需核实用途" : h.price ? quote(payment(h)) : "—"]]);
   }
-  if (homes.some(h => h.offers || (!h.usage && !h.manual && h.price && h.yieldRate))) {
+  if (homes.some(h => h.shared)) {
+    rows.push(["合租单间挂牌", h => {
+      const g = h.shared;
+      return g ? [quote(g.value) + "/月", g.count + " 条 · " + leaseDateLabel(g) +
+        (g.count < 3 ? " · 个案参考" : " · 中位数")] : ["—"];
+    }], ["单间报价示例", h => {
+      const x = h.shared?.example;
+      return x ? [quote(x.amount) + "/月", x.room + " · " + x.rooms + " 室合租 · " + leaseBrand(x) + " · " +
+        x.date + " " + HomeMarket.dateBasis(x)] : ["—"];
+    }, "room"]);
+  }
+  if (!roomMap() && homes.some(h => h.offers || (!h.usage && !h.manual && h.price && h.yieldRate))) {
     rows.push([area + "㎡ 月租", h => {
       if (h.offers && !(userIntent === "rent" && rentLayout === "room")) {
         return [quote(HomeMarket.monthly(h.offers, area)), h.offers.count + " 条整租折算 · " + leaseDateLabel(h.offers)];
@@ -16938,7 +17164,7 @@ function comparedHomeRows() {
       return [quote(rent), rent ? "估算" : ""];
     }]);
   }
-  if (homes.some(h => h.offers || h.layouts)) {
+  if (!roomMap() && homes.some(h => h.offers || h.layouts)) {
     if (userIntent === "rent" && rentLayout !== "room") {
       rows.push([RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌", h => {
         const group = comparedLayout(h);
@@ -16994,11 +17220,14 @@ function exportHomeComparison() {
     ...(records.some(h => h.ijRents) ? [["租赁签约来源", ...records.map(h => h.ijRents?.map(g => HomeMarket.agencyLink(h, g)).join(" ") || "")]] : []),
     ...(records.some(h => h.unphased) ? [["待核分期挂牌明细（不计价）", ...records.map(unphasedCsv)]] : []),
     ...(records.some(h => h.partSales) ? [["分期成交来源", ...records.map(h => h.partSales ? openSalesLink : "")]] : []),
+    ...(records.some(h => h.saleGuide) ? [["2021 年二手住房参考价原表", ...records.map(resaleGuideUrl)]] : []),
     ...(records.some(h => h.guide) ? [["历史参考租金来源", ...records.map(h => rentalGuide(h)?.url || "")]] : []),
     ...(records.some(h => h.usage) ? [["用途资料来源", ...records.map(h => h.usage?.url || "")]] : []),
     ...(records.some(h => h.usage?.location) ? [["项目地址核对链接", ...records.map(h => h.usage?.location || "")]] : []),
     ...(records.some(h => h.program || h.village) ? [["专项住房或历史租金来源", ...records.map(h =>
       h.program?.url || (h.village ? villageLink : ""))]] : []),
+    ...(records.some(h => h.shared) ? [["单间样本来源", ...records.map(h =>
+      h.shared ? leaseSources(h.shared) + " " + leaseLink(h, h.shared.example) : "")]] : []),
     ["整租样本来源", ...records.map(h => {
       const group = comparedLease(h);
       return group ? leaseSources(group) + " " + leaseLink(h, group.example) : "";
@@ -17029,9 +17258,9 @@ function renderHomeComparison() {
   const body = comparedHomeRows().map(([label, read, type]) => {
     const cells = homes.map(home => {
       const [a, b] = read(home);
-      const ex = type === "example" ? comparedLease(home)?.example : type === "low" ? comparedLayout(home)?.low : null;
+      const ex = type === "room" ? home.shared?.example : type === "example" ? comparedLease(home)?.example : type === "low" ? comparedLayout(home)?.low : null;
       const url = ex ? leaseLink(home, ex) : type === "usage" ? home.usage?.url : type === "program" ? home.program?.url :
-        type === "guide" ? rentalGuide(home)?.url : type === "partSales" && home.partSales ? openSalesLink : type === "village" && home.village ? villageLink : "";
+        type === "saleGuide" ? resaleGuideUrl(home) : type === "guide" ? rentalGuide(home)?.url : type === "partSales" && home.partSales ? openSalesLink : type === "village" && home.village ? villageLink : "";
       const value = url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(a)} ↗</a>` : escapeHtml(a);
       return `<td>${value}${b ? `<small>${escapeHtml(b)}</small>` : ""}</td>`;
     });
@@ -19257,7 +19486,7 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
   const leaseLabel = monthlyQuote(opts.market) ? lCfg.short + "挂牌" : offer ? lCfg.eqSqm + "㎡ 折算" : "估算" + escapeHtml(lCfg.short || "两居");
   if (opts.market?.usage) {
     const rent = isRent && mRent > 0;
-    const value = isRent && !rent ? "暂无对应整租" : rent ?
+    const value = isRent && !rent ? (roomMap() ? "暂无合租单间" : "暂无对应整租") : rent ?
       "¥" + fmt(mRent) + "<small>/月 · " + leaseLabel + "</small>" : fmt(unitPrice) + "<small>元/㎡</small>";
     return '<div class="tipHeroBox"><div class="tipHeroPrice">' + value + '</div></div>';
   }
@@ -19288,13 +19517,13 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
       '</div>' +
       meterHtml +
       '<div class="tipGrid">' +
-         '<div>' + (monthlyQuote(opts.market) ? "二手参考 · 同室数挂牌" : offer ? "二手参考 · 整租挂牌单价" : nearby ? "二手参考 · 估租依据" : localRent ? "住宅参考 · 月租单价" : "二手参考 · 年租售比") + '<b>' + fmt(unitPrice) + '元/㎡ · ' + yldLabel + '</b></div>' +
+         '<div>' + (monthlyQuote(opts.market) ? (roomMap() ? "二手参考 · 单间挂牌" : "二手参考 · 同室数挂牌") : offer ? "二手参考 · 整租挂牌单价" : nearby ? "二手参考 · 估租依据" : localRent ? "住宅参考 · 月租单价" : "二手参考 · 年租售比") + '<b>' + fmt(unitPrice) + '元/㎡ · ' + yldLabel + '</b></div>' +
         (monthlyQuote(opts.market) ?
-          '<div>整套月租范围<b>¥' + fmt(offer.min) + (offer.min === offer.max ? " · 单一报价" : "–" + fmt(offer.max)) + '</b></div>' :
+          '<div>' + (roomMap() ? "单间" : "整套") + '月租范围<b>¥' + fmt(offer.min) + (offer.min === offer.max ? " · 单一报价" : "–" + fmt(offer.max)) + '</b></div>' :
           '<div>同面积月供 · 月供/月租<b>¥' + fmt(eqMort) + ' · ' + (mToR ? mToR + "x" : "--") + '</b></div>') +
       '</div>';
   }
-  const yldTitle = offer ? "整租挂牌 · " + offer.count + " 条" : nearby ? (nearby.samples ? "周边整租估算" : "区级月报估算") : localRent ? "月租单价 · " + localRent.area : opts.rentYield ? "年租金回报率" : r?.rentYield ? "区域年租金回报率" : "估租采用的年回报率";
+  const yldTitle = offer ? (roomMap() ? "单间挂牌 · " : "整租挂牌 · ") + offer.count + " 条" : nearby ? (nearby.samples ? "周边整租估算" : "区级月报估算") : localRent ? "月租单价 · " + localRent.area : opts.rentYield ? "年租金回报率" : r?.rentYield ? "区域年租金回报率" : "估租采用的年回报率";
   const chgSub = opts.chgStr ? ` · ${escapeHtml(opts.chgStr)}` : "";
   return '<div class="tipHeroBox">' +
       '<div class="tipHeroPrice">' + fmt(unitPrice) + '<small>元/㎡' + chgSub + '</small></div>' +
@@ -19328,7 +19557,7 @@ function showRichCommunityTooltip(event, ctx) {
   const offer = userIntent === "rent" && rentalOffer(ctx.market);
   const chosen = ctx.market?.[ctx.priceSource];
   const wide = !rentMap() && HomeMarket.wideSpread(ctx.market, ctx.fangQuote?.p ?? ctx.fangQuote?.price);
-  const rightTag = offer ? "整租挂牌 · " + offer.count + " 条" : reference ? (reference.key === "hk" ? "资助房成交" : "印花税申报") : (det?.rating ? det.rating + "分 · " : "") + parcelBasis(ctx);
+  const rightTag = offer ? (roomMap() ? "单间挂牌 · " : "整租挂牌 · ") + offer.count + " 条" : reference ? (reference.key === "hk" ? "资助房成交" : "印花税申报") : (det?.rating ? det.rating + "分 · " : "") + parcelBasis(ctx);
 
   const specTags = [];
   if (det?.year) specTags.push(`${det.year}年 (${Math.max(0, new Date().getFullYear() - det.year)}年楼龄)`);
@@ -19347,10 +19576,10 @@ function showRichCommunityTooltip(event, ctx) {
   const samples = [];
   if (offer) {
     const ex = offer.example;
-    samples.push(`整租 ${ex.rooms}室 ${ex.area ? ex.area + "㎡ " : ""}¥${fmt(ex.amount)}/月`);
+    samples.push(roomMap() ? `合租 ${ex.room} · ${ex.rooms}室 · ¥${fmt(ex.amount)}/月` : `整租 ${ex.rooms}室 ${ex.area ? ex.area + "㎡ " : ""}¥${fmt(ex.amount)}/月`);
   }
   if (det?.saleSamples?.[0]) { const s = det.saleSamples[0]; samples.push(`在售 ${s.layout} ${s.area}㎡ ${s.totalWan}万`); }
-  if (det?.rentSamples?.[0]) { const rt = det.rentSamples[0]; samples.push(`整租 ${rt.layout} ¥${fmt(rt.monthly)}/月`); }
+  if (!roomMap() && det?.rentSamples?.[0]) { const rt = det.rentSamples[0]; samples.push(`${rt.whole ? "整租" : "出租（租法未核）"} ${rt.layout} ¥${fmt(rt.monthly)}/月`); }
   if (det?.dealSamples?.[0]) { const dl = det.dealSamples[0]; samples.push(`近成交 ${dl.date.slice(2)} ${dl.layout} ${dl.totalWan}万`); }
 
   tooltip.style.display = "block";
@@ -19360,7 +19589,7 @@ function showRichCommunityTooltip(event, ctx) {
     '<div class="tipTitleRow"><strong>' + escapeHtml(ctx.name) + '</strong><span class="tipBadge ' + (det?.rating >= 8.5 ? "good" : "") + '">' + escapeHtml(rightTag) + '</span></div>' +
     (det?.address ? '<div style="font-size:11px;color:#9eb9ca;margin-bottom:4px">📍 ' + escapeHtml(det.address) + '</div>' : '') +
     (reference ? estateTooltip(reference) : unitPrice ? buildBuyRentGridHtml(unitPrice, r, { showRelMeter: true, chgStr: ctx.mom || (plateDiff !== null ? `较区${plateDiff >= 0 ? "+" : ""}${plateDiff.toFixed(0)}%` : ""), rentYield: ctx.yieldHint || det?.estRentYield, market: ctx.market }) :
-      offer ? '<div class="tipFoot">整租挂牌 · ' + leaseDateLabel(offer) + '</div>' :
+      offer ? '<div class="tipFoot">' + (roomMap() ? "单间" : "整租") + '挂牌 · ' + leaseDateLabel(offer) + '</div>' :
       ctx.market?.partSales ? "" :
       ctx.market?.program ? '<div class="tipFoot">有专项住房资料，点击核对适用范围</div>' :
       ctx.market?.village ? '<div class="tipFoot">有 2022 年城中村参考租金，仅供历史对照</div>' :
@@ -19369,6 +19598,7 @@ function showRichCommunityTooltip(event, ctx) {
       ctx.market.partSales.map(t => `<br>${escapeHtml(t.name)} · ${fmt(t.value)} 元/㎡（${t.count} 笔）`).join("") + '</div>' :
       ctx.market?.usage ? '<div class="tipFoot">' + escapeHtml(ctx.market.usage.kind) + ' · 点击核对项目及适用房源</div>' : '') +
     (rentMap() && ctx.market?.ijRents ? '<div class="tipFoot">另有租赁签约 · 未注明整租或合租</div>' : '') +
+    (sampleMetric() === "resale" && ctx.market?.saleGuide ? '<div class="tipFoot">可对照 2021 年二手住房参考价</div>' : '') +
     (rentMap() && ctx.market?.guide ? '<div class="tipFoot">可对照 ' + rentalGuide(ctx.market).year + ' 年官方参考租金</div>' : '') +
     (wide ? '<div class="tipFoot">价差较大 · ' + escapeHtml(spreadHint(wide)) + '</div>' : '') +
     (specTags.length ? '<div class="tipTags">' + specTags.slice(0, 6).map(t => '<span class="tipTag">' + escapeHtml(t) + '</span>').join("") + '</div>' : '') +
@@ -19750,7 +19980,7 @@ function renderLocalDirectory() {
     const origin = !s.estimated && sampleMetric() ? sampleOrigin(s) : "";
     const caution = small ? "样本不足 3 条，仅作个案参考" : "";
     const basis = origin && (rentMap()
-      ? { trade: "同室数整租挂牌", offer: "整租单价折算月租", reference: "未标发布日期的整租挂牌" }
+      ? { trade: roomMap() ? "合租单间挂牌" : "同室数整租挂牌", offer: "整租单价折算月租", reference: "未标发布日期的整租挂牌" }
       : { trade: "成交记录", offer: "逐套出售挂牌", reference: "平台参考价，未披露样本量" })[origin];
     const hint = [basis, caution].filter(Boolean).join("，");
     const approximate = s.estimated || timelineActive || (metricMode !== "resale" && !monthlyQuote(s.market));

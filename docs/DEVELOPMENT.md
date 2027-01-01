@@ -52,7 +52,7 @@ node scripts/update-weekly-data.js --public-markets
 
 ### 小区成交和租售
 
-[小区数据维护](HOME_DATA.md)说明本地输入、复核、试导入和异常处理。`data/home-markets` 按城市保存，独立于周更。更新前后核对各城的成交、逐套挂牌、有日期整租和买租交集，另外检查只含年度参考或用途说明的条目。`npm run test:ui -- home-market.spec.js` 覆盖真实分片、筛选、分享、签约目录、CSV、失败重试和跨城切换。`npm run check` 还会核对小区编号与位置索引。
+[小区数据维护](HOME_DATA.md)说明本地输入、复核、试导入和异常处理。`data/home-markets` 按城市保存，独立于周更。更新前后核对各城的成交、逐套挂牌、有日期整租、合租单间和买租交集，另外检查只含年度参考或用途说明的条目。`npm run test:ui -- home-market.spec.js` 覆盖真实分片、筛选、分享、签约目录、历史对照、CSV、失败重试和跨城切换。`npm run check` 还会核对小区编号与位置索引。
 
 ### 分项维护
 

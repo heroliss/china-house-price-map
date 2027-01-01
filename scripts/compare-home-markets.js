@@ -10,6 +10,7 @@ const checks = {
   成交: h => Market.dealKey(h),
   逐套在售: h => h.ask,
   有日期整租: h => Market.leaseAnchor(h),
+  合租单间: h => h.shared,
   租赁签约: h => h.ijRents,
 };
 

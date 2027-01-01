@@ -20,7 +20,7 @@ function nearbyMapLink(item, region) {
   if (offerDays() && (lease || source === "ask")) q.set("days", String(offerDays()));
   if (lease) {
     q.set("layout", rentLayout);
-    q.set("dated", "1");
+    if (!roomMap()) q.set("dated", "1");
     if (activeRentalBand() >= 0) q.set("rentBand", activeRentalBand());
   }
   return url.href;
@@ -30,12 +30,12 @@ function nearbyHomeRow(item, region) {
   const { home, source, group, km } = item;
   const lease = source === "layout";
   const sale = { market: home, priceSource: source };
-  const type = lease ? "整租" : source === "ask" ? "挂牌" : source === "contract" ? "签约" : "成交";
+  const type = roomMap() ? "合租单间" : lease ? "整租" : source === "ask" ? "挂牌" : source === "contract" ? "签约" : "成交";
   const amount = fmt(group.value) + (lease ? " 元/月" : " 元/㎡");
   const count = group.count + (HomeMarket.isDeal(source) ? " 笔" : " 条");
   const label = lease ? leaseBrand(group.example) : priceChannel(sale);
   const date = lease ? leaseDateLabel(group) : saleDate(sale);
-  const areas = lease ? leaseAreaSummary(group) : group.meanArea ? "平均 " + group.meanArea + "㎡" :
+  const areas = roomMap() ? "示例为" + group.example.room : lease ? leaseAreaSummary(group) : group.meanArea ? "平均 " + group.meanArea + "㎡" :
     group.medianArea ? "中位 " + group.medianArea + "㎡" : "";
   const link = lease ? leaseLink(home, group.example) : priceLink(sale);
   const name = escapeHtml(home.name);
@@ -64,9 +64,9 @@ function comparableHomesHtml(comp) {
   const rows = HomeMarket.nearHomes(peers, selected, t => haversineKm(...comp.center, t.lon, t.lat),
     lease ? rentLayout : "", scope, activeRentalBand());
   if (!rows.length) return "";
-  const request = pairedView() ? "买租样本" : lease ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租" :
+  const request = roomMap() ? "合租单间" : pairedView() ? "买租样本" : lease ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租" :
     rows.every(t => t.source === "ask") ? "挂牌" : rows.some(t => t.source === "ask") ? "成交与挂牌" : "成交";
-  const text = pairedView() ? "整租挂牌均有日期和面积，可能与买卖记录不是同一套。" : lease ? "整套挂牌均有日期，按原价对照。" :
+  const text = roomMap() ? "只看有日期的合租挂牌，主次卧可能不同。" : pairedView() ? "整租挂牌均有日期和面积，可能与买卖记录不是同一套。" : lease ? "整套挂牌均有日期，按原价对照。" :
     saleBandText() ? "仅对照" + saleBandText() + "的" + request + "。" :
     request === "挂牌" ? "只列有日期的挂牌。" : request === "成交" ? "仅供核对成交。" : "同等条件下优先成交。";
   const sample = lease ? rentalOffer(comp.market) : comp.isMatched;

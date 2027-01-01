@@ -10,8 +10,10 @@ function unpricedEntry(c) {
   if (h?.partSales) other.push("分期成交 " + h.partSales.length + " 组");
   else if (h?.program || h?.usage) other.push(h?.program?.kind || h.usage.kind);
   if (h?.rent || h?.layouts) other.push("有整租");
+  if (h?.shared) other.push("有合租");
   if (h?.ijRents) other.push("有签约");
   if (rentMap() && c.isMatched) other.push("有售价");
+  if (!other.length && h?.saleGuide) other.push("2021 年参考价");
   if (!other.length && (h?.guide || h?.village)) other.push(HomeMarket.guideYear(h.code) + " 年租金");
   const rank = h?.partSales ? 0 : h?.program || h?.usage ? 1 : other.length ? 2 : 3;
   const detail = other.length ? other.join(" · ") : c.noEstimate || (c.publicRef ? "独立统计" : "暂无样本");
@@ -55,7 +57,7 @@ function bindReferenceList(node) {
     const c = target(e);
     if (!c) return;
     setSubHoverHighlight("", "");
-    onTapResidentialCompound(c.key, { signed: node.id === "signedList" });
+    onTapResidentialCompound(c.key, { signed: node.id === "signedList", history: node.id === "guideList" });
   };
 }
 bindReferenceList(unpricedList);
@@ -73,8 +75,8 @@ function fullSampleView() {
 
 function showParcelTally(view) {
   const node = document.getElementById("parcelTally");
-  showGuideDirectory(view && rentMap() ? view.guideList : null);
-  showSignedDirectory(view && rentMap() ? view.signed : null);
+  showGuideDirectory(view?.guideList);
+  showSignedDirectory(view && rentMap() && !roomMap() ? view.signed : null);
   node.hidden = !view?.outlines;
   if (!view?.unpriced && !unpricedPanel.hidden) setUnpriced(false);
   if (node.hidden) { unpricedList._view = null; return; }
@@ -92,13 +94,17 @@ function showParcelTally(view) {
   if (!unpricedPanel.hidden && unpricedList._view !== view) renderUnpriced(view);
 }
 
-// Official reference rents are dated by publication, never mixed into
+// Official reference values are dated by publication, never mixed into
 // listing statistics, estimates, rental budgets or the current map scale.
 const publishedRentNotes = {
   gz: ["广州市住建局", "依据 2025 年成交情况评定，按建筑面积。"],
   zs: ["中山市住建局", "2024 年 7 月 1 日基准，按普通装修和建筑面积评估。"],
   jm: ["江门市住建局", "基准日为 2025 年 7 月 1 日。按普通装修、配有家私电器的住宅建筑面积计，含增值税及附加，不含物业管理费及其他税费。"],
 };
+
+function resaleGuideUrl(h) {
+  return h?.saleGuide ? HomeMarket.saleEdition.source + "#page=" + h.saleGuide.page : "";
+}
 
 function rentalGuide(h) {
   if (!h?.guide) return null;
@@ -123,8 +129,10 @@ function renderGuideList() {
   if (guideDirectory.hidden || !guideDirectory.open || !entries?.length) return;
   const term = guideSearch.value.trim().toLowerCase();
   const items = entries.flatMap(c => {
-    const street = c.market.guide.street;
+    const sale = guideDirectory._sale && c.market.saleGuide;
+    const street = (sale || c.market.guide).street;
     if (term && !c.name.toLowerCase().includes(term) && !street.includes(term)) return [];
+    if (sale) return [{ c, street, year: "2021", line: fmt(sale.value) + " 元/㎡" }];
     const g = rentalGuide(c.market);
     return [{ c, street, year: g.year, line: g.summary }];
   });
@@ -149,9 +157,15 @@ function showGuideDirectory(entries) {
     guideList._rows = [];
     return;
   }
-  const year = rentalGuide(entries[0].market).year;
+  const sale = sampleMetric() === "resale";
+  if (guideDirectory._sale !== sale) guideSearch.value = "";
+  guideDirectory._sale = sale;
+  const year = sale ? "2021" : rentalGuide(entries[0].market).year;
   const label = entries.every(c => c.market.code === entries[0].market.code) ? year + " 年" : "历史";
-  document.getElementById("guideHeading").textContent = label + "官方参考租金 · " + entries.length + " 个小区";
+  document.getElementById("guideHeading").textContent = label + (sale ? "二手住房参考价" : "官方参考租金") + " · " + entries.length + " 个小区";
+  document.getElementById("guideHelp").textContent = sale ?
+    "深圳市住建局 2021 年公布的历史参考价。按同区同名匹配，不是实际成交，未用于当前定价或估算。" :
+    "每平方米月租，按住宅类型分列。仅作历史对照，不计入当前挂牌、估租或预算。";
   renderGuideList();
 }
 guideDirectory.ontoggle = () => {

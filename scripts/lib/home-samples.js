@@ -1,11 +1,12 @@
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const { normalizeCommName, homeAnchor } = require("../../src/community_math");
 const { spellingSubset } = require("./sz-deals");
 const { szRentalZones } = require("../../src/municipal_math");
 const { listingDistrict } = require("./market-areas");
 const { noteSpread } = require("./price-notices");
 const { validKfangUnit } = require("./kfang-sales");
-const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
+const { day, xflSaleCount, layoutKeys, areaBand, offerWindows, leaseAnchor, inWindow, needsCenter, hasDates, validBoard, trendCity, validTrend, saleEdition, validSaleGuide, validGuide, rentPublication, noEstimate, anjukeId, wubaId, rentChannels, agencyRentalZone, agencyRentalLink, agencyRentalQuote, agencySaleLink, agencySaleQuote, isReviewedCity } = require("../../src/market_math");
 
 const label = x => typeof x === "string" && x === x.trim() && x.length > 0 && x.length <= 64 && !/[|\p{Cc}]/u.test(x);
 
@@ -274,6 +275,27 @@ function historicGuides(pages, village = false) {
   return new Map([...byKey].filter(([, row]) => row));
 }
 
+// The source is a closed, historical edition, so the transcription can be
+// checked independently of the original PDF at every import.
+function historicalSaleGuides(doc) {
+  assert.ok(doc?.source === saleEdition.source && doc.published === saleEdition.published &&
+    Array.isArray(doc.rows) && doc.rows.length === 3595 &&
+    createHash("sha256").update(JSON.stringify(doc.rows)).digest("hex") ===
+      "bdeda9a2904fb24cc0b1a15d8a3de41476009c3525fe9cfc66430d63e1af0b20", "深圳二手住房历史表版本或内容不符");
+  const result = new Map();
+  for (const [i, row] of doc.rows.entries()) {
+    const [page, number, district, street, title, value] = row;
+    const guide = { page, number, street, value };
+    assert.ok(number === i + 1 && validSaleGuide(guide, "sz", district), "历史参考价行号或分区不符");
+    // Only remove a typesetting space in a numeric address.
+    const name = title.replace(/(\d) (?=号)/g, "$1");
+    const key = keyFor(district, name, "sz");
+    result.set(key, result.has(key) ? null : { name, guide });
+  }
+  for (const [key, item] of result) if (!item) result.delete(key);
+  return result;
+}
+
 // The Guangdong publications mix individual properties, streets and
 // districts. Only a unique, exact, same-district project may be linked.
 // Unreadable (wrapped) labels remain null and count for integrity checks.
@@ -442,8 +464,11 @@ function portalLease(raw, code, source) {
     area >= 15 && area <= 600 && amount / area >= 5 && amount / area <= 500, "整租单价、面积或日期不符");
   if (Date.parse(at) - Date.parse(date) > 183 * 86400000) return null;
   const trimmed = name.replace(/[（(]([^()（）]+)[)）]$/, (suffix, place) => place === district ? "" : suffix);
-  if (trimmed.length < 3 || noEstimate(trimmed) || /(?:商住楼|办公|写字楼|酒店|商铺|商业|工业|仓库|厂房|宿舍|车位|车库)/.test(trimmed)) return null;
-  return { key: keyFor(portalDistrict(code, district, zone), trimmed, code), item: { source, at, id, date, amount, area, rooms,
+  const mixed = trimmed.includes("商住楼");
+  if (mixed && !(aj && code === "sz" && !raw.gPage && name === trimmed && /^[^()（）]+商住楼$/.test(name) &&
+      raw.housingUse === "普通住宅")) return null;
+  if (trimmed.length < 3 || noEstimate(trimmed) || /(?:办公|写字楼|酒店|商铺|商业|工业|仓库|厂房|宿舍|车位|车库)/.test(trimmed)) return null;
+  return { key: keyFor(portalDistrict(code, district, zone), trimmed, code), ...(mixed ? { project: name } : {}), item: { source, at, id, date, amount, area, rooms,
     ...(raw.gPage ? { gPage: true } : {}) } };
 }
 
@@ -576,7 +601,7 @@ function addKfangSales(rows, code, excluded, reserve, asks) {
   }
 }
 
-function collectOffers({ code, checks, uses, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
+function collectOffers({ code, checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -629,6 +654,11 @@ function collectOffers({ code, checks, uses, listings, apartments, catalogue, fa
       const quote = parse(raw, code);
       if (!quote) continue;
       const { key, item } = quote;
+      if (quote.project) {
+        const sale = saleGuides?.get(key), rent = guides?.get(key);
+        if (sale?.name !== quote.project || rent?.street !== sale.guide.street + "街道" ||
+            aliases.has(key) || [...aliases.values()].some(a => a.key === key) || uses?.has(key)) continue;
+      }
       reserve(item.source + "/" + item.id);
       if (zones.has(key) && zones.get(key) !== raw.zone) ambiguous.add(key);
       zones.set(key, raw.zone);
@@ -782,7 +812,7 @@ function trendPrices(facts, code, excluded = new Set()) {
   return index;
 }
 
-function linkMarket(homes, scale, { checks, notices, records, contracts, centanet, agency, addresses, offers, guides, villages, programs, uses, boards, trends, spellings, aliases = new Map(), combined = new Map() }) {
+function linkMarket(homes, scale, { checks, notices, records, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, spellings, aliases = new Map(), combined = new Map() }) {
   const result = [];
   const occupied = new Set(homes.map(h => h.sk.split("|")[1] + "|" + h.norm));
   for (const { sk, norm, points } of homes) {
@@ -828,6 +858,16 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
     if (special) {
       assert.ok(name === special.name && ids.length === 1 && ids[0] === special.id, name + " 的用途核对范围已变化");
     }
+    const past = saleGuides?.get(k);
+    // Seven same-district projects occur in different subdistricts in the
+    // two editions. Leave out the sale reference until reconciled.
+    const saleGuide = past?.name === name && ids.length === 1 && !village && !program && !special &&
+      (!guide || guide.street === past.guide.street + "街道") && !noEstimate(name) ? past.guide : null;
+    if (sk.startsWith("深圳|") && norm.endsWith("商住楼") && offer?.rent?.anjuke) {
+      assert.ok(guide && saleGuide && !other, name + " 的商住项目需复核住宅房源、街道和唯一地块");
+    }
+    const roomGroup = sharedRooms?.get(k);
+    const shared = ids.length === 1 && !program && !special && roomGroup?.name === name ? roomGroup.shared : null;
     const trend = !village && !program && !special && !noEstimate(name) ? original(trends) : null;
     let independent = !noEstimate(name) && agency?.get(k);
     const address = addresses?.get(k);
@@ -843,7 +883,8 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
       // An old village rent schedule does not resolve a conflict between
       // today's lease listings. Never add a resale comparison for a village.
       const held = checks.get(k);
-      const issues = village ? (held.rent ? { rent: held.rent } : {}) : { ...held };
+      const issues = village ? Object.fromEntries(Object.entries(held)
+        .filter(([kind]) => kind === "rent" || kind === "tenure")) : { ...held };
       if (independent?.ijSale) { delete issues.ijSale; delete issues.ijArea; }
       if (trade) delete issues.centanet;
       if (offer?.ask) delete issues.ask;
@@ -855,11 +896,11 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
       }
       if (Object.keys(issues).length) notices.push({ id: ids[0], sk, name, issues });
     }
-    if (!deal && !contract && !trade && !independent && !guide && !offer && !board && !trend && !village && !program && !special) continue;
+    if (!deal && !contract && !trade && !independent && !guide && !saleGuide && !offer && !shared && !board && !trend && !village && !program && !special) continue;
     const h = { sk, name, ids, ...(deal ? { deal } : {}), ...(contract ? { contract } : {}),
       ...(trade ? { centanet: trade } : {}), ...independent, ...(board ? { board } : {}), ...(trend ? { trend } : {}), ...offer,
-      ...(other ? { offerName: a.source } : {}), ...(guide ? { guide } : {}),
-      ...(village ? { village } : {}), ...(program ? { program } : {}),
+      ...(shared ? { shared } : {}), ...(other ? { offerName: a.source } : {}), ...(guide ? { guide } : {}),
+      ...(saleGuide ? { saleGuide } : {}), ...(village ? { village } : {}), ...(program ? { program } : {}),
       ...(special ? { usage: special.reference } : {}) };
     if (special?.parts) {
       assert.ok(!h.ask && !h.deal && !h.contract && !h.centanet && !h.ijSale && !h.board,
@@ -880,4 +921,4 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
   return result.sort((a, b) => a.ids[0] - b.ids[0]);
 }
 
-module.exports = { observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, publicationGuides, districtKey, portalDistrict, keyFor, linkMarket, summarize, summarizeLeases };
+module.exports = { observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, historicalSaleGuides, publicationGuides, districtKey, portalDistrict, keyFor, linkMarket, summarize, summarizeLeases };

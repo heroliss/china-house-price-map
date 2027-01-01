@@ -106,9 +106,9 @@ function initLayerControls() {
   }
   document.getElementById("resetLayers").onclick = () => {
     Object.assign(layerPrefs, LAYER_DEFAULTS);
-    sampleScopes.resale = sampleScopes.estRent = "auto";
+    sampleScopes.resale = sampleScopes.estRent = sampleScopes.room = "auto";
     datedLeasesOnly = false;
-    saleDays = leaseDays = 0;
+    saleDays = leaseDays = roomDays = 0;
     rentalSize = dealSize = -1;
     if (sampleMetric()) setSampleScope("auto");
     else syncMarketScope();
@@ -197,6 +197,7 @@ function visibleParcels(vb = visibleContentBounds()) {
   const signature = [enabled, metricMode, rentLayout, timelineActive, activeSampleScope(), activeHomeBand(), datedFilter(), offerDays(), layerPrefs.estimates, layerPrefs.regional, vb.minX, vb.minY, vb.maxX, vb.maxY].join(":");
   if (lastParcelView?.signature === signature) return lastParcelView;
   const compounds = [], pins = [], seen = new Set();
+  const saleHistory = sampleMetric() === "resale";
   const unpricedList = [], guideList = [], signed = [], references = new Set();
   let outlines = 0, withheld = 0, sampledOutlines = 0;
   const inside = p => p && p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
@@ -204,9 +205,10 @@ function visibleParcels(vb = visibleContentBounds()) {
     for (const c of renderedCompoundsByKey.values()) {
       if (!inside(c.cPt)) continue;
       outlines++;
-      if ((c.market?.guide || c.market?.ijRents) && !references.has(c.market.ids[0])) {
+      const guide = saleHistory ? c.market?.saleGuide : rentMap() && c.market?.guide;
+      if ((guide || c.market?.ijRents) && !references.has(c.market.ids[0])) {
         references.add(c.market.ids[0]);
-        if (c.market.guide) guideList.push(c);
+        if (guide) guideList.push(c);
         if (c.market.ijRents) signed.push(c);
       }
       // This denominator is every residential polygon, including several

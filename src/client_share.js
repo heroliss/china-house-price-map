@@ -89,7 +89,7 @@ function previewViewportLink() {
     coverageOn() ? (coveragePairs ? "买租覆盖" : "地图取值") : "",
     coverageOn() && coverageFocus ? "突出" + scoutNode("coverageRatio").textContent : "",
     METRIC_CONFIGS[metricMode].short,
-    activeSampleScope() === "auto" ? "" : sampleMenus[metricMode]?.[activeSampleScope()],
+    activeSampleScope() === "auto" ? "" : sampleMenus[sampleMetric()]?.[activeSampleScope()],
     metricMode === "estRent" ? RENT_LAYOUTS[rentLayout].short : "", rentalBandText() || saleBandText(),
     offerWindowLabel() || (datedFilter() ? "仅有房源日期" : ""), ruleSummary(),
   ].filter(Boolean).join(" · ");
@@ -152,7 +152,13 @@ async function openSharedView() {
   const size = q.get("rentBand");
   rentalSize = metric === "estRent" && ["layout", "layout3"].includes(scope) &&
     HomeMarket.layoutKeys.includes(q.get("layout")) && /^[0-4]$/.test(size) ? Number(size) : -1;
-  if (Object.hasOwn(sampleMenus, metric) && Object.hasOwn(sampleMenus[metric], scope)) sampleScopes[metric] = scope;
+  const room = metric === "estRent" && q.get("layout") === "room";
+  const menu = room ? "room" : metric;
+  if ((metric === "resale" || metric === "estRent") && Object.hasOwn(sampleMenus[menu], scope)) sampleScopes[menu] = scope;
+  if (room) {
+    roomDays = scope === "layout" || scope === "layout3" ? days : 0;
+    if (!Object.hasOwn(sampleMenus.room, scope)) sampleScopes.room = "auto";
+  }
   if (metric === "estRent" && Object.hasOwn(RENT_LAYOUTS, q.get("layout"))) {
     rentLayout = q.get("layout");
     syncEstRentMetricConfig();
@@ -295,6 +301,9 @@ function exportParcelCsv() {
     "附近整租样本小区数", "其中可比租售小区数", "最近整租小区约距(米)", "其中未标日期的整租小区数", "估租采用的区级月报单价(元/㎡·月)",
     "整套挂牌月租面积档", ...HomeMarket.layoutKeys.flatMap(key =>
       ["整租月租中位数(元)", "整租条数", "其中我爱我家地铁周边整租", "最低月租(元)", "最高月租(元)", "标注面积条数", "最小面积(㎡)", "面积中位数(㎡)", "最大面积(㎡)", "挂牌来源", "核对日期", "房源日期范围", "示例链接", "示例房源日期", "示例日期类型", "最低月租房源", "最低月租面积(㎡)", "最低月租示例日期", "最低月租日期类型"].map(label => RENT_LAYOUTS[key].short + label)),
+    "合租单间月租中位数(元)", "合租单间条数", "单间最低月租(元)", "单间最高月租(元)", "单间挂牌来源", "单间核对日期", "单间房源日期范围",
+    "其中主卧", "其中次卧", "其中未标主次卧", "单间示例链接", "单间示例房间", "单间示例套内室数", "单间示例标注面积(㎡)", "单间示例月租(元)", "单间示例日期", "单间示例日期类型",
+    "2021年深圳二手住房参考价(元/㎡)", "二手住房参考街道", "二手住房参考序号", "二手住房参考页码", "二手住房参考原表",
     "小区历史参考来源", "参考价页码", "历史参考所在街镇", "2022年小区租金参考(元/㎡·月)", "2025年广州参考租金(元/㎡·月)", "2024年中山参考租金(元/㎡·月)", "2025年江门参考租金(元/㎡·月)", "2022年城中村各户型参考(元/月)",
     "专项住房类型", "专项住房披露日", "适用范围（非市场价）", "专项住房来源",
     "专项住房报告季度", "专项住房均价口径", "专项住房均价（元/㎡·月）",
@@ -312,7 +321,8 @@ function exportParcelCsv() {
     const fang = sample || rec?.fangQuote;
     const history = rentalGuide(h);
     const spread = HomeMarket.spread(h, fang?.p ?? fang?.price);
-    const bucket = rentMap() ? rentalOffer(h) : rent || (h?.layouts && Object.values(h.layouts)[0]);
+    const single = h?.shared, room = single?.example;
+    const bucket = rentMap() && !roomMap() ? rentalOffer(h) : rent || (h?.layouts && Object.values(h.layouts)[0]);
     const ex = bucket?.example;
     const raw = sample?.rp ?? sample?.p ?? sample?.price ?? sample?.rawSample;
     const osm = AtlasOsm.sourceUrl(rec?.osmId);
@@ -346,8 +356,8 @@ function exportParcelCsv() {
       h?.trend?.value, h?.trend?.month, h?.trend?.at, h?.trend?.name, HomeMarket.trendUrl(h?.trend, h?.code),
       h?.trend && HomeMarket.trendSeries(h.trend).map(q => q.date + " " + q.value).join(" / "),
       spread ? Number(spread.multiple.toFixed(3)) : "", spread?.high, spread?.low,
-      rent?.value, rent?.min, rent?.max, rent?.count, rent?.byStation, rentObservation(rent), leaseSources(rent), rent ? (salePeriod(rent) || "未标日期") : "", ex && leaseBrand(ex), ex?.rooms, ex?.area, ex?.amount, leaseLink(h, ex), ex ? ex.date || "未标日期" : "", dateKind(ex),
-      monthlyQuote(h) ? rentCaption(h) + " · 整套月租中位数" : rentMap() ? (rentalOffer(h) ? rentCaption(h) : homeRentEstimate(h) ? rentEstimateBasis(homeRentEstimate(h)) + "估算" : "租售比推算") + " · " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡" : "",
+      rent?.value, rent?.min, rent?.max, rent?.count, rent?.byStation, rentObservation(rent), leaseSources(rent), rent ? (salePeriod(rent) || "未标日期") : "", ex && leaseBrand(ex), ex?.rooms, ex?.area, ex?.amount, ex ? leaseLink(h, ex) : "", ex ? ex.date || "未标日期" : "", dateKind(ex),
+      monthlyQuote(h) ? rentCaption(h) + (roomMap() ? " · 每间月租中位数" : " · 整套月租中位数") : rentMap() ? (rentalOffer(h) ? rentCaption(h) : homeRentEstimate(h) ? rentEstimateBasis(homeRentEstimate(h)) + "估算" : "租售比推算") + " · " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡" : "",
       homeRentEstimate(h)?.samples, homeRentEstimate(h)?.paired, homeRentEstimate(h)?.nearest, homeRentEstimate(h)?.undated, homeRentEstimate(h)?.districtRent,
       rentalBandText() || "不限", ...HomeMarket.layoutKeys.flatMap(key => {
         const g = leaseGroupInView(h?.layouts?.[key]);
@@ -357,6 +367,9 @@ function exportParcelCsv() {
           a ? Number(a.median.toFixed(2)) : "", a?.max, leaseSources(g), rentObservation(g), g ? (salePeriod(g) || "未标日期") : "", g ? leaseLink(h, g.example) : "", g ? g.example.date || "未标日期" : "", dateKind(g?.example),
           low ? leaseLink(h, low) : "", low?.area, low ? low.date || "未标日期" : "", dateKind(low)];
       }),
+      single?.value, single?.count, single?.min, single?.max, leaseSources(single), rentObservation(single), salePeriod(single),
+      single?.main, single?.secondary, single?.agency, room ? leaseLink(h, room) : "", room?.room, room?.rooms, room?.area, room?.amount, room?.date, dateKind(room),
+      h?.saleGuide?.value, h?.saleGuide?.street, h?.saleGuide?.number, h?.saleGuide?.page, resaleGuideUrl(h),
       history?.url || (h?.village ? villageLink : ""), h?.guide?.page || h?.village?.page, h?.guide?.street || h?.village?.street,
       ...["sz", "gz", "zs", "jm"].map(code => history && h.code === code ? history.summary : ""),
       h?.village?.values.map((x, i) => x && villageTypes[i] + x).filter(Boolean).join(" · "),

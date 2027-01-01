@@ -22,7 +22,7 @@ function ensureHomeMarket(code) {
         if (!h.center) continue;
         const sample = HomeMarket.neighborhoodSample(h);
         const [lon, lat] = wgs84ToGcj02Coord(h.center[0] / 1e5, h.center[1] / 1e5);
-        if (HomeMarket.canLocate(h)) {
+        if (HomeMarket.canLocate(h) || HomeMarket.canLocate(h, "room")) {
           if (!examples.has(h.sk)) examples.set(h.sk, []);
           examples.get(h.sk).push({ lon, lat, home: record });
         }
@@ -99,15 +99,17 @@ const sampleMenus = {
   resale: { auto: "综合", direct: "仅样本", observed: "成交或逐套挂牌", observed3: "成交或逐套挂牌，单项 ≥3 条",
     paired: "买租同看 · 整租有日期", paired3: "买租同看 · 双方各 ≥3 条",
     deals: "成交", deals3: "成交 ≥3", asking: "报价", verified: "逐套核对的挂牌" },
+  room: { auto: "综合", layout: "仅单间挂牌", layout3: "单间 ≥3" },
   estRent: { auto: "综合", direct: "挂牌折算", multi: "折算 ≥3", layout: "同室数", layout3: "同室 ≥3" },
 };
 let datedLeasesOnly = false;
-let saleDays = 0, leaseDays = 0;
+let saleDays = 0, leaseDays = 0, roomDays = 0;
 const offerViews = new WeakMap();
 let rentalSize = -1, dealSize = -1;
-const sampleScopes = { resale: "auto", estRent: "auto" };
+const sampleScopes = { resale: "auto", estRent: "auto", room: "auto" };
 const rentMap = () => !timelineActive && metricMode === "estRent";
-const sampleMetric = () => !timelineActive && (metricMode === "resale" || (metricMode === "estRent" && rentLayout !== "room")) ? metricMode : "";
+const roomMap = () => rentMap() && rentLayout === "room";
+const sampleMetric = () => roomMap() ? "room" : !timelineActive && ["resale", "estRent"].includes(metricMode) ? metricMode : "";
 const activeSampleScope = () => sampleScopes[sampleMetric()] || "auto";
 const saleScope = (key = activeSampleScope()) => ["deals", "deals3", "verified", "observed", "observed3"].includes(key);
 const saleSizeLabel = () => activeSampleScope() === "verified" ? "挂牌面积" :
@@ -115,13 +117,13 @@ const saleSizeLabel = () => activeSampleScope() === "verified" ? "挂牌面积" 
 const activeSaleBand = () => saleScope() ? dealSize : -1;
 const saleBandText = () => HomeMarket.saleAreas[activeSaleBand()] || "";
 const datedFilter = () => sampleMetric() === "estRent" && datedLeasesOnly;
-const offerDays = () => datedFilter() ? leaseDays : activeSampleScope() === "verified" ? saleDays : 0;
-const offerWindowLabel = () => offerDays() ? (rentMap() ? "整租" : "在售") + " · 核对前 " + offerDays() + " 天" : "";
+const offerDays = () => roomMap() ? roomDays : datedFilter() ? leaseDays : activeSampleScope() === "verified" ? saleDays : 0;
+const offerWindowLabel = () => offerDays() ? (roomMap() ? "合租" : rentMap() ? "整租" : "在售") + " · 核对前 " + offerDays() + " 天" : "";
 
 function offersInView(h) {
   const days = offerDays(), band = activeSaleBand();
   if (!h || (!days && band < 0)) return h;
-  const kind = rentMap() ? "rent" : "ask";
+  const kind = roomMap() ? "room" : rentMap() ? "rent" : "ask";
   const slot = kind + days + "/" + band;
   if (!offerViews.has(h)) offerViews.set(h, new Map());
   const cache = offerViews.get(h);
@@ -130,7 +132,7 @@ function offersInView(h) {
     const filtered = HomeMarket.forSaleBand(recent, band);
     if (days) {
       filtered.windowLabel = offerWindowLabel();
-      filtered.windowEnd = rentMap() ? HomeMarket.leaseAnchor(h) : h.ask?.at;
+      filtered.windowEnd = roomMap() ? h.shared?.at : rentMap() ? HomeMarket.leaseAnchor(h) : h.ask?.at;
     }
     cache.set(slot, filtered);
   }
@@ -146,7 +148,7 @@ const pairedView = () => HomeMarket.pairedScope(activeSampleScope());
 const directChoice = key => key.startsWith("observed") || HomeMarket.pairedScope(key);
 const scopeAllowsPins = () => rentMap() ? layerPrefs.estimates && !sampleFilterOn() : !directChoice(activeSampleScope()) && !["deals", "deals3", "verified"].includes(activeSampleScope());
 const listedRent = () => rentMap() && activeSampleScope().startsWith("layout");
-const activeRentalBand = () => listedRent() ? rentalSize : -1;
+const activeRentalBand = () => listedRent() && !roomMap() ? rentalSize : -1;
 const activeHomeBand = () => saleScope() ? activeSaleBand() : activeRentalBand();
 const rentalBandText = () => HomeMarket.saleAreas[activeRentalBand()] || "";
 const rentalBandSuffix = () => rentalBandText() ? " " + rentalBandText() + " " : "";
@@ -154,12 +156,13 @@ function leaseGroupInView(group) {
   const g = HomeMarket.layoutBand(group, activeRentalBand());
   return datedFilter() && !HomeMarket.hasDates(g) ? null : g;
 }
-const rentalOffer = market => HomeMarket.leaseFor(market, rentLayout, rentMap() ? activeSampleScope() : "direct", activeRentalBand());
+const rentalOffer = market => rentLayout === "room" && !roomMap() ? null :
+  HomeMarket.leaseFor(market, rentLayout, rentMap() ? activeSampleScope() : "direct", activeRentalBand());
 const monthlyQuote = market => {
   const q = rentalOffer(market);
   return !!q && q !== market?.rent;
 };
-const rentCaption = market => (market ? monthlyQuote(market) : listedRent()) ?
+const rentCaption = market => roomMap() ? "合租单间挂牌" : (market ? monthlyQuote(market) : listedRent()) ?
   RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌" : market?.rent?.largeOnly ? "大户型挂牌折算" : "整租挂牌折算";
 const homeRentEstimate = market => rentLayout !== "room" && !listedRent() && market?.rentEstimate && !monthlyQuote(market) ?
   market.rentEstimate : null;
@@ -210,6 +213,10 @@ function marketOffline() {
 function setSampleScope(value, preserveDates = false) {
   const metric = sampleMetric();
   if (!metric || !Object.hasOwn(sampleMenus[metric], value)) return;
+  if (metric === "room" && value === "auto") {
+    if (preserveDates && roomDays) value = "layout";
+    else roomDays = 0;
+  }
   if (metric === "estRent" && value === "auto" && !preserveDates) datedLeasesOnly = false;
   if (metric === "estRent" && !datedLeasesOnly) leaseDays = 0;
   if (metric === "resale" && value !== "verified") saleDays = 0;
@@ -248,10 +255,10 @@ function syncMarketScope() {
     }
     el.value = rentLayout;
   }
-  const deals = saleScope(), sizing = deals || listedRent();
+  const deals = saleScope(), sizing = deals || listedRent() && !roomMap();
   const layer = document.getElementById("layerRentalSize");
   layer.hidden = !sizing;
-  document.getElementById("sampleSize").hidden = !listedRent();
+  document.getElementById("sampleSize").hidden = !listedRent() || roomMap();
   document.getElementById("saleSizeFilter").hidden = !deals;
   if (sizing) {
     const label = deals ? saleSizeLabel() : "整租面积";
@@ -311,7 +318,7 @@ function outlineCoverage(view) {
 // source table below counts all evidence, including overlapping sources.
 function sampleMix(c, rent) {
   const priced = rent ? [
-    ["同室月租", c.datedMonthly, "total"], ["单价折算", c.monthly + c.converted - c.datedMonthly - c.undated, "offer"],
+    [roomMap() ? "单间挂牌" : "同室月租", c.datedMonthly, "total"], ["单价折算", c.monthly + c.converted - c.datedMonthly - c.undated, "offer"],
     ["未标日期", c.undated, "reference"],
   ] : [
     ["成交", c.paintedDeals, "total"], ["逐套挂牌", c.paintedOffers, "offer"],
@@ -345,7 +352,7 @@ function listingDateLines(items) {
     if (q.at > last) last = q.at;
   }
   const lines = [];
-  if (last) lines.push((rent ? "整租" : "逐套出售") + "挂牌核对日 · " + (first === last ? last : first + " 至 " + last));
+  if (last) lines.push((roomMap() ? "合租" : rent ? "整租" : "逐套出售") + "挂牌核对日 · " + (first === last ? last : first + " 至 " + last));
   if (broker) lines.push("经纪统计收录的最晚成交日 · " + broker);
   return lines;
 }
@@ -354,7 +361,7 @@ function paintSampleBreakdown(c, view, items) {
   const box = document.getElementById("sampleBreakdown");
   const raw = listedRent(), rent = rentMap(), layout = RENT_LAYOUTS[rentLayout].short;
   const byRoom = [[layout + "挂牌", c.layout], [layout + " ≥3 条", c.robustLayout], [layout + "有日期", c.datedLayout]];
-  const rows = rent ? raw ? byRoom : [
+  const rows = roomMap() ? byRoom.slice(0, 2) : rent ? raw ? byRoom : [
     ["有整租挂牌", c.rental], ["实标面积", c.sized],
     ["实标面积且 ≥3 条", c.robustSized], ["实标面积及日期", c.datedSized],
     ...(activeSampleScope() === "auto" ? byRoom : []),
@@ -368,7 +375,10 @@ function paintSampleBreakdown(c, view, items) {
       ["经纪成交统计", c.broker], ["房天下签约记录", c.contracts], ["中原成交记录", c.centanet], ["我爱我家成交", c.ijSales],
     ].filter(([, count]) => count) : []),
   ];
-  const method = rent ? raw ? rentalBandText() ?
+  const method = roomMap() ?
+    "仅统计明确为合租、有日期的单间月租。主卧、次卧等合并取中位数，房间大小和费用可能不同。" +
+    (raw ? "不含估算。" : "无单间报价时按租售比和 23㎡ 等效面积估算，标“≈”。") :
+    rent ? raw ? rentalBandText() ?
     `只比较${layout}、${rentalBandText()}的整套挂牌。含起始面积，不含上限。未标面积的报价已排除。` :
     `只比较${layout}整套月租。可按实标面积筛选，未标面积的报价只在“面积不限”显示。` :
     activeSampleScope() === "auto" ?
@@ -382,10 +392,10 @@ function paintSampleBreakdown(c, view, items) {
       "只看成交或逐套挂牌，不含小区参考价、月均价与榜单。成交和挂牌分别判断是否达到 3 条。" :
       "上方按地图当前取值计数，每个小区只计一次。综合模式优先采用至少 3 笔成交，其次是至少 3 条逐套挂牌，再参考平台价或个案。") +
     (c.contracts || c.centanet || c.ijSales ? "各渠道成交可能重合，按单个来源判断笔数，不累加。" : "");
-  const basis = !rent ? "各来源覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
-  const dates = rent && c.quoted ? `<p>当前采用 ${fmt(c.quoted)} 条整租报价，${c.unmarked ?
+  const basis = !rent ? "各来源覆盖" : roomMap() ? "合租单间覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
+  const dates = rent && c.quoted ? `<p>当前采用 ${fmt(c.quoted)} 条${roomMap() ? "单间" : "整租"}报价，${c.unmarked ?
     `其中 ${fmt(c.unmarked)} 条未标发布日期，可能已过时。` : "房源均标有日期。"}</p>` : "";
-  const priceType = rent ? "采用的整租报价" : "不同来源的单价或逐套挂牌单价";
+  const priceType = roomMap() ? "采用的单间报价" : rent ? "采用的整租报价" : "不同来源的单价或逐套挂牌单价";
   const alert = c.wide ? `<p class="priceAlertLegend"><em class="priceAlert">价差</em> ${c.wide} 个小区${priceType}相差较大，最高至少是最低的 1.5 倍。点小区核对来源、面积和日期。</p>` : "";
   const pair = c.paired && sampleMetric() === "resale" && ["auto", "direct", "observed"].includes(activeSampleScope()) ?
     `<button type="button" class="pairedShortcut" data-paired-samples>买租同看 · ${c.paired} 个小区<span>整租含日期和面积 ›</span></button>` : "";
@@ -440,7 +450,7 @@ function refreshSampleChoices(items) {
   for (const b of choices.children) {
     const key = b.dataset.homeScope;
     b.setAttribute("aria-pressed", String(tab === key));
-    if (key.startsWith("layout") && rentMap()) {
+    if (key.startsWith("layout") && metric === "estRent") {
       const label = RENT_LAYOUTS[rentLayout].short + (key === "layout" ? "月租" : " ≥3");
       if (b.textContent !== label) b.textContent = label;
     }
@@ -461,13 +471,17 @@ function refreshSampleChoices(items) {
     document.getElementById("verifiedSummary").textContent = "含平台小区参考价";
   }
   const timing = document.getElementById("leaseTime");
-  timing.hidden = metric !== "estRent" || choices.hidden;
+  timing.hidden = !rentMap() || choices.hidden;
   const c = metric && !choices.hidden ? HomeMarket.coverage(items, rentMap() ? rentLayout : "", scope, activeRentalBand()) : null;
   if (!timing.hidden) {
     document.getElementById("datedOnly").checked = datedFilter();
     const menu = document.getElementById("leaseDays");
-    menu.hidden = !datedFilter();
-    menu.value = String(leaseDays);
+    const room = roomMap();
+    timing.querySelector("label").hidden = room;
+    document.getElementById("roomDates").hidden = !room;
+    menu.hidden = !room && !datedFilter();
+    menu.setAttribute("aria-label", (room ? "合租" : "整租") + "房源标注日期范围");
+    menu.value = String(room ? roomDays : leaseDays);
     document.getElementById("dateSummary").hidden = !menu.hidden;
     const old = c.undated;
     document.getElementById("dateSummary").textContent = old ? `* ${old} 个未标日期` : "";
@@ -481,10 +495,10 @@ function refreshSampleChoices(items) {
   showParcelTally(footprints);
   if (!metric || choices.hidden) {
     summary.textContent = rentLayout === "room" ?
-      "合租单间按 23㎡ 等效面积估算，不套用整租报价。" : "此处暂无整租挂牌，有估算时可点小区核对依据。";
+      "此处暂无合租单间挂牌。标“≈”的租金按 23㎡ 等效面积估算。" : "此处暂无整租挂牌，有估算时可点小区核对依据。";
     return;
   }
-  const method = listedRent() ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "月租" :
+  const method = roomMap() ? "合租单间 · " + c.quoted + " 条" : listedRent() ? RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "月租" :
     rentMap() && scope === "auto" ? `${RENT_LAYOUTS[rentLayout].short} ${c.monthly} · 折算 ${c.converted}` :
     rentMap() ? "按 " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡ 折算" :
     pairedView() ? "成交或挂牌 ＋ 整租" :
@@ -496,7 +510,7 @@ function refreshSampleChoices(items) {
   const tally = !c.total ? (footprints?.unpriced ? "当前视野暂无统一价格，展开上方列表核对。" : "当前筛选没有可用样本") :
     allSamples ? `${c.direct} 个小区 · ${saleBandText() ? saleBandText() + " " : ""}${method}${c.small ? " · " + c.small + (pairedView() ? " 个仅 1–2 条买卖记录" : " 个仅 1–2 条") : ""}` :
     `列表样本 ${c.direct}/${c.total}${rentMap() ? " · " : "\n"}${method}`;
-  summary.textContent = busy ? "正在核对小区成交与整租报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
+  summary.textContent = busy ? "正在核对小区成交与租售报价…" : marketOffline() ? "部分小区样本加载失败，当前仅用已加载数据" : tally;
   if (!blocked && !document.getElementById("sampleBreakdown").hidden) paintSampleBreakdown(c, footprints, items);
 }
 
@@ -517,6 +531,7 @@ for (const id of ["saleDays", "leaseDays"]) {
   menu.onchange = () => {
     const days = HomeMarket.offerWindows.includes(Number(menu.value)) ? Number(menu.value) : 0;
     if (id === "saleDays") saleDays = days;
+    else if (roomMap()) roomDays = days;
     else leaseDays = days;
     setSampleScope(activeSampleScope(), true);
   };

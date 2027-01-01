@@ -376,12 +376,14 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
     info.nearbyComms.push({ name: nm, year: yr, price: Math.round(pr * sf) });
   }
 
-  const rentRe = /(?:([\d.]+)\s*㎡\s*)?(\d室\d厅)\s*(?:整租|合租)[\s\S]{0,45}?([\d,]+)\s*元\/月/g;
+  // 历史小区详情里合租、整租可能相邻。不要跨过下一个户型或出租方式取金额。
+  const rentRe = /(?:([1-9]\d{0,2}(?:\.\d{1,2})?)\s*㎡\s*)?([1-8]室\d厅)\s*整租(?:(?!\d室\d厅|合租|整租|床位|日租|短租|主卧|次卧|隔断)[\s\S]){0,45}?([\d,]+)\s*元\/月/g;
   let rtm;
   while ((rtm = rentRe.exec(plain)) && info.rentSamples.length < 3) {
     const monthly = Number(String(rtm[3]).replace(/,/g, ""));
     if (monthly >= 300 && monthly <= 250000) {
       info.rentSamples.push({
+        whole: true,
         area: rtm[1] ? Number(rtm[1]) : null,
         layout: rtm[2],
         monthly,
@@ -391,7 +393,7 @@ function parseCommunityDetailHtml(html, cityCode = "", xqId = "", scaleFactor = 
 
   // Compute empirical community rental yield if paired area/layout rent + unit price exist
   const refUnit = info.rawPrice || info.saleSamples[0]?.unitPrice;
-  const rentWithArea = info.rentSamples.find(r => r.area && r.area >= 20);
+  const rentWithArea = info.rentSamples.find(r => r.whole && r.area >= 20 && r.area <= 600);
   if (refUnit && rentWithArea) {
     const yld = ((rentWithArea.monthly * 12) / (refUnit * rentWithArea.area)) * 100;
     if (yld >= 0.4 && yld <= 9.5) info.estRentYield = Number(yld.toFixed(2));

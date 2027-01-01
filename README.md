@@ -14,9 +14,12 @@
 | [60–90 ㎡成交](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=deals&saleBand=1) | 只比较有实际面积或对应分组的成交。含 60 ㎡，不含 90 ㎡。逐套挂牌也可按面积筛选 |
 | [近 90 天出售挂牌](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=verified&days=90) | 按各小区最后核对日回看。原链接可查报价，房源可能已撤下 |
 | [60–90 ㎡ 两居整租](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=two&evidence=layout&dated=1&days=90&rentBand=1) | 有面积和日期的同室数整套月租，60 ㎡ 含、90 ㎡ 不含。多套取中位数 |
+| [明确标为合租的单间](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=room&evidence=layout) | 按每间月租比较。先看主卧、次卧和总室数，再核实房间面积、公共空间及附加费用 |
 | [买租同看](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=paired) · [各至少 3 条](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=paired3) | 同一小区的成交或逐套出售挂牌，以及实标面积和日期的整租挂牌。可按整租单价排序，两组记录可能来自不同房源 |
 
-放大后，小区价格旁的“成交”“挂牌”“参考”表示该数值的来源。列表沿用地图标签的颜色，只有 1–2 条记录的标签带虚线框。月租标明室数时显示整套报价，“折算”表示用整租单价换算，“无日期”表示房源未标日期。默认空间不够时省略角标，“标注 → 小区依据”可改为常显或隐藏。
+放大后，小区价格旁的“成交”“挂牌”“参考”表示该数值的来源。列表沿用地图标签的颜色，只有 1–2 条记录的标签带虚线框。一至四居按整套月租比较，合租按间计，“折算”表示用整租单价换算，“无日期”表示房源未标日期。默认空间不够时省略角标，“标注 → 小区依据”可改为常显或隐藏。
+
+在深圳二手价地图可按小区或街道查「2021 年二手住房参考价」，点小区查看当年的街道、表格序号和原页。官方历史参考在独立目录中展示，不影响现价、筛选或估算。
 
 我爱我家的小区页和地铁周边列表都可能收录同一套房，同一条挂牌只计一次。在售报价取页面标注日期，明确标注整租的房源取发布日。详情和导出表区分两类列表。「各城小区样本」表格下方另有租赁签约目录，按小区和室数查询、导出。未区分整租或合租的签约金额不参与整租填色。
 

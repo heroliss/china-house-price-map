@@ -701,7 +701,7 @@ function updateKPIs(filteredList, opts = {}) {
     }
     const context = timelineActive ? "折算 · " + (tlMonths[tlIndex] || "") : metricMode === "resale" ? "" : listedRent() ? rentCaption() : rentMap() ? RENT_LAYOUTS[rentLayout].short + "月租参考" : "推算";
     display((filtered ? "筛选后" : osmPartial || osmUnavailable ? "已加载" : "视野内") + " · 小区" + context + (regional ? "（含 " + fmt(regional) + " 个区域参考）" : ""),
-      [medianName, rentMap() ? "整租挂牌" : "小区样本", regional ? "估算与沿用" : "周边估算", "合计"],
+      [medianName, roomMap() ? "单间挂牌" : rentMap() ? "整租挂牌" : "小区样本", regional ? "估算与沿用" : "周边估算", "合计"],
       [fmtMedian(medianNum(nums)), fmt(nums.length - estimates), fmt(estimates), fmt(nums.length)]);
     if (!opts.skipDistBar) updateLegendDistBar(null, nums);
     return;

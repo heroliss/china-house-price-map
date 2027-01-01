@@ -369,9 +369,84 @@ test("整租区分单价折算、同户型实际挂牌和合租，详情、对�
   await ready(p, url + "&metric=estRent&evidence=layout&layout=two");
   await expect(p.locator('[data-home-scope="layout"]')).toHaveAttribute("aria-pressed", "true");
   await p.locator("#sampleLayout").selectOption("room");
-  await expect(p.locator("#sampleChoices")).toBeHidden();
-  await expect.poll(() => p.evaluate(() => directoryItems.length > 3 && directoryItems.every(s => s.estimated) &&
+  await expect(p.locator("#sampleChoices")).toBeVisible();
+  await expect.poll(() => p.evaluate(() => directoryItems.length > 3 && directoryItems.some(s => s.estimated) &&
+    directoryItems.every(s => s.estimated || s.market?.shared?.value === s.value) &&
     activeSampleScope() === "auto" && !publicMapUrl(false).searchParams.has("evidence"))).toBe(true);
+});
+
+test("合租单间按间计价，原房源、预算、对比和视野导出不混入整租", async ({ app: p }) => {
+  await ready(p, url + "&metric=estRent&layout=room&evidence=layout&rentBand=3&dated=1");
+  await expect(p.locator("#sampleLayout")).toHaveValue("room");
+  await expect(p.locator("#sampleSize")).toBeHidden();
+  await expect(p.locator("#datedOnly")).toBeHidden();
+  await expect(p.locator("#leaseDays")).toBeVisible();
+  await expect(p.locator("#sampleSummary")).toContainText("合租单间");
+  const samples = () => p.evaluate(() => directoryItems.map(s => {
+    const offer = s.market?.shared;
+    return { value: s.value, name: s.name, id: offer?.example.id, amount: offer?.value, count: offer?.count, rooms: offer?.example.rooms,
+      date: offer?.example.date, whole: s.market?.rent?.value, ok: !!offer && monthlyQuote(s.market) && !s.estimated && rentalOffer(s.market) === offer };
+  }));
+  const group = await samples();
+  expect(group.length).toBeGreaterThan(1);
+  expect(group.every(x => x.ok && x.amount === x.value)).toBe(true);
+  const rows = await exportList(p);
+  expect(rows.length).toBe(group.length);
+  for (const [i, row] of rows.entries()) {
+    const g = group[i];
+    expect(row["当前数值是否估算"]).toBe("否");
+    expect(row["月租计算依据"]).toContain("每间月租");
+    expect(row["合租单间月租中位数(元)"]).toBe(String(g.amount));
+    expect(row["合租单间条数"]).toBe(String(g.count));
+    expect(row["单间示例套内室数"]).toBe(String(g.rooms));
+    expect(row["单间示例日期"]).toBe(g.date);
+    expect(row["单间示例链接"]).toContain(g.id);
+    expect(row["示例房源链接"]).not.toContain(g.id);
+  }
+  const sample = group[0];
+  await p.locator(".localEntry").first().click();
+  const card = p.locator("#focusedCommunity");
+  await expect(card.locator(".homePrice")).toContainText("合租挂牌");
+  await expect(card.locator(".roomOffer")).toContainText("按一间房计租");
+  await expect(card.locator(".roomOffer a").first()).toHaveAttribute("href", new RegExp(sample.id));
+  const price = await card.locator(".homePrice .parcelPrice").innerText();
+  expect(Number(price.replace(/\D/g, ""))).toBe(sample.amount);
+  expect(price).not.toContain("≈");
+  await expect(card.locator(".rentCash")).toContainText((sample.amount * 4).toLocaleString("zh-CN"));
+  await p.locator("#toggleHomeCompare").click();
+  await expect.poll(() => p.evaluate(() => {
+    const h = [...homeComparisons.values()][0];
+    const rows = comparedHomeRows();
+    return !rows.some(r => r[0] === "整租原报价举例") &&
+      rows.find(t => t[0] === "合租单间挂牌")?.[1](h)[0].replace(/\D/g, "");
+  })).toBe(String(sample.value));
+});
+
+test("单间日期和室数条件独立，切换后可恢复，链接不会带入整租面积", async ({ app: p }) => {
+  await ready(p, url + "&metric=estRent&layout=two&evidence=layout&rentBand=1&dated=1&days=90");
+  await p.locator("#sampleLayout").selectOption("room");
+  const days = p.locator("#leaseDays");
+  await expect(days).toHaveValue("0");
+  await expect(p.locator('[data-home-scope="auto"]')).toHaveAttribute("aria-pressed", "true");
+  await days.selectOption("30");
+  await expect(p.locator('[data-home-scope="layout"]')).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => p.evaluate(() => directoryItems.length > 0 && directoryItems.every(s =>
+    !s.estimated && s.market?.shared && HomeMarket.inWindow(s.market.shared.first, s.market.windowEnd, 30)))).toBe(true);
+  const target = await viewLink(p);
+  expect(target).toContain("days=30");
+  expect(target).toContain("layout=room");
+  expect(target).toContain("evidence=layout");
+  expect(target).not.toContain("rentBand=");
+  await p.locator("#sampleLayout").selectOption("two");
+  await expect(days).toHaveValue("90");
+  await expect(p.locator("#sampleSize")).toHaveValue("1");
+  await ready(p, target);
+  await expect(days).toHaveValue("30");
+  await expect(p.locator("#sampleSize")).toBeHidden();
+  await choose(p, "layout3");
+  await expect.poll(() => p.evaluate(() => directoryItems.every(s => s.market?.shared?.count >= 3))).toBe(true);
+  await choose(p, "auto");
+  await expect(days).toHaveValue("0");
 });
 
 test("综合月租优先用有日期的报价，同室数原价与面积折算分别标记，日期开关不改变户型", async ({ app: p }) => {
@@ -669,11 +744,48 @@ test("江门住宅参考按原表区分步梯和电梯，导出保留江门专�
   expect(row["2025年广州参考租金(元/㎡·月)"]).toBe("");
   expect(row["2025年江门参考租金(元/㎡·月)"]).toBe("步梯楼 13 · 电梯楼 16");
   await target.click();
-  const guide = p.locator("#focusedCommunity .rentalGuide");
-  if (!(await guide.evaluate(el => el.open))) await guide.locator("summary").click();
+  const guide = p.locator('#focusedCommunity [data-market-panel="rent"]');
+  await expect(guide).toHaveJSProperty("open", true);
   await expect(guide).toContainText("2025 年 7 月 1 日");
   await expect(guide).toContainText("不参与估租");
   await expect(guide.locator("a")).toHaveAttribute("href", /3439399\.pdf#page=26$/);
+});
+
+test("深圳二手住房历史对照只查阅原表，不增加成交、挂牌或估价样本", async ({ app: p }) => {
+  await ready(p);
+  const heading = p.locator("#guideHeading");
+  await expect(heading).toContainText("2021 年二手住房参考价");
+  const before = await p.evaluate(() => directoryItems.filter(t => !t.estimated).length);
+  await heading.click();
+  const input = p.locator("#guideSearch");
+  const target = p.locator("#guideList button").filter({ hasText: "南玻花园" });
+  await input.fill("蛇口");
+  await expect(target).toContainText("68,000 元/㎡");
+  await input.fill("南玻花园");
+  await expect(p.locator("#guideList button")).toHaveCount(1);
+  const rows = await exportList(p);
+  const row = rows.find(t => t["小区"] === "南玻花园");
+  expect(row["2021年深圳二手住房参考价(元/㎡)"]).toBe("68000");
+  expect(row["二手住房参考序号"]).toBe("1801");
+  expect(row["二手住房参考原表"]).toMatch(/10193067\.pdf#page=43$/);
+  expect(await p.evaluate(() => directoryItems.filter(t => !t.estimated).length)).toBe(before);
+  await target.click();
+  const card = p.locator("#focusedCommunity");
+  const guide = card.locator(".resaleHistory");
+  await expect(guide).toHaveJSProperty("open", true);
+  await expect(guide).toContainText("未计入成交、挂牌或估算");
+  await expect(guide.locator("a").last()).toHaveAttribute("href", row["二手住房参考原表"]);
+  await card.locator("#toggleHomeCompare").click();
+  const compared = await p.evaluate(() => {
+    const home = [...homeComparisons.values()][0];
+    return comparedHomeRows().find(t => t[0] === "2021 年二手住房参考价")?.[1](home);
+  });
+  expect(compared).toEqual(["68,000 元/㎡", "历史对照 · 蛇口 · 第 43 页 · 序号 1801"]);
+  await ready(p, url + "&metric=estRent");
+  await expect(heading).toContainText("2022 年官方参考租金");
+  await heading.click();
+  await expect(input).toHaveValue("");
+  await expect(p.locator("#guideHelp")).toContainText("每平方米月租");
 });
 
 test("广州官方参考租金可按街道查阅、导出和比较，独立于在租样本及行情", async ({ app: p }) => {
@@ -701,9 +813,15 @@ test("广州官方参考租金可按街道查阅、导出和比较，独立于�
   expect(row["2025年广州参考租金(元/㎡·月)"]).toContain("电梯楼 58");
   await target.click();
   const card = p.locator("#focusedCommunity");
-  const guide = card.locator(".rentalGuide");
+  const guide = card.locator('[data-market-panel="rent"]');
   await expect(guide).toContainText("2025 年官方参考租金");
-  if (!(await guide.evaluate(el => el.open))) await guide.locator("summary").click();
+  await expect(guide).not.toContainText("合租单间");
+  if (row["合租单间条数"]) {
+    const single = card.locator('[data-market-panel="room"]');
+    await expect(single).toContainText("合租单间");
+    await expect(single).toHaveJSProperty("open", false);
+  }
+  await expect(guide).toHaveJSProperty("open", true);
   await expect(guide.locator("a")).toHaveAttribute("href", /10744919\.pdf#page=33$/);
   await card.locator("#toggleHomeCompare").click();
   const val = await p.evaluate(() => {

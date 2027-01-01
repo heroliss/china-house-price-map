@@ -102,7 +102,8 @@ function housingSummary(r, isRent) {
     const basis = xq?.estRentYield || compound?.yieldHint ? "小区样本" : r.rentYield ? "区域参考" : cityOf(r)?.rentYield ? "所在城市" : "全国城市中位数";
     cards.push({
       icon: "cash", tag: layout.label, title: `${monthlyQuote(compound?.market) ? "挂牌" : offer ? "折算" : "估算"}月租 ¥${fmt(monthlyRent)}`,
-      detail: (monthlyQuote(compound?.market) ? `按 ${offer.count} 条${layout.short}整租的月租中位数计算，面积与楼层可能不同。` :
+      detail: (offer?.kind === "room" ? `按 ${offer.count} 条合租单间的月租中位数计算，主次卧和配套费用可能不同。` :
+        monthlyQuote(compound?.market) ? `按 ${offer.count} 条${layout.short}整租的月租中位数计算，面积与楼层可能不同。` :
         offer ? `取 ${offer.count} 条整租挂牌的单价${offer.count > 1 ? "中位数" : ""} ${offer.value} 元/㎡·月，按 ${area}㎡ 折算。未限定户型。` :
         nearby ? `按 ${area}㎡ 估算，参考${rentEstimateBasis(nearby)}${nearby.samples ? "及租售比" : ""}。` :
         quote ? `按 ${quote.area}住宅月租单价与 ${area}㎡ 等效面积折算。` :
@@ -311,7 +312,10 @@ function renderBuyingAdviceUI(r) {
           name: selectedMicroCompound.name, resale: selectedMicroCompound.unitPrice, basis: parcelBasis(selectedMicroCompound),
           samplePeriod: saleDate(selectedMicroCompound), source: priceChannel(selectedMicroCompound),
           sampleCount: selectedMicroCompound.market?.[selectedMicroCompound.priceSource]?.count,
-          ...(rentalOffer(selectedMicroCompound.market) ? { wholeLease: {
+          ...(roomMap() && selectedMicroCompound.market?.shared ? { sharedRoom: {
+            medianMonthly: selectedMicroCompound.market.shared.value, count: selectedMicroCompound.market.shared.count,
+            observed: selectedMicroCompound.market.shared.at, source: leaseSources(selectedMicroCompound.market.shared),
+          } } : rentalOffer(selectedMicroCompound.market) ? { wholeLease: {
             ...(monthlyQuote(selectedMicroCompound.market) ? { bedrooms: RENT_LAYOUTS[rentLayout].short, medianMonthly: rentalOffer(selectedMicroCompound.market).value } :
               { monthlyPerSqm: rentalOffer(selectedMicroCompound.market).value }),
             count: rentalOffer(selectedMicroCompound.market).count, observed: rentalOffer(selectedMicroCompound.market).at,

@@ -1743,7 +1743,7 @@ test("全城样本分开计成交与挂牌，只在买卖合计和 ≥3 条时�
   const b = { ids: [2], name: "示例花园二期", center: [11640800, 3990000], contract: { count: 3 }, rent: { count: 3 } };
   const c = { ids: [3, 4], name: "示例花园三期", ask: { count: 1 }, trend: {} };
   const rows = [a, b, c, { board: {}, guide: {} }];
-  assert.deepEqual(evidenceTotals(rows), { deals: 2, listings: 2, observed: 3, robust: 1, leases: 1, dated: 0, signed: 0, paired: 0, paired3: 0 });
+  assert.deepEqual(evidenceTotals(rows), { deals: 2, listings: 2, observed: 3, robust: 1, leases: 1, dated: 0, shared: 0, signed: 0, paired: 0, paired3: 0 });
   assert.match(exampleView(rows, false), /^\?metric=resale&evidence=observed&lng=116/);
   assert.equal(exampleView(rows, true), "");
 });

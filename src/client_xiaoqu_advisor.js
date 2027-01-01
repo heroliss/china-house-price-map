@@ -11,6 +11,9 @@ function refreshSelectedParcel() {
   const previous = selectedMicroCompound;
   const latest = renderedCompoundsByKey.get(previous.key);
   if (!latest?.dist || latest.dist.id !== activeId || latest === previous) return;
+  // Rebuilding a parcel for a late price or geometry shard must not
+  // close the source the reader just opened or reopen one they closed.
+  latest.openPanels = previous.openPanels;
   selectedMicroCompound = latest;
   const matched = latest.matchedItem;
   if (previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
@@ -52,6 +55,16 @@ function renderFocusedCommunity(r) {
   const previous = mount.querySelector(".nearHomes");
   mount.innerHTML = (html && !loadingCommunityId ? homeCompareActions(r) : "") +
     html + provenance + rentReferenceHtml(quote) + source;
+  if (comp) {
+    const panels = comp.openPanels ??= new Map();
+    for (const el of mount.querySelectorAll("details[data-market-panel]")) {
+      const key = el.dataset.marketPanel;
+      if (panels.has(key)) el.open = panels.get(key);
+      el.ontoggle = () => {
+        if (el.isConnected && selectedMicroCompound?.openPanels === panels) panels.set(key, el.open);
+      };
+    }
+  }
   const current = mount.querySelector(".nearHomes");
   if (previous && current && previous.dataset.homeId === current.dataset.homeId) current.open = previous.open;
 }
@@ -99,15 +112,19 @@ function onTapCommunityPin(xqId, xqC = "") {
   if (found) inspectCommunityItem(targetDist, dp, found, false);
 }
 
-function onTapResidentialCompound(compKey, { signed = false } = {}) {
+function onTapResidentialCompound(compKey, { signed = false, history = false } = {}) {
   const comp = renderedCompoundsByKey.get(compKey);
   if (!comp) return;
   if (comp.publicRef && !comp.isMatched) return openEstates(comp.publicRef.key, comp.publicRef);
-  if (!comp.dist || (!homeHasPrice(comp) && !comp.market?.program && !comp.market?.usage && !comp.market?.village && !comp.market?.layouts && !comp.market?.rent && !comp.market?.guide && !comp.market?.ijRents)) {
+  const h = comp.market;
+  const notes = h && (h.program || h.usage || h.village || h.layouts || h.rent || h.shared || h.guide || h.saleGuide || h.ijRents);
+  if (!comp.dist || (!homeHasPrice(comp) && !notes)) {
     inspectMapFeature({ ...comp, layer: "land" });
     return;
   }
-  comp.revealSigned = signed;
+  comp.openPanels = new Map();
+  if (signed) comp.openPanels.set("signed", true);
+  if (history) comp.openPanels.set(rentMap() ? "rent" : "resale", true);
   const r = comp.dist;
   if (!r) return;
   if (comp.plateIdx >= 0 && typeof selectStreetPlate === "function") {
@@ -282,11 +299,11 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
   if (isLease) {
     const layout = RENT_LAYOUTS[rentLayout];
     amount = monthlyForHome(price, r, yieldRate, m);
-    tag = !offer ? "月租估算" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
+    tag = !offer ? "月租估算" : roomMap() ? "合租挂牌" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
     if (offer) {
       const n = offer.count;
-      const type = monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
-      const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
+      const type = roomMap() ? "单间" : monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
+      const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : roomMap() ? offer.example.room + "报价" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
       note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
     } else if (homeRentEstimate(m)) {
       note = `${layout.short} · ${layout.eqSqm}㎡ · 估算 · ${rentEstimateBasis(m.rentEstimate)}`;
@@ -382,9 +399,9 @@ function renderCommunitySpecCardHtml(xq, platePrice, comp) {
     const s = xq.saleSamples[0];
     sampleParts.push(`在售样本：${s.layout} ${s.area}㎡ 约 ${s.totalWan}万`);
   }
-  if (xq.rentSamples?.length) {
+  if (!roomMap() && xq.rentSamples?.length) {
     const rt = xq.rentSamples[0];
-    sampleParts.push(`整租参考：${rt.layout} ¥${fmt(rt.monthly)}/月` + (xq.estRentYield ? `（样本租售比 ${xq.estRentYield}%）` : ""));
+    sampleParts.push(`${rt.whole ? "整租参考" : "出租示例（租法未核）"} · ${escapeHtml(rt.layout)} ¥${fmt(rt.monthly)}/月` + (rt.whole && xq.estRentYield ? `（样本租售比 ${xq.estRentYield}%）` : ""));
   }
 
   let dealsHtml = "";
