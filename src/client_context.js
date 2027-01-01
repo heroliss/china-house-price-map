@@ -100,7 +100,7 @@ function renderContextView() {
   const back = layerPrefs.backdrop && !coverageOn() && scoutGroup !== "none";
   const homes = contextHomesEnabled();
   const buildings = homes && (state.scale >= 460 || coverageOn());
-  const signature = [contextView.key, back, homes, buildings, scoutGroup, scoutKind].join("|");
+  const signature = [contextView.key, back, homes, buildings, scoutCategoryKey(), scoutKind].join("|");
   const vb = visibleContentBounds();
   if (contextDraw?.signature === signature && vb.minX >= contextDraw.minX && vb.maxX <= contextDraw.maxX &&
       vb.minY >= contextDraw.minY && vb.maxY <= contextDraw.maxY) return;

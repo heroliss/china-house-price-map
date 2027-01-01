@@ -151,7 +151,8 @@ function comparedLease(home) {
   if (userIntent === "rent") {
     if (rentLayout === "room") return null;
     if (listedRent()) return comparedLayout(home);
-    return HomeMarket.leaseFor({ layouts: home.layouts, rent: home.offers }, rentLayout, activeSampleScope());
+    const market = { layouts: home.layouts, rent: home.offers };
+    return heldRentalArea(market) ? home.offers : HomeMarket.leaseFor(market, rentLayout, activeSampleScope());
   }
   return home.offers || (home.layouts && Object.values(home.layouts)[0]);
 }
@@ -224,7 +225,12 @@ function comparedHomeRows() {
   if (!roomMap() && homes.some(h => h.offers || (!h.usage && !h.manual && h.price && h.yieldRate))) {
     rows.push([area + "㎡ 月租", h => {
       if (h.offers && !(userIntent === "rent" && rentLayout === "room")) {
-        return [quote(HomeMarket.monthly(h.offers, area)), h.offers.count + " 条整租折算 · " + leaseDateLabel(h.offers)];
+        const remote = HomeMarket.remoteLeaseArea(h.offers, area);
+        if (remote && !(rentMap() && ["direct", "multi"].includes(activeSampleScope()))) {
+          return ["—", "整租样本 " + areaRangeText(remote) + " · 暂不折算"];
+        }
+        const basis = [h.offers.count + " 条整租折算", remote && "面积差大", leaseDateLabel(h.offers), singleLeaseBasis(h.offers)];
+        return [quote(HomeMarket.monthly(h.offers, area)), basis.filter(Boolean).join(" · ")];
       }
       if (h.rentEstimate && rentLayout !== "room") {
         return [quote(HomeMarket.monthly(h.rentEstimate, area)), "估算 · " + rentEstimateBasis(h.rentEstimate)];

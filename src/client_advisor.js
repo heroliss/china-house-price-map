@@ -86,7 +86,8 @@ function housingSummary(r, isRent) {
   const offer = rentalOffer(compound?.market);
   if (!targetPrice && !(isRent && offer)) return null;
   const estimated = isRent ? !offer : compound ? !compound.isMatched : !xq?.price && !plate?.p && isInherited(r);
-  const verdict = isRent ? (offer ? rentCaption(compound?.market) : "租金推算") :
+  const held = isRent && heldRentalArea(compound?.market);
+  const verdict = held ? "暂不折算" : isRent ? (offer ? rentCaption(compound?.market) : "租金推算") :
     compound ? parcelBasis(compound) : estimated ? "估算参考" : "平台参考";
   const verdictCls = estimated ? "levelBadge inherited" : "levelBadge district";
   const cards = [];
@@ -96,7 +97,9 @@ function housingSummary(r, isRent) {
   const monthlyRent = monthlyForHome(targetPrice, r, annualYield, compound?.market);
   const monthlyPayment = Math.round(calcMonthlyPayment(targetPrice * area * (1 - calcDown), calcRate, 30));
   const assumptions = `首付 ${Math.round(calcDown * 100)}%，年利率 ${calcRate}%，30 年等额本息。未计税费及其他持有成本。`;
-  if (isRent && monthlyRent) {
+  if (held) {
+    cards.push({ icon: "cash", tag: layout.label, title: "面积差大，暂不折算", detail: areaHoldText(held) });
+  } else if (isRent && monthlyRent) {
     const nearby = homeRentEstimate(compound?.market);
     const quote = !xq?.estRentYield && !compound?.yieldHint && r.stat?.lease;
     const basis = xq?.estRentYield || compound?.yieldHint ? "小区样本" : r.rentYield ? "区域参考" : cityOf(r)?.rentYield ? "所在城市" : "全国城市中位数";

@@ -287,6 +287,13 @@ test("挂牌去重及异常过滤，分开按面积和按户型统计，不以�
   assert.deepEqual([rent.count, rent.value, layouts.two.count, layouts.two.value, layouts.one.value], [3, 100, 2, 5000, 4200]);
   assert.deepEqual(Market.layoutAreas(layouts.two), { count: 2, min: 50, median: 55, max: 60 });
   assert.deepEqual(Market.layoutAreas(layouts.one), { count: 1, min: 35, median: 35, max: 35 });
+  assert.deepEqual(Market.layoutAreas(rent), { count: 3, min: 35, median: 50, max: 60 });
+  assert.equal(Market.remoteLeaseArea(rent, 65), null);
+  assert.equal(Market.remoteLeaseArea(rent, 120), null);
+  assert.equal(Market.remoteLeaseArea(rent, 121)?.max, 60);
+  assert.equal(Market.remoteLeaseArea(rent, 17)?.min, 35);
+  assert.equal(Market.remoteLeaseArea({ ...rent, areas: undefined }, 155), null);
+  assert.equal(Market.remoteLeaseArea(layouts.one, 95)?.max, 35);
   assert.equal(Market.monthly(rent, 65), 6500);
   assert.equal(Market.monthly(null, 65), null);
   assert.equal(summarize([lease(1, 3200, 40), lease(2, 24600, 60)], true), null);
@@ -306,6 +313,37 @@ test("一室与同小区相近面积整套租金冲突时暂缓，正常报价�
   assert.equal(summarizeLeases([low, lease(5, 1500, 60)]).rent, null);
   assert.equal(summarizeLeases([b, lease(6, 3400, 88, 1)]).layouts.one.value, 3400);
   assert.equal(summarizeLeases([lease(7, 1000, 80, 1), lease(8, 1100, 82)]).layouts.one.value, 1000);
+});
+
+test("同区分期只生成原名查价入口，不合并样本或定位，街道、跨区和短名不提示", () => {
+  const { nameLinks } = require("../scripts/lib/name-links");
+  const home = (name, sk = "甲|东") => Object.freeze({ name, sk });
+  const total = home("青山·家园"), step = home("大海公馆一期"), other = home("大海公馆二期");
+  const records = Object.freeze([total, step, other, home("玉园"), home("示例街"), home("青山路"), home("海岸公寓")]);
+  const list = [home("青山家园（一期）"), home("青山家园北区"), home("青山家园南区", "甲|西"),
+    home("青山家园北区"), home("大海公馆"), home("大海公馆(三期)"), home("示例街西区"), home("青山路东区"),
+    home("玉园一期"), { ...home("海岸公寓A区"), ids: [1] }];
+  const related = nameLinks(records, list);
+  assert.equal(related.size, 3);
+  assert.deepEqual(related.get(total), ["青山家园北区", "青山家园（一期）"]);
+  assert.deepEqual(related.get(step), ["大海公馆"]);
+  assert.deepEqual(related.get(other), ["大海公馆"]);
+});
+
+test("整租综合视图尊重原户型和整组面积范围，明确选择折算时仍可计算", () => {
+  const tiny = summarizeLeases([lease(1, 1800, 15, 1)]);
+  assert.equal(Market.leaseFor(tiny, "two"), null);
+  assert.equal(Market.leaseFor(tiny, "one").value, 1800);
+  assert.equal(Market.leaseFor(tiny, "two", "direct"), tiny.rent);
+  assert.equal(Market.monthly(Market.leaseFor(tiny, "two", "direct"), 65), 7800);
+  const large = summarizeLeases([lease(1, 13800, 138, 4), lease(2, 14600, 146, 4)]);
+  assert.equal(Market.leaseFor(large, "two"), null);
+  assert.equal(Market.leaseFor(large, "three"), large.rent);
+  assert.equal(Market.leaseFor(large, "four").value, 14200);
+  const mixed = summarizeLeases([lease(1, 13800, 138, 4), lease(2, 9500, 95, 3)]);
+  assert.equal(Market.leaseFor(mixed, "two"), mixed.rent);
+  const previous = { ...large.rent, areas: undefined };
+  assert.equal(Market.leaseFor({ rent: previous }, "two"), previous);
 });
 
 test("仅五室以上的挂牌保留原价，只作大户型折算，不参与邻近小区的普通整租估算", () => {

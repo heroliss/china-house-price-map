@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { nameLinks } = require("./name-links");
 const fs = require("node:fs");
 const { BUILTIN_CITY_CODES } = require("./cities");
 const HomeMarket = require("../../src/market_math");
@@ -37,7 +38,7 @@ function assertPublicFields(doc) {
   only(doc.period, "start end last");
   only(doc.qPeriod, "start end last districts");
   for (const h of doc.homes) {
-    only(h, "name sk ids center xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased held");
+    only(h, "name sk ids center xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend recent village program usage partSales unphased held otherNames");
     if (h.held !== undefined) {
       assert.ok(!h.ids && HomeMarket.priceHolds(h.held), "价格暂缓说明仅限查价补充目录");
       only(h.held, Object.keys(HomeMarket.holdCategories).join(" "));
@@ -83,7 +84,7 @@ function assertPublicFields(doc) {
       for (const b of view.ask?.bands || []) only(b, "band " + ask);
       for (const q of [view.ask, ...(view.ask?.bands || [])]) only(q?.example, "area rooms amount date total");
       for (const q of [view.rent, ...leaseGroups(view)]) {
-        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang example first last" + (q === view.rent ? " largeOnly" : " areas low band bands"));
+        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang example first last" + (q === view.rent ? " largeOnly areas" : " areas low band bands"));
         if (q?.agency) assert.ok(Number.isInteger(q.byStation), "缺少地铁周边整租的来源条数");
         only(q?.areas, "count min median max");
         for (const x of [q?.example, q?.low]) only(x, "amount area rooms source id date gPage detailAt");
@@ -152,6 +153,10 @@ function verifyHomeMarkets(root, json, osm) {
     assert.ok(HomeMarket.validLookup(supplement, code, city, doc.lookup) &&
       doc.lookup === linkedToken(supplement), city + " 行情和查价目录的批次不一致");
     assertPublicFields(supplement);
+    const related = nameLinks(doc.homes, supplement.homes);
+    for (const h of doc.homes) {
+      assert.deepEqual(h.otherNames, related.get(h), city + " 查价入口与同区目录不符 " + h.name);
+    }
     for (const field of ["period", "qPeriod", "osm"]) assert.deepEqual(supplement[field], doc[field], "参考期不一致");
     const records = new Map(), serials = new Set(), lookup = new Map();
     const addresses = agencyAddresses(code);

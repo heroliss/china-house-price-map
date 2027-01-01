@@ -54,7 +54,7 @@ function pngScoutKey(w, clone) {
   const nearby = sharedScout();
   if (!nearby || scoutGroup === "none" || lineKind(scoutKind)) return null;
   const present = new Set([...clone.querySelectorAll(".microPoiNode")].map(node => node.dataset.kind));
-  const types = Object.entries(osmCatalog).filter(([k, st]) => present.has(k) && st.group === scoutGroup);
+  const types = scoutOptions().filter(([k]) => present.has(k));
   if (!types.length) return null;
   const columns = Math.min(types.length, Math.max(1, Math.floor((w - 20) / 93)));
   return { items: types.map(([, st]) => st), columns, rows: Math.ceil(types.length / columns) };

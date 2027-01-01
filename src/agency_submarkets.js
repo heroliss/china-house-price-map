@@ -2,7 +2,7 @@
 // 用于成交归属和地铁周边挂牌区位复核。同名板块不得跨城或跨区套用。
 const AgencySaleAreas = [
   ["bj", "东城", "dongchengqu", "东四", "dongsi", "leaseds"],
-  ["bj", "东城", "dongchengqu", "东花市", "donghuashi"],
+  ["bj", "东城", "dongchengqu", "东花市", "donghuashi", "leaseds"],
   ["bj", "东城", "dongchengqu", "崇文门", "chongwenmen", "leaseds"],
   ["bj", "丰台", "fengtaiqu", "七里庄", "qilizhuang"],
   ["bj", "丰台", "fengtaiqu", "丰台其它", "fengtaiqita", "leaseds"],
@@ -444,7 +444,7 @@ const AgencySaleAreas = [
   ["wuxi", "惠山", "huishanqu", "惠山新城", "huishanxincheng", "leaseds"],
   ["wuxi", "惠山", "huishanqu", "钱桥", "qianqiao"],
   ["wuxi", "惠山", "huishanqu", "长安", "changan"],
-  ["wuxi", "新吴", "xinwuqu", "旺庄", "wangzhuang"],
+  ["wuxi", "新吴", "xinwuqu", "旺庄", "wangzhuang", "leaseds"],
   ["wuxi", "新吴", "xinwuqu", "梅村", "meicun", "leaseds"],
   ["wuxi", "新吴", "xinwuqu", "江溪", "jiangxi", "leaseds"],
   ["wuxi", "新吴", "xinwuqu", "长江路", "changjianglu", "leaseds"],

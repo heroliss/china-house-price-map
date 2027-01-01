@@ -399,6 +399,11 @@ function initHomeLookup() {
   lookup("Period").add(new Option(HomeMarket.saleQuarter.label, HomeMarket.saleQuarter.key));
   document.addEventListener("click", e => {
     if (e.target.closest("[data-lookup]")) openHomeLookup();
+    const other = e.target.closest("a[data-other-home]");
+    if (other && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && !e.button) {
+      e.preventDefault();
+      openHomeLookup(new URLSearchParams(other.search));
+    }
   });
   bookDialog.onclose = () => {
     if (bookDialog.open) return;

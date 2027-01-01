@@ -17,13 +17,19 @@
   .presetBar select { max-width: 113px; }
   .navBreadcrumb { max-width: 240px; }
 }
+/* A desktop sidebar can leave less space than a phone in landscape. */
+@container (max-width: 760px) {
+  #scaleBadge { flex-direction: column; gap: 3px; border-radius: 9px; padding: 4px 6px; text-align: center; }
+  #scaleStatus { border: 0; padding: 0; line-height: 1.35; overflow-wrap: anywhere; }
+}
 @container (max-width: 670px) {
   .toolbar .btnTxt, .toolSep { display: none; }
   .toolbar { gap: 1px; }
   .toolbar .toolBtn { min-width: 31px; }
   .legend { width: min(355px, calc(100% - 140px)); }
   .navBreadcrumb { max-width: 120px; }
-  .scaleBadge { max-width: 110px; text-align: center; }
+  .scaleBadge { max-width: 120px; font-size: 10.5px; text-align: center; }
+  #scaleStatus { text-wrap: balance; }
 }
 @media (max-width: 900px) {
   :root { --shell-h: clamp(410px, 66dvh, 720px); }

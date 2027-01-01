@@ -78,18 +78,25 @@ function sourceCounts(rows) {
   return { ...counts, ...datesOf(rows) };
 }
 
+// Count areas from the retained sample itself, after date, duplication
+// and spread checks. A single quote carries its own area on the example.
+function leaseAreas(group) {
+  if (group.length < 2) return {};
+  const areas = group.map(t => t.area).filter(Number.isFinite).sort((a, b) => a - b);
+  return areas.length ? { areas: {
+    count: areas.length, min: areas[0], median: median(areas), max: areas.at(-1),
+  } } : {};
+}
+
 // Sorted whole-home totals, without replacing absent floor areas by an
 // equivalent area. Single-area groups can reuse the original object.
 function monthlyGroup(group) {
   const value = median(group.map(t => t.amount));
   const example = group[Math.floor((group.length - 1) / 2)];
-  const areas = group.map(t => t.area).filter(Number.isFinite).sort((a, b) => a - b);
   return {
     value: Math.round(value), count: group.length, min: group[0].amount, max: group.at(-1).amount,
     ...sourceCounts(group), ...observedRange(group),
-    ...(areas.length && group.length > 1 ? { areas: {
-      count: areas.length, min: areas[0], median: median(areas), max: areas.at(-1),
-    } } : {}),
+    ...leaseAreas(group),
     example: rentExample(example),
     ...(group[0].amount < example.amount ? { low: rentExample(group[0]) } : {}),
   };
@@ -189,7 +196,7 @@ function summaryOf(clean, rental, split = true) {
   };
   if (rental) {
     const example = clean.reduce((a, b) => Math.abs(a.unit - mid) <= Math.abs(b.unit - mid) ? a : b);
-    Object.assign(result, sourceCounts(clean));
+    Object.assign(result, sourceCounts(clean), leaseAreas(clean));
     result.example = rentExample(example);
     if (clean.every(t => t.rooms > layoutKeys.length)) result.largeOnly = true;
   } else if (clean.every(t => t.date)) {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Offline, opt-in after review. The raw inputs stay outside the published site.
 const fs = require("node:fs");
+const { nameLinks } = require("./lib/name-links");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { PROVINCES, loadChinaFeatures } = require("../src/china_map_shared");
@@ -173,7 +174,12 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const reviewed = path.join(folder, "fang", code + ".json");
   const updates = path.join(folder, "review", "fang", code + ".json");
   const base = fs.existsSync(reviewed) ? readJson(reviewed) : [];
-  const fang = fs.existsSync(updates) ? refreshFang(code, base, readJson(updates)) : base;
+  const refreshed = fs.existsSync(updates) ? refreshFang(code, base, readJson(updates)) : base;
+  // 龙城新苑这条 35㎡ 大单间在发布前复核时已跳回租房首页。小区资料没有列出
+  // 这个面积段的户型，暂时无法排除分隔出租。保留独立核对过的其他整租。
+  // https://m.fang.com/zf/sz/3_512225279.html
+  // https://m.fang.com/xiaoqu/strategy/sz/2810171295.html
+  const fang = code === "sz" ? refreshed.filter(t => t.kind !== "zf" || t.id !== "3_512225279") : refreshed;
   const kfang = path.join(folder, "kfang-sales", code + ".json");
   function rentals(section) {
     const original = path.join(folder, section, code + ".json");
@@ -367,12 +373,13 @@ function importMarkets(folder, output, codes) {
     const homes = linkMarket(located.get(city), projection.scale, { ...data, notices });
     const doc = { schema: 1, code, city, osm: date, ...(data.period ? { period: data.period } : {}),
       ...(data.quarter ? { qPeriod: data.quarter.period } : {}), ...(notices.length ? { notices } : {}), homes };
-    assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
     assert.ok(homes.every(h => [h.deal, h.qDeal].every(d => !d || normalizeCommName(h.name) === normalizeCommName(d.name) ||
       data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0])), "小区名称冲突");
     const lookup = { schema: 1, code, city, osm: date, ...doc.period && { period: doc.period },
       ...doc.qPeriod && { qPeriod: doc.qPeriod }, homes: lookupRows(city, data, lookupReview.get(city)) };
+    for (const [row, names] of nameLinks(homes, lookup.homes)) row.otherNames = names;
     doc.lookup = lookup.token = linkedToken(lookup);
+    assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
     assert.ok(HomeMarket.validLookup(lookup, code, city, doc.lookup), city + " 查价补充分片无效");
     const file = path.join(output, code + ".json");
     const child = path.join(extra, code + ".json");

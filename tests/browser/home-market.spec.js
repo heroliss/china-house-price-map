@@ -1,4 +1,4 @@
-/* globals offerDays, listedRent, currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
+/* globals wgs84ToGcj02Coord, offerDays, listedRent, currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
    osmSearchHits, marketCache, marketPending, cityShardLoading, directoryItems, visibleParcels,
    renderedCompoundsByKey, housingSummary, selectedMicroCompound, activeSampleScope, marketOffline, rentLayout, homeComparisons,
    exportMapPng, pngCoverageKey, setCommuteMode, setCommuteAnchorLonLat, XMLSerializer, CanvasRenderingContext2D, comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document, getComputedStyle */
@@ -235,6 +235,9 @@ test("买租同看按整租单价排序，双边各三条与详情、导出、�
   expect(link).toContain("evidence=paired3");
   const rows = await exportList(p);
   expect(rows).toHaveLength(expected[1]);
+  expect(rows.every(r => Number(r["单价样本最小面积(㎡)"]) >= 15 &&
+    Number(r["单价样本最小面积(㎡)"]) <= Number(r["单价样本面积中位数(㎡)"]) &&
+    Number(r["单价样本面积中位数(㎡)"]) <= Number(r["单价样本最大面积(㎡)"]))).toBe(true);
   expect(rows.every(r => Number(r["二手样本数"]) >= 3 && Number(r["整租挂牌条数"]) >= 3 &&
     Number(r["整租中位单价(元/㎡·月)"]) > 0 && r["当前数值是否估算"] === "否" && r["示例房源日期"])).toBe(true);
   await ready(p, link);
@@ -493,8 +496,11 @@ test("综合月租优先用有日期的报价，同室数原价与面积折算�
     const rows = directoryItems.filter(s => !s.estimated);
     const dated = q => !!q?.example?.date;
     const layout = s => !!s.market?.layouts?.two && (dated(s.market.layouts.two) || !dated(s.market.rent));
+    const view = visibleParcels();
+    const remote = s => s.market?.rent && !layout(s) && !!HomeMarket.remoteLeaseArea(s.market.rent, 65);
     return {
-      total: directoryItems.length, count: rows.length,
+      total: directoryItems.length, count: rows.length, outlines: view.outlines,
+      held: view.unpricedList.filter(remote).length, leaked: directoryItems.filter(remote).length,
       raw: rows.filter(layout).length, recent: rows.filter(s => dated(s.market?.layouts?.two) || dated(s.market?.rent)).length,
       bad: rows.filter(s => {
         const raw = layout(s);
@@ -503,8 +509,12 @@ test("综合月租优先用有日期的报价，同室数原价与面积折算�
       }).length,
     };
   });
-  await expect.poll(async () => (await tally()).total).toBeGreaterThan(300);
   const a = await tally();
+  // Count withheld area mismatches as visible outlines, never as estimates.
+  expect(a.outlines).toBeGreaterThan(300);
+  expect(a.held).toBeGreaterThan(0);
+  expect(a.leaked).toBe(0);
+  expect(a.total + a.held).toBeGreaterThan(300);
   expect(a.bad).toBe(0);
   expect(a.raw).toBeGreaterThan(60);
   expect(a.count).toBeGreaterThan(a.raw);
@@ -2075,4 +2085,34 @@ test("季度成交在小区详情单独展示，不能用全时段笔数或冒�
   await expect(card.locator(".offerWindow").first()).toContainText(saleQuarter.label);
   await expect(card.locator(".quarterInfo")).toHaveCount(0);
   expect(await p.evaluate(() => selectedMicroCompound.market.deal.count)).toBe(home.qDeal.count);
+});
+
+test("整租折算显示原房源，切换真实同室数月租或多条样本后不混入个案", async ({ page: p }) => {
+  const { homes } = require("../../data/home-markets/sz.json");
+  const find = testHome => homes.find(h => h.sk === "深圳|南山" && h.ids.length === 1 && h.center && testHome(h));
+  const single = find(h => h.rent?.count === 1 && h.rent.last && h.rent.example.rooms === 1 && h.layouts?.one?.count === 1 && !h.layouts.two && h.rent.example.area < 32.5);
+  const several = find(h => h.rent?.count >= 3 && h.rent.last);
+  await ready(p);
+  const centers = await p.evaluate(homes => homes.map(h => wgs84ToGcj02Coord(h[0] / 1e5, h[1] / 1e5)), [single.center, several.center]);
+  const view = (h, layout, scope) => {
+    const [lon, lat] = centers[h === single ? 0 : 1];
+    return `/?lng=${lon}&lat=${lat}&z=1450&region=深圳市%7C南山区&osm=${h.ids[0]}&metric=estRent&layout=${layout}&evidence=${scope}`;
+  };
+  const basis = p.locator(".homePrice .singleLeaseBasis").first();
+  const x = single.rent.example;
+  await ready(p, view(single, "two", "auto"));
+  await expect(p.locator(".homePrice .parcelPrice").first()).toHaveText("暂不折算");
+  await expect(p.locator(".homePrice").first()).toContainText("面积 65㎡");
+  await expect(p.locator(".rentCash")).toHaveCount(0);
+  await expect(basis).toContainText(`¥${x.amount.toLocaleString("zh-CN")}/月`);
+  await ready(p, view(single, "two", "direct"));
+  await expect(p.locator(".homePrice").first()).toContainText("面积差大");
+  await expect(basis).toContainText(`原挂牌 · 1 室 ${x.area}㎡ · ¥${x.amount.toLocaleString("zh-CN")}/月`);
+  await expect(p.locator(".homePrice").first()).toContainText("按 65㎡ 折算");
+  await ready(p, view(single, "one", "layout"));
+  await expect(basis).toHaveCount(0);
+  await expect(p.locator(".homePrice").first()).toContainText(`${x.area}㎡ 整套报价`);
+  await ready(p, view(several, "two", "direct"));
+  await expect(basis).toHaveCount(0);
+  await expect(p.locator(".homePrice").first()).toContainText("按 65㎡ 折算");
 });

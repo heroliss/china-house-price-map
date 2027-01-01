@@ -131,7 +131,7 @@ test("整租更新日前的路口或地标须与本小区地址逐字一致，�
 
 test("房天下整租核对标题中的分期和面积，不能拿冲突面积计算单价", () => {
   const labelled = wording => rent.replace("_整租5120", "_" + wording + "整租5120");
-  for (const word of ["示例花园 二期", "示例花园（北区）", "精装修105平米", "顶层70.50㎡", "朝东77 平方米"]) {
+  for (const word of ["示例花园 二期", "示例花园（北区）", "示例花园小区一期", "示例花园 小区（ 南区）", "精装修105平米", "顶层70.50㎡", "朝东77 平方米"]) {
     assert.throws(() => check(lease, labelled(word)));
   }
   assert.equal(check(lease, labelled("精装65.45㎡")).out.get("fang/sz.json")[0].area, 65);

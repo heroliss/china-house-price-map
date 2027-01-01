@@ -169,7 +169,28 @@ const monthlyQuote = market => {
 };
 const rentCaption = market => roomMap() ? "合租单间挂牌" : (market ? monthlyQuote(market) : listedRent()) ?
   RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌" : market?.rent?.largeOnly ? "大户型挂牌折算" : "整租挂牌折算";
-const homeRentEstimate = market => rentLayout !== "room" && !listedRent() && market?.rentEstimate && !monthlyQuote(market) ?
+// Only the single observation used to calculate the unit rent can be
+// described as the original quote. A median's example can be a different flat.
+function singleLeaseBasis(group) {
+  const x = group?.count === 1 && group.example;
+  if (!x || !(x.rooms > 0 && x.area > 0 && x.amount > 0)) return "";
+  return `原挂牌 · ${x.rooms} 室 ${x.area}㎡ · ¥${fmt(x.amount)}/月`;
+}
+function heldRentalArea(market) {
+  if (!market?.rent || !rentMap() || roomMap() || activeSampleScope() !== "auto" || rentalOffer(market)) return null;
+  return HomeMarket.remoteLeaseArea(market.rent, HomeMarket.leaseSizes[rentLayout]);
+}
+
+function areaRangeText(a) {
+  const num = n => Number(n.toFixed(2));
+  return (a.min === a.max ? num(a.min) : num(a.min) + "–" + num(a.max)) + "㎡";
+}
+
+function areaHoldText(range, layout = rentLayout) {
+  return `整租样本 ${areaRangeText(range)}，与${RENT_LAYOUTS[layout].short}参考面积 ${HomeMarket.leaseSizes[layout]}㎡ 相差过大。综合视图保留原价，暂不折算。`;
+}
+
+const homeRentEstimate = market => rentLayout !== "room" && !listedRent() && market?.rentEstimate && !monthlyQuote(market) && !heldRentalArea(market) ?
   market.rentEstimate : null;
 function rentEstimateBasis(t) {
   if (!t.samples) return "区级月报与租售比";
@@ -178,7 +199,7 @@ function rentEstimateBasis(t) {
 }
 const homeIsSample = c => rentMap() ? !!rentalOffer(c.market) : !!c.isMatched;
 const homeIsRegional = c => !homeIsSample(c) && !!c.regional && !(rentMap() && homeRentEstimate(c.market)?.samples);
-const noHomeRentEstimate = market => market?.usage || market?.noRentEstimate;
+const noHomeRentEstimate = market => market?.usage || market?.noRentEstimate || !!heldRentalArea(market);
 const homeHasPrice = c => rentMap() ?
   !!rentalOffer(c.market) || (c.unitPrice > 0 && !noHomeRentEstimate(c.market)) : c.unitPrice > 0;
 function monthlyForHome(price, dist, yieldHint, market) {
@@ -332,13 +353,15 @@ function outlineCoverage(view) {
   const ratio = Math.round(100 * samples / outlines);
   const estimated = outlines - samples - unpriced;
   const why = withheld ? "含 " + withheld + " 处单栋、宿舍、专项住房、混合用途或城中村等，缺少适用价格时只显示轮廓。" : "";
+  const remote = rentMap() ? view.unpricedList?.filter(c => heldRentalArea(c.market)).length : 0;
+  const size = remote ? `其中 ${remote} 处的面积不适合折算，仍可在“待核对”中查看原报价。` : "";
   const duplicates = view.repeatedSamples || [];
   const names = [...new Set(duplicates.filter(Boolean))];
   const where = names.length ? "（" + names.slice(0, 3).map(escapeHtml).join("、") + (names.length > 3 ? "等" : "") + "）" : "";
   const note = duplicates.length ? `<p>同一小区跨多个地块。列表已去掉 ${duplicates.length} 处重复样本${where}，地图保留所有轮廓。</p>` : "";
   return `<div class="outlineStats">
     <b>视野住宅轮廓 · ${outlines} 处</b>
-    <p>${samples} 处有样本（${ratio}%），${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${why}</p>
+    <p>${samples} 处有样本（${ratio}%），${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${size}${why}</p>
     <p>按地块代表点统计轮廓。列表略去暂无价格的地块，按小区去重，也可能包含仅有坐标的样本。</p>${note}
   </div>`;
 }
@@ -411,8 +434,8 @@ function paintSampleBreakdown(c, view, items) {
     `只比较${layout}、${rentalBandText()}的整套挂牌。含起始面积，不含上限。未标面积的报价已排除。` :
     `只比较${layout}整套月租。可按实标面积筛选，未标面积的报价只在“面积不限”显示。` :
     activeSampleScope() === "auto" ?
-      `优先选有日期的报价，再优先用${layout}整套月租。只知道单价时按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算，标“≈”。` :
-      `整租单价按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算。选“${layout}月租”可直接看同室数挂牌。` :
+      `优先选有日期的报价，再优先用${layout}整套月租。其余按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算，标“≈”。若目标面积超过样本最大面积的两倍或不到最小面积的一半，保留原报价，暂不折算。` :
+      `整租单价按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算。包含面积相差较大的样本。选“同室数”可看整套原报价。` :
     (quarterActive() ?
       `仅统计 ${HomeMarket.saleQuarter.start} 至 ${HomeMarket.saleQuarter.end} 的成交${saleBandText() ? "，限 " + saleBandText() : ""}。逐笔记录按签约日期筛选。${brokerQuarterScope || "深圳经纪统计使用该季度的独立汇总。"}各渠道可能只覆盖部分日期，挂牌和租金另列。` :
       saleBandText() ?

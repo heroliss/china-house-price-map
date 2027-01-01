@@ -9,7 +9,8 @@ function unpricedEntry(c) {
   const other = [];
   if (h?.partSales) other.push("分期成交 " + h.partSales.length + " 组");
   else if (h?.program || h?.usage) other.push(h?.program?.kind || h.usage.kind);
-  if (h?.rent || h?.layouts) other.push("有整租");
+  if (heldRentalArea(h)) other.push("面积差大 · 看原价");
+  else if (h?.rent || h?.layouts) other.push("有整租");
   if (h?.shared) other.push("有合租");
   if (h?.ijRents) other.push("有签约");
   if (rentMap() && c.isMatched) other.push("有售价");

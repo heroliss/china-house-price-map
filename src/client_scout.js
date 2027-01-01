@@ -7,7 +7,7 @@ let scoutGroup = "all", scoutKind = "", scoutResults = [], inspectedFeature = nu
 let scoutByType = true;
 function scoutIncludes(kind) {
   const group = osmCatalog[kind]?.group;
-  return group && (scoutGroup === "all" || group === scoutGroup) && (!scoutKind || kind === scoutKind);
+  return group && (scoutGroup === "mix" ? mixedKinds.has(kind) : scoutGroup === "all" || group === scoutGroup) && (!scoutKind || kind === scoutKind);
 }
 
 function closeFeature() {
@@ -103,7 +103,7 @@ function syncScoutVisibility() {
   scoutNode("coverageLegend").hidden = !on;
   scoutNode("coverageToggle").setAttribute("aria-pressed", String(on));
   const label = scoutKind ? ruleLabel(scoutKind) : scoutGroup === "all" ? "选房周边" :
-    scoutGroup === "none" ? "周边已隐藏" : scoutGroups[scoutGroup][0];
+    scoutGroup === "none" ? "周边已隐藏" : scoutCategoryTitle();
   scoutNode("scoutLabel").textContent = label;
   syncScoutQuick();
   scoutToggle.classList.toggle("filtered", !on && scoutGroup !== "all" && scoutGroup !== "none");
@@ -333,11 +333,18 @@ function sharedScout() {
   if (coverageOn() || !fineModeEnabled || state.scale < osmThreshold() || scoutGroup === "all") return null;
   if (scoutGroup === "none") return { key: "none", label: "隐藏周边" };
   if (lineKind(scoutKind) ? !layerPrefs.lines : !isLabelCatVisible("poi")) return null;
-  return { key: [scoutGroup, scoutKind].filter(Boolean).join("."),
-    label: "周边 · " + (scoutKind ? ruleLabel(scoutKind) : scoutGroups[scoutGroup][0]) };
+  return { key: scoutGroup === "mix" ? scoutCategoryKey() + (scoutKind ? "~" + scoutKind : "") :
+    [scoutGroup, scoutKind].filter(Boolean).join("."),
+    label: "周边 · " + (scoutKind ? ruleLabel(scoutKind) : scoutCategoryTitle()) };
 }
 
 function openSharedScout(value) {
+  if (typeof value === "string" && value.startsWith("mix.")) {
+    if (value.length > 384 || !/^mix(?:\.[a-zA-Z]+)+(?:~[a-zA-Z]+)?$/.test(value)) return;
+    const [group, focus] = value.split("~");
+    applyScoutMix(group.split(".").slice(1), focus, true);
+    return;
+  }
   if (!value || value.length > 48 || !/^[a-zA-Z]+(?:\.[a-zA-Z]+)?$/.test(value)) return;
   const [group, kind = ""] = value.split(".");
   if (!Object.hasOwn(scoutGroups, group) || group === "all") return;
@@ -383,15 +390,16 @@ function updateScoutKey(options, counts) {
   key.hidden = !options.length || scoutGroup === "all";
   if (key.hidden) return;
   // Stable order and focus when panning. Keep the complete list in the select.
-  if (key.dataset.symbolGroup !== scoutGroup) {
-    key.dataset.symbolGroup = scoutGroup;
+  const signature = scoutCategoryKey();
+  if (key.dataset.symbolGroup !== signature) {
+    key.dataset.symbolGroup = signature;
     key.innerHTML = options.map(([kind, st]) =>
       `<button type="button" data-symbol="${kind}">${scoutBadge(kind)}<span>${st.short}</span></button>`).join("");
   }
   for (const b of key.children) {
     const kind = b.dataset.symbol, n = counts.get(kind) || 0;
     const active = kind === scoutKind;
-    b.hidden = !n && !active;
+    b.hidden = !n && !active && scoutGroup !== "mix";
     const text = `${osmCatalog[kind].label} · ${n} 处，${active ? "再次点击显示整组" : "点击只看这类"}`;
     b.title = text;
     b.setAttribute("aria-label", text);
@@ -413,7 +421,7 @@ function syncScoutQuick() {
     return;
   }
   const { counts } = scoutInView(visibleContentBounds());
-  updateScoutKey(Object.entries(osmCatalog).filter(([, st]) => st.group === scoutGroup), counts);
+  updateScoutKey(scoutOptions(), counts);
   if (key.parentNode !== strip) strip.prepend(key);
   strip.hidden = key.hidden;
   strip.classList.toggle("manySymbols", key.querySelectorAll("button:not([hidden])").length > 5);
@@ -443,14 +451,16 @@ function refreshScoutPanel() {
     const count = k === "all" ? points.length : counts.get(k) || 0;
     b.querySelector("small").textContent = k === "none" ? "" : count.toLocaleString("zh-CN");
   }
-  scoutSelect.hidden = scoutGroup === "none";
-  const options = Object.entries(osmCatalog).filter(([, st]) =>
-    st.group && (scoutGroup === "all" || st.group === scoutGroup));
+  const mix = scoutGroup === "mix";
+  scoutNode("scoutTools").hidden = scoutSelect.hidden = scoutGroup === "none";
+  scoutNode("scoutMixOpen").setAttribute("aria-pressed", String(mix));
+  const options = scoutOptions();
   updateScoutKey(options, counts);
   const targets = Object.entries(lineTargets).filter(([, t]) => scoutGroup === "all" ||
     scoutGroup === lineGroup(t.family) || (scoutGroup === "transit" && !waterLine(t.family)));
   const lineOptions = targets.map(([k, t]) => `<option value="${k}">${t.label}</option>`).join("");
-  const html = '<option value="">全部类别 · 选具体设施可筛小区</option>' +
+  const allLabel = mix ? scoutCategoryTitle() + " · 选择单类筛小区" : "全部类别 · 选具体设施可筛小区";
+  const html = '<option value="">' + allLabel + '</option>' +
     (lineOptions ? `<optgroup label="道路、水系与岸线">${lineOptions}</optgroup>` : "") + options.map(([k, st]) =>
     `<option value="${k}">${st.label}（${counts.get(k) || 0}）</option>`).join("");
   if (scoutSelect._last !== html) {
@@ -514,7 +524,7 @@ function refreshScoutPanel() {
   scoutNode("scoutEnable").hidden = !!target || isLabelCatVisible("poi") || scoutGroup === "none";
   scoutNode("scoutNote").textContent = (osmPartial || osmUnavailable || lineView.failed || (bySite && (contextView.partial || contextView.failed)) ? "仅部分数据。 " : "") +
     (target ? lineAdvice(target.family) : scoutGroup === "all" ? "统计视野内的 OSM 设施与轨道站点。地图会避让重叠标注，放大可看更多。" :
-      scoutGroup === "none" ? "选择任一类别可重新显示。" : scoutAdvice(scoutKind || scoutGroup));
+      scoutGroup === "none" ? "选择任一类别可重新显示。" : mix && !scoutKind ? mixDescription() : scoutAdvice(scoutKind || scoutGroup));
   requestAnimationFrame(syncScoutJump);
 }
 
@@ -560,6 +570,7 @@ function inspectMapFeature(item, fromList = false, via = null) {
 }
 
 function initScoutControls() {
+  initScoutMix();
   initDistanceControls();
   scoutNode("retryNearby").onclick = retryNearby;
   const groups = scoutNode("scoutGroups");
@@ -580,7 +591,7 @@ function initScoutControls() {
   scoutSelect.onchange = () => {
     const kind = scoutSelect.value;
     const target = lineKind(kind);
-    setScoutFilter(target ? lineGroup(target.family) : kind ? osmCatalog[kind].group : scoutGroup, kind);
+    setScoutFilter(target ? lineGroup(target.family) : kind && scoutGroup !== "mix" ? osmCatalog[kind].group : scoutGroup, kind);
   };
   scoutToggle.onclick = () => {
     if (coverageOn()) setCoverage(false);
@@ -638,9 +649,8 @@ function initScoutControls() {
     focusLonLat(record.lon, record.lat, Math.max(state.scale, 860), true);
   };
   document.addEventListener("pointerdown", event => {
-    // The share dialog belongs to this panel but is rendered outside it.
-    // Closing it should restore focus to the button that opened it.
-    if (event.target.closest("#scoutAnchor, #viewShareDialog")) return;
+    // Dialogs opened by this panel restore focus into it.
+    if (event.target.closest("#scoutAnchor, #viewShareDialog, #scoutMix")) return;
     if (!scoutPanel.hidden) setScoutOpen(false);
     if (!featureInfo.hidden && !event.target.closest("#map, #featureInfo")) {
       closeFeature();

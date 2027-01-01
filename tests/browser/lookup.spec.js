@@ -20,6 +20,30 @@ async function csvRows(p) {
   return fs.readFileSync(await download.path(), "utf8").replace(/^\uFEFF/, "").split("\r\n");
 }
 
+test("地块的相近名称按需查原名，分片缺失不改用同名前缀，重试不改变分期", async ({ page: p }) => {
+  let downloads = 0;
+  await p.route(sz, route => ++downloads === 1 ? route.abort() : route.continue());
+  await p.goto("/?lng=113.931331&lat=22.517429&z=1420&region=深圳市%7C南山区&osm=489130774");
+  const link = p.locator(".otherHomeNames a[data-other-home]").first();
+  await expect(link).toContainText("海印长城");
+  expect(downloads).toBe(0);
+  const target = new URL(await link.getAttribute("href"), p.url());
+  expect(Object.fromEntries(target.searchParams)).toEqual({ lookup: "sz", district: "南山", project: "海印长城" });
+  const before = await p.evaluate(() => [selectedMicroCompound.osmId, selectedMicroCompound.unitPrice]);
+  await link.click();
+  await expect(p.locator("#lookupRetry")).toBeVisible();
+  expect(await p.evaluate(() => book.focus)).toBe(-1);
+  await p.locator("#lookupRetry").click();
+  await waitForCity(p);
+  expect(await p.evaluate(() => {
+    const hit = book.hits[book.focus];
+    return [hit.record.key, !!hit.record.h.ids, bookMapUrl(hit)];
+  })).toEqual(["深圳|南山|海印长城", false, ""]);
+  await p.locator("#lookupClose").click();
+  await expect(p.locator(dialog)).not.toBeVisible();
+  expect(await p.evaluate(() => [selectedMicroCompound.osmId, selectedMicroCompound.unitPrice])).toEqual(before);
+});
+
 test("小区查价按需加载，目录没有地块也能回查原价和证据，关闭后不影响地图", async ({ app: p }) => {
   const urls = [];
   p.on("request", r => { if (r.url().includes("data/home-lookup/")) urls.push(r.url()); });

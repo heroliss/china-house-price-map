@@ -310,7 +310,7 @@ function exportParcelCsv() {
     "住宅榜单参考价(元/㎡)", "榜单更新日", "榜单核对日", "榜单名次", "榜单来源", "榜单链接",
     "58 二手月均(元/㎡)", "参考月份", "月均核对日", "平台小区名", "月均参考来源", "逐月单价(元/㎡)",
     "各来源单价高低比", "最高单价来源", "最低单价来源",
-    "整租中位单价(元/㎡·月)", "整租最低单价(元/㎡·月)", "整租最高单价(元/㎡·月)", "整租挂牌条数", "其中我爱我家地铁周边整租", "整租核对日", "整租来源", "整租房源日期范围", "示例来源", "示例卧室数", "示例面积(㎡)", "示例原始月租(元)", "示例房源链接", "示例房源日期", "示例日期类型", "月租计算依据",
+    "整租中位单价(元/㎡·月)", "整租最低单价(元/㎡·月)", "整租最高单价(元/㎡·月)", "整租挂牌条数", "单价样本最小面积(㎡)", "单价样本面积中位数(㎡)", "单价样本最大面积(㎡)", "其中我爱我家地铁周边整租", "整租核对日", "整租来源", "整租房源日期范围", "示例来源", "示例卧室数", "示例面积(㎡)", "示例原始月租(元)", "示例房源链接", "示例房源日期", "示例日期类型", "月租计算依据",
     "附近整租样本小区数", "其中可比租售小区数", "最近整租小区约距(米)", "其中未标日期的整租小区数", "估租采用的区级月报单价(元/㎡·月)",
     "整套挂牌月租面积档", ...HomeMarket.layoutKeys.flatMap(key =>
       ["整租月租中位数(元)", "整租条数", "其中我爱我家地铁周边整租", "最低月租(元)", "最高月租(元)", "标注面积条数", "最小面积(㎡)", "面积中位数(㎡)", "最大面积(㎡)", "挂牌来源", "核对日期", "房源日期范围", "示例链接", "示例房源日期", "示例日期类型", "最低月租房源", "最低月租面积(㎡)", "最低月租示例日期", "最低月租日期类型"].map(label => RENT_LAYOUTS[key].short + label)),
@@ -337,6 +337,8 @@ function exportParcelCsv() {
     const single = h?.shared, room = single?.example;
     const bucket = rentMap() && !roomMap() ? rentalOffer(h) : rent || (h?.layouts && Object.values(h.layouts)[0]);
     const ex = bucket?.example;
+    const areas = HomeMarket.layoutAreas(rent);
+    const far = rentMap() && !roomMap() && !monthlyQuote(h) && HomeMarket.remoteLeaseArea(bucket, RENT_LAYOUTS[rentLayout].eqSqm);
     const raw = sample?.rp ?? sample?.p ?? sample?.price ?? sample?.rawSample;
     const osm = AtlasOsm.sourceUrl(rec?.osmId);
     data.push([
@@ -369,8 +371,8 @@ function exportParcelCsv() {
       h?.trend?.value, h?.trend?.month, h?.trend?.at, h?.trend?.name, HomeMarket.trendUrl(h?.trend, h?.code),
       h?.trend && HomeMarket.trendSeries(h.trend).map(q => q.date + " " + q.value).join(" / "),
       spread ? Number(spread.multiple.toFixed(3)) : "", spread?.high, spread?.low,
-      rent?.value, rent?.min, rent?.max, rent?.count, rent?.byStation, rentObservation(rent), leaseSources(rent), rent ? (salePeriod(rent) || "未标日期") : "", ex && leaseBrand(ex), ex?.rooms, ex?.area, ex?.amount, ex ? leaseLink(h, ex) : "", ex ? ex.date || "未标日期" : "", dateKind(ex),
-      monthlyQuote(h) ? rentCaption(h) + (roomMap() ? " · 每间月租中位数" : " · 整套月租中位数") : rentMap() ? (rentalOffer(h) ? rentCaption(h) : homeRentEstimate(h) ? rentEstimateBasis(homeRentEstimate(h)) + "估算" : "租售比推算") + " · " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡" : "",
+      rent?.value, rent?.min, rent?.max, rent?.count, areas?.min, areas?.median, areas?.max, rent?.byStation, rentObservation(rent), leaseSources(rent), rent ? (salePeriod(rent) || "未标日期") : "", ex && leaseBrand(ex), ex?.rooms, ex?.area, ex?.amount, ex ? leaseLink(h, ex) : "", ex ? ex.date || "未标日期" : "", dateKind(ex),
+      monthlyQuote(h) ? rentCaption(h) + (roomMap() ? " · 每间月租中位数" : " · 整套月租中位数") : rentMap() ? (rentalOffer(h) ? rentCaption(h) : homeRentEstimate(h) ? rentEstimateBasis(homeRentEstimate(h)) + "估算" : "租售比推算") + " · " + RENT_LAYOUTS[rentLayout].eqSqm + "㎡" + (far ? " · 面积差大" : "") : "",
       homeRentEstimate(h)?.samples, homeRentEstimate(h)?.paired, homeRentEstimate(h)?.nearest, homeRentEstimate(h)?.undated, homeRentEstimate(h)?.districtRent,
       rentalBandText() || "不限", ...HomeMarket.layoutKeys.flatMap(key => {
         const g = leaseGroupInView(h?.layouts?.[key]);

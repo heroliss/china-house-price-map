@@ -33,6 +33,8 @@ function renderLivingChipsHtml(lc) {
 }
 
 function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
+  const held = heldRentalArea(opts.market);
+  if (held) return `<div class="tipSec"><b>面积差大 · 暂不折算</b>整租样本 ${escapeHtml(areaRangeText(held))}，点开看原报价。</div>`;
   if (!unitPrice || unitPrice <= 0) return "";
   const isRent = typeof userIntent !== "undefined" && userIntent === "rent";
   const yld = opts.rentYield || effectiveRentYield(r) || medianCityYield;
@@ -44,7 +46,7 @@ function buildBuyRentGridHtml(unitPrice, r, opts = {}) {
   const lCfg = RENT_LAYOUTS[rentLayout] || RENT_LAYOUTS.two;
   const mRent = monthlyForHome(unitPrice, r, yld, opts.market);
   const leaseLabel = monthlyQuote(opts.market) ? lCfg.short + "挂牌" : offer ? lCfg.eqSqm + "㎡ 折算" : "估算" + escapeHtml(lCfg.short || "两居");
-  if (opts.market?.usage) {
+  if (opts.market?.usage || (isRent && !(mRent > 0))) {
     const rent = isRent && mRent > 0;
     const value = isRent && !rent ? (roomMap() ? "暂无合租单间" : "暂无对应整租") : rent ?
       "¥" + fmt(mRent) + "<small>/月 · " + leaseLabel + "</small>" : fmt(unitPrice) + "<small>元/㎡</small>";

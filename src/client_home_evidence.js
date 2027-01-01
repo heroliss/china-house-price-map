@@ -138,7 +138,7 @@ function leaseAreaSummary(group) {
   const a = HomeMarket.layoutAreas(group);
   if (!a) return "面积未标";
   const num = n => Number(n.toFixed(2));
-  const span = a.min === a.max ? num(a.min) + "㎡" : `${num(a.min)}–${num(a.max)}㎡`;
+  const span = areaRangeText(a);
   const missing = group.count - a.count;
   return span + (a.count > 2 && a.min !== a.max ? ` · 中位 ${num(a.median)}㎡` : "") +
     (missing ? ` · ${missing} 条未标面积` : "");
@@ -267,6 +267,18 @@ function quarterEvidence(h, links, row, countText) {
     ${lines}
     <p>${current.deal ? links(openSalesScope, "经纪成交口径") + " · " : ""}${HomeMarket.saleQuarter.start} 至 ${HomeMarket.saleQuarter.end}，各来源及快照的截止日可能不同，按渠道分别取中位数。摘要采用${priceChannel({ priceSource: primary })}。少于 3 笔仅供个案参考。不同来源或时段可能重叠，笔数不相加。</p>
   </details>`;
+}
+
+// Optional links point to the original directory record. They carry no
+// coordinates, prices, personal filters or phase assignment for this parcel.
+function otherHomeNames(h) {
+  if (!h.otherNames?.length || !h.code) return "";
+  const links = h.otherNames.map(project => {
+    const q = new URLSearchParams({ lookup: h.code, district: h.sk.split("|")[1], project });
+    return `<a aria-haspopup="dialog" data-other-home href="?${escapeHtml(q.toString())}">${escapeHtml(project)}<span aria-hidden="true"> ›</span></a>`;
+  }).join("");
+  return `<aside class="otherHomeNames" aria-label="同区相近名称"><b>同区相近名称</b>${links}
+    <p>点名称查原记录。分期或范围未确认，未计入此地块。</p></aside>`;
 }
 
 function homeEvidence(c) {
@@ -447,7 +459,7 @@ function homeEvidence(c) {
         ${g.count > 1 ? `<div class="leaseWhen">${leaseAreaSummary(g)} · ${leaseDateLabel(g)}</div>` : ""}
         ${examples(g)}${sizes(g)}</div>`).join("");
     lease = `<div class="rentOffer">${main}
-      ${primary && group.count > 1 ? `<div class="leaseWhen">${leaseAreaSummary(group)}</div>` : ""}
+      ${group.count > 1 && HomeMarket.layoutAreas(group) ? `<div class="leaseWhen">${leaseAreaSummary(group)}</div>` : ""}
       ${sizeNote}${examples(group)}${sizes(group)}
       ${other ? " <details><summary>按户型看整套月租</summary>" + other + "</details>" : ""}</div>`;
     const note = HomeMarket.hasDates(group) ? leaseDateLabel(group) + "。" +
@@ -575,6 +587,6 @@ function homeEvidence(c) {
     ${links(proof.url, proof.label)}</div>` : "";
   return `<section class="homeEvidence" aria-label="小区样本与来源">
     ${rentMap() ? lease + current + gap : current + gap + lease}
-    ${site}${notice}${special}
+    ${site}${notice}${special}${otherHomeNames(h)}
     ${notes.length ? `<details><summary>${!current && !lease && !special && h.rentEstimate ? "估租依据" : "样本日期与来源"}</summary>${notes.map(t => "<p>" + t + "</p>").join("")}</details>` : ""}</section>`;
 }

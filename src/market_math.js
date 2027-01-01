@@ -2,7 +2,8 @@
 // have their own schema checks and can never supply a map record.
 // Price, period, sample size and source identity travel together.
 const HomeMarket = (() => {
-  const layoutKeys = ["one", "two", "three", "four"];
+  const leaseSizes = Object.freeze({ one: 40, two: 65, three: 95, four: 120 });
+  const layoutKeys = Object.keys(leaseSizes);
   const listingCode = code => ({
     huizhou: "hui", wuhan: "wh", nanjing: "nj", suzhou: "su", xian: "xa", wuxi: "wx", taiyuan: "ty", zhaoqing: "zq",
   })[code] || code;
@@ -115,6 +116,9 @@ const HomeMarket = (() => {
   function validRent(r) {
     if (!validExample(r) || !within(r.min, 5, r.value) || !within(r.max, r.value, 500) ||
         !within(r.value, 5, 500) || (r.count === 1 && r.min !== r.max)) return false;
+    // Older saved releases have only one example, even for several offers.
+    // Accept them without inferring a range from that example.
+    if (r.areas !== undefined && (!validAreas(r) || r.areas.count !== r.count)) return false;
     if (r.largeOnly !== undefined && (r.largeOnly !== true || r.example.rooms <= layoutKeys.length)) return false;
     return within(r.example.amount / r.example.area, r.min - .06, r.max + .06);
   }
@@ -125,6 +129,14 @@ const HomeMarket = (() => {
     if (group?.count !== 1) return group?.areas || null;
     const a = group.example?.area;
     return a == null ? null : { count: 1, min: a, median: a, max: a };
+  }
+
+  // Extrapolating past twice the largest area (or under half the smallest)
+  // says little about rents for the selected size. An example alone cannot
+  // establish this for a multi-offer group.
+  function remoteLeaseArea(group, area) {
+    const a = layoutAreas(group);
+    return a && area > 0 && (area > 2 * a.max || 2 * area < a.min) ? a : null;
   }
 
   function validAreas(group) {
@@ -717,6 +729,8 @@ const HomeMarket = (() => {
         t.url === "https://www.openstreetmap.org/way/" + osmId;
       return osmId === 1300923822 && t.url === "https://shenzhen.leyoujia.com/xq/detail/8844.html";
     }
+    if (osmId === 1382226461) return t?.kind === "集中租赁" && text(t.note) && text(t.source) &&
+      t.url === "https://static.cmfchina.com/fundarticle/20250926/20018640492623.pdf#page=350";
     if (osmId === 1382226872) return t?.kind === "集中租赁" && text(t.note) && text(t.source) &&
       t.url === "https://reportdocs.static.szse.cn/UpFiles/GsptFiles/mjsms/84ED82F1D651449D990A874544601FE5.pdf#page=95";
     return ["企业租约", "集中租赁", "用途核查", "公寓与商业", "分期成交", "城市更新", "城中村核对", "服务公寓", "新房备案"].includes(t?.kind) && text(t.note) && text(t.source) &&
@@ -850,6 +864,8 @@ const HomeMarket = (() => {
       }
       return true;
     }
+    const part = layoutAreas(sub), full = layoutAreas(base);
+    if (part && full && (part.count > full.count || part.min < full.min || part.max > full.max)) return false;
     return hasDates(sub) && withinAgencySources(sub, base) && rentChannels.every(k => (sub[k] || 0) <= (base[k] || 0));
   }
 
@@ -1002,6 +1018,9 @@ const HomeMarket = (() => {
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
           (directory ? !validNameOnly(h, seen) : !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120) ||
           !(h.deal || h.qDeal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.village || h.program || h.usage)) return false;
+      if (h.otherNames !== undefined && (directory || !Array.isArray(h.otherNames) || !h.otherNames.length ||
+          h.otherNames.length > 80 || !h.otherNames.every((n, j) => eligibleLookupName(n) &&
+            n !== h.name && (!j || h.otherNames[j - 1] < n)))) return false;
       for (const osm of h.ids || []) {
         if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
         seen.add(osm);
@@ -1203,7 +1222,12 @@ const HomeMarket = (() => {
     if (!h || !layoutKeys.includes(layout)) return null;
     const total = h.layouts?.[layout];
     if (scope === "layout" || scope === "layout3") return layoutBand(total, band);
-    if (scope === "auto" && total && (hasDates(total) || !hasDates(h.rent))) return total;
+    if (scope === "auto") {
+      if (total && (hasDates(total) || !hasDates(h.rent))) return total;
+      // An explicit unit-price conversion is still available. The default
+      // view should neither project this far nor substitute an estimate.
+      if (remoteLeaseArea(h.rent, leaseSizes[layout])) return null;
+    }
     return h.rent || null;
   }
 
@@ -1550,6 +1574,6 @@ const HomeMarket = (() => {
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { codes: [...reviewedCities], holdCategories, priceHolds, roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, layoutAreas, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { codes: [...reviewedCities], holdCategories, priceHolds, roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, leaseSizes, layoutAreas, remoteLeaseArea, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

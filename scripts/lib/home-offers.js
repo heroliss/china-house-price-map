@@ -510,7 +510,7 @@ function fangMobilePage(html, row, city) {
   // the facts table. Never derive a unit rent from conflicting areas.
   const headline = title.slice(prefix.length);
   const advertised = [...headline.matchAll(/(?:^|[^\d.])(\d{2,3}(?:\.\d+)?)\s*(?:平方米|平米|㎡|m²|平(?!方))/gi)];
-  const headlinePhase = headline.split(name).slice(1).some(s => /^\s*[(（]?(?:第?[一二三四五六七八九十\d]+期|[东西南北]区)/.test(s));
+  const headlinePhase = headline.split(name).slice(1).some(s => /^\s*(?:小区\s*)?[(（]?\s*(?:第?[一二三四五六七八九十\d]+期|[东西南北]区)/.test(s));
   if (headlinePhase || advertised.some(x => Math.abs(Number(x[1]) - Number(main[0]?.[3])) > 1)) return null;
   const stated = title.match(/(\d+(?:\.\d+)?)\s*元\/月/);
   if (!rooms || /合租|分租|床位出租|隔断间|房间出租|主卧出租|次卧出租/.test(text) ||

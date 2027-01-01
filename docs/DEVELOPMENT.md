@@ -37,6 +37,12 @@ npm start
 
 提交前执行 `lint`、`test`、Python 单测、完整 `build`、必要时 `build:poster`、`check`、`evaluate`、`evaluate:markets`、`test:ui`、`stage`。查看 `git diff --stat` 和 `git diff --check`，连同生成文件提交。手动检查一次实际地块。测试用的矩形不能代表各地实际覆盖。
 
+### 周边图标和分享
+
+`src/client_scout_mix.js` 管理跨类选择。图标、预设、可见列表、单类聚焦和导出共用 `src/osm-catalog.json` 的设施键。`nearby=mix.exit.subway.park` 表示三类同显，末尾加 `~subway` 可单看地铁站，再点图例恢复组合。`near` 单独保存距离条件。线路与站点的筛选含义不同，不能把轨道线加入点位组合。
+
+改完运行 `npm run test:ui -- scout.spec.js scout-mix.spec.js`。手动平移到某类暂时没有结果的区域，再移回，核对组合、实际图标、图例和分享链接。
+
 ## 更新行情
 
 在干净分支或隔离副本中操作。常规渲染完全使用本地快照，刷新脚本会联网并写入 `data/`。可在 Python 3.12+ 虚拟环境安装公开表格解析依赖。

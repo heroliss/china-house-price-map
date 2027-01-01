@@ -3,7 +3,7 @@ const path = require("path");
 const { buildTopologicalLayerPaths } = require("./topo_simplify");
 
 const { BUILTIN_CITY_CODES, PREWARM_CITIES } = require("../scripts/lib/cities");
-const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout", "lookup", "home_history"]
+const STYLES = ["base", "controls", "map", "legend", "sidebar", "overlays", "responsive", "scout", "scout_mix", "lookup", "home_history"]
   .map(name => "styles/" + name + ".css");
 // One classic script. Keep initialization in dependency order and boot last.
 const CLIENT_FILES = [
@@ -38,6 +38,7 @@ const CLIENT_FILES = [
   "client_lines.js",
   "client_landmarks.js",
   "client_scout.js",
+  "client_scout_mix.js",
   "client_distance_filters.js",
   "client_nearby.js",
   "client_hydration.js",
@@ -765,7 +766,13 @@ ${readSources(STYLES)}
         <div id="scoutGroups" role="group" aria-label="周边类别"></div>
         <div id="scoutKey" role="group" aria-label="图例，点击单独显示此类设施" hidden></div>
         <div id="distanceChips" hidden></div>
-        <select id="scoutKind" aria-label="选择具体设施"></select>
+        <div id="scoutTools">
+          <select id="scoutKind" aria-label="选择具体设施"></select>
+          <button type="button" id="scoutMixOpen" aria-haspopup="dialog" aria-controls="scoutMix" title="跨类别自由组合周边图标">
+            <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5.6" cy="5.6" r="3.4"/><rect x="11.1" y="2.2" width="6.8" height="6.8" rx="1.6"/><path d="m5.6 10.7 4 4-4 4-4-4zM11 14.6h7M14.5 11v7"/></g></svg>
+            组合
+          </button>
+        </div>
         <div id="distanceControls" hidden>
           <select id="distanceMode" aria-label="靠近或排除已标近邻">
             <option value="include">靠近</option><option value="exclude">避开已标</option>
@@ -1105,6 +1112,24 @@ ${readSources(STYLES)}
   </aside>
 </main>
 
+<dialog id="scoutMix" aria-labelledby="scoutMixTitle" aria-describedby="scoutMixTip">
+  <header>
+    <div><h2 id="scoutMixTitle">组合周边图标</h2><p id="scoutMixTip">多类设施一起看，保留距离条件。</p></div>
+    <button type="button" class="miniBtn" id="scoutMixCancel" aria-label="取消，返回选房周边">取消</button>
+  </header>
+  <div class="mixPresets" role="group" aria-label="快速选择">
+    <button type="button" data-mix-kinds="subway exit">地铁和出入口</button>
+    <button type="button" data-mix-kinds="exit bus market shop park hospital">通勤生活</button>
+    <button type="button" data-mix-kinds="kindergarten school library park sports hospital">亲子生活</button>
+    <button type="button" data-mix-kinds="factory workshop industry plant waste sewage quarry port depot">环境核实</button>
+  </div>
+  <div id="scoutMixList"></div>
+  <footer>
+    <span id="scoutMixCount" role="status"></span>
+    <button type="button" class="linkBtn" id="scoutMixClear">清空</button>
+    <button type="button" id="scoutMixApply">在地图上看</button>
+  </footer>
+</dialog>
 <dialog id="homeLookup" aria-labelledby="lookupTitle">
   <div class="lookupTop">
     <div class="lookupName">

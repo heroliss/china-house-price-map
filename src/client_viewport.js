@@ -5,7 +5,7 @@ function updateGroundScale() {
   const bar = document.getElementById("mapScale");
   const center = svgToContent(svgCenterPoint());
   const { scale, rect } = viewMetrics();
-  const maxPx = rect.width < 540 ? 52 : 82;
+  const maxPx = rect.width < 540 ? 52 : rect.width <= 620 ? 64 : 82;
   const [lon, lat] = svgToLonLat(center.x, center.y);
   const dx = maxPx / (scale * state.scale);
   const metres = 1000 * haversineKm(lon, lat, svgToLonLat(center.x + dx, center.y)[0], lat);

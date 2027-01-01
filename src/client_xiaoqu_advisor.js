@@ -319,17 +319,27 @@ document.querySelector(".sideScroll").addEventListener("click", event => {
 function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, report = "" }) {
   const m = comp?.market;
   const isLease = rentMap(), offer = isLease && rentalOffer(m);
+  const held = isLease && heldRentalArea(m);
   const estimate = isLease ? !offer : comp && !comp.isMatched;
-  let amount = price, note = caption, tag = label;
+  let amount = price, note = caption, tag = label, original = "";
   if (isLease) {
     const layout = RENT_LAYOUTS[rentLayout];
     amount = monthlyForHome(price, r, yieldRate, m);
     tag = !offer ? "月租估算" : roomMap() ? "合租挂牌" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
-    if (offer) {
+    if (held) {
+      tag = "保留原报价";
+      note = areaHoldText(held);
+      original = singleLeaseBasis(m.rent);
+    } else if (offer) {
       const n = offer.count;
       const type = roomMap() ? "单间" : monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
-      const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : roomMap() ? offer.example.room + "报价" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
+      const exact = monthlyQuote(m);
+      const size = exact && !roomMap() && n === 1 && offer.example?.area ? offer.example.area + "㎡ " : "";
+      const basis = exact ? (n > 1 ? "月租中位数" : roomMap() ? offer.example.room + "报价" : size + "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
+      if (!exact) original = singleLeaseBasis(offer);
+      const remote = !exact && HomeMarket.remoteLeaseArea(offer, layout.eqSqm);
       note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
+      if (remote) note += " · 面积差大，样本 " + areaRangeText(remote);
     } else if (homeRentEstimate(m)) {
       note = `${layout.short} · ${layout.eqSqm}㎡ · 估算 · ${rentEstimateBasis(m.rentEstimate)}`;
     } else {
@@ -337,16 +347,17 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
         (rentLayout === "room" ? "单间按租售比估算" : "缺少可折算的整租报价，按租售比估算");
     }
   }
-  if (!(amount > 0) && (m?.usage || m?.program || m?.village)) {
+  if (!held && !(amount > 0) && (m?.usage || m?.program || m?.village)) {
     tag = m.usage?.kind || m.program?.kind || "城中村私宅";
     note = !isLease && m.partSales ? "详见下方分期数据。请先确认楼栋所属分期，再对照成交价。" : m.usage ? "当前口径没有可用报价，请核对项目资料。" : "不按附近商品住房推算。下列资料仅供核对原公告或历史参考价。";
   }
-  const display = amount > 0 ? (estimate || (isLease && !monthlyQuote(m)) ? "≈ " : "") +
+  const display = held ? "暂不折算" : amount > 0 ? (estimate || (isLease && !monthlyQuote(m)) ? "≈ " : "") +
     (isLease ? "¥" : "") + fmt(amount) + (isLease ? "<small>/月</small>" : "<small>元/㎡</small>") : !isLease && m?.partSales ? m.partSales.length + " 组成交记录" : "暂无报价";
   return `<div class="homePrice">
     <div class="homeTitle"><strong>${escapeHtml(name)}</strong><span class="${estimate ? "estimated" : ""}">${escapeHtml(tag)}</span></div>
     <b class="parcelPrice">${display}</b>
     <div class="metricBasis">${escapeHtml(note || "").replace(/\b\d{4}-\d\d-\d\d\b/g, d => "<time>" + d + "</time>")}${!isLease && report || ""}</div>
+    ${original ? `<div class="singleLeaseBasis">${escapeHtml(original)}</div>` : ""}
     ${isLease && price && (!m?.[comp?.priceSource] || !comp) ?
       '<div class="metricBasis">二手 ' + (comp && !comp.isMatched ? "≈ " : "") + fmt(price) + " 元/㎡ · " + escapeHtml(label) + "</div>" : ""}
   </div>`;
@@ -367,13 +378,18 @@ function communityBudget(price, yieldRate, market) {
   const total = price * area;
   const monthly = Math.round(calcMonthlyPayment(total * (1 - calcDown), calcRate, 30));
   const offer = rentalOffer(market);
-  const rent = HomeMarket.monthly(offer, area) ?? HomeMarket.monthly(homeRentEstimate(market), area) ?? estimatedAreaRent(price, yieldRate, area);
+  const remote = HomeMarket.remoteLeaseArea(offer, area);
+  const rent = remote ? null : HomeMarket.monthly(offer, area) ?? HomeMarket.monthly(homeRentEstimate(market), area) ?? estimatedAreaRent(price, yieldRate, area);
+  const original = singleLeaseBasis(offer);
   const title = area + "㎡ " + (offer?.largeOnly ? "大户型折算" : offer ? "挂牌折算" : "估算月租");
   return `<div class="localBudget">
     <div><small>${area}㎡ 总价约</small><b>${(total / 10000).toFixed(1)} 万</b></div>
     <div><small>首付 ${Math.round(calcDown * 100)}% 月供</small><b>¥${fmt(monthly)}</b></div>
-    ${rent ? `<div><small>${title}</small><b>¥${fmt(rent)}</b></div>` : ""}
-  </div><div class="metricBasis">等额本息 30 年，年利率 ${calcRate}%。可在下方月供测算中调整。</div>`;
+    ${rent ? `<div><small>${title}</small><b>¥${fmt(rent)}</b></div>` :
+      remote ? `<div><small>${area}㎡ 月租</small><b>暂不折算</b></div>` : ""}
+  </div>${original ? `<div class="singleLeaseBasis">${escapeHtml(original)}</div>` : ""}
+  ${remote ? `<div class="metricBasis">整租样本 ${areaRangeText(remote)}，与 ${area}㎡ 相差过大。</div>` : ""}
+  <div class="metricBasis">等额本息 30 年，年利率 ${calcRate}%。可在下方月供测算中调整。</div>`;
 }
 
 function renderCommunitySpecCardHtml(xq, platePrice, comp) {

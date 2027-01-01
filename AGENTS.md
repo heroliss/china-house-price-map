@@ -15,8 +15,9 @@
 | 小区数据接入 | [维护说明](docs/HOME_DATA.md)、`scripts/import-home-markets.js`、`scripts/lib/home-samples.js`、`scripts/lib/verify-home-markets.js` |
 | 小区取值、对比与核查 | `src/market_math.js`、`client_home_market.js`、`client_home_evidence.js`、`client_home_reference.js`、`client_nearby_homes.js`、`scripts/lib/home-coverage.js` |
 | 住房与设施几何 | `scripts/build-osm.py`、`scripts/lib/osm_*.py`、`src/osm-catalog.json`、`src/micro_geo.js` |
-| 周边、距离、车站和自选点 | `src/client_scout.js`、`client_distance_filters.js`、`client_facility_areas.js`、`client_rail_stops.js`、`client_site_picker.js`、`client_home_compare.js` |
+| 周边、距离、车站和自选点 | `src/client_scout.js`、`client_scout_mix.js`、`client_distance_filters.js`、`client_facility_areas.js`、`client_rail_stops.js`、`client_site_picker.js`、`client_home_compare.js` |
 | 行情、官方统计与快照 | `scripts/update-weekly-data.js`、`scripts/update-*.py`、`scripts/lib/price-view.js`、`src/client_official.js`、`client_estates.js`、`client_local_reports.js`、`client_rent_guides.js` |
+| 小区原始报价、成交与分期 | [小区数据维护](docs/HOME_DATA.md)、`scripts/import-home-markets.js`、`scripts/lib/home-samples.js`、`src/market_math.js`、`client_home_market.js`、`client_home_evidence.js` |
 | 地图边界与海报 | `src/topo_simplify.js`、`src/town_boundaries.js`、`generate_gba_house_price_map.js` |
 | 发布清单 | `scripts/lib/site-files.js`、`.github/workflows/pages.yml` |
 
