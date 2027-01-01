@@ -13,6 +13,37 @@ function directoryRecord(sample) {
   return sample.pin ? visibleCommunityPins.get(sample.key) : renderedCompoundsByKey.get(sample.key);
 }
 
+// In the coverage view a swatch describes the polygon, not its price.
+// Keep the directory order, the price badge and the keyboard focus intact.
+function syncDirectorySwatches() {
+  if (directoryPanel.hidden) return;
+  const on = coverageOn();
+  for (const button of directoryList.children) {
+    const row = currentDirectory[button.dataset.entry];
+    if (!row) continue;
+    const mark = button.firstElementChild;
+    if (!on) {
+      if (mark.hasAttribute("data-cover-kind")) {
+        delete mark.dataset.coverKind;
+        for (const key of ["title", "aria-label", "role", "data-cover-review"]) mark.removeAttribute(key);
+      }
+      continue;
+    }
+    const home = directoryRecord(row);
+    const kind = row.pin || !home ? "pin" : coveragePairs ? coveragePairKind(home) : coverageOrigin(home);
+    const pending = kind === "paired" && !!home.market.usage;
+    const legend = document.querySelector('#coverageOrigins button[data-cover-kind="' + kind + '"] span');
+    const label = legend ? "地块覆盖 · " + legend.textContent + (pending ? "，用途待核" : "") : "仅有点位，不计入地块覆盖";
+    if (mark.dataset.coverKind !== kind) mark.dataset.coverKind = kind;
+    if (mark.title !== label) {
+      mark.title = label;
+      mark.setAttribute("role", "img");
+      mark.setAttribute("aria-label", label);
+    }
+    if (mark.hasAttribute("data-cover-review") !== pending) mark.toggleAttribute("data-cover-review", pending);
+  }
+}
+
 function renderLocalDirectory() {
   syncMarketScope();
   const hide = activeId || !fineModeEnabled || !kpiViewportLinked || state.scale < osmThreshold() ||
@@ -105,6 +136,7 @@ function renderLocalDirectory() {
     directoryList.innerHTML = markup;
     if (focus) directoryList.querySelector('[data-entry="' + focus + '"]')?.focus({ preventScroll: true });
   }
+  if (coverageOn()) syncDirectorySwatches();
   document.getElementById("directoryRange").textContent = count
     ? `${offset + 1}–${offset + currentDirectory.length} / ${fmt(count)} 个` : "";
   directoryPrev.disabled = directoryPage === 0;

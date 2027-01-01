@@ -109,7 +109,9 @@ test("覆盖图保留有孔多边形，区分楼栋与无价地块，周边可�
   expect((await path.getAttribute("d")).match(/Z/g)).toHaveLength(2);
   await p.locator("#coverageToggle").click();
   await expect(p.locator("#coverageLegend")).toBeVisible();
-  await expect(p.locator(".coverageGrid span:visible")).toHaveCount(5);
+  await expect(p.locator(".coverageExtra > span:visible")).toHaveCount(2);
+  await expect(p.locator("#coverageOrigins button:visible")).toHaveCount(1);
+  await expect(p.locator("#coverageSample")).toHaveText("0/1");
   await expect(p.locator("#coverageLand")).toHaveText("1");
   await expect(p.locator("#coverageBuilding")).toHaveText("1");
   await p.locator('[data-shape="-202"]').click();

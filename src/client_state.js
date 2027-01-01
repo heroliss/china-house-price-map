@@ -205,6 +205,7 @@ const LABEL_CFG_DEFAULTS = {
   density: 1.0,
   autoMode: "smart",
   content: "both",
+  origin: "auto",
   region: 1.0,
   street: 1.0,
   comm: 1.0,

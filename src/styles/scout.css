@@ -124,28 +124,92 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 
 .coverageActive .legend { display: none; }
 .coverageActive #priceOverlay { opacity: .08; }
-.coverageActive .resCompound:not(.noValue) { fill: #6d91df; stroke: #2d5197; }
-.coverageActive .resCompound.regional { fill: #b67cd4; stroke: #6a3486; }
-.coverageActive .resCompound.matched { fill: #04a77f; stroke: #004c3f; stroke-width: 2.4; }
+:root {
+  --cover-trade: #0aa583; --cover-trade-edge: #005346;
+  --cover-offer: #f2a12a; --cover-offer-edge: #8c4001;
+  --cover-reference: #6c60ca; --cover-reference-edge: #3a2980;
+  --cover-estimate: #8ab7dc; --cover-estimate-edge: #3b6486;
+  --cover-regional: #d588ae; --cover-regional-edge: #87335c;
+}
+[data-theme="dark"] {
+  --cover-trade-edge: #80f5d7; --cover-offer-edge: #ffe3a8; --cover-reference-edge: #cdc4ff;
+  --cover-estimate-edge: #c4e5ff; --cover-regional-edge: #ffc1db;
+}
+[data-cover-kind="paired"], [data-cover-kind="trade"] { --origin-fill: var(--cover-trade); --origin-edge: var(--cover-trade-edge); }
+[data-cover-kind="saleOnly"], [data-cover-kind="offer"] { --origin-fill: var(--cover-offer); --origin-edge: var(--cover-offer-edge); }
+[data-cover-kind="reference"] { --origin-fill: var(--cover-reference); --origin-edge: var(--cover-reference-edge); }
+[data-cover-kind="estimate"] { --origin-fill: var(--cover-estimate); --origin-edge: var(--cover-estimate-edge); }
+[data-cover-kind="regional"] { --origin-fill: var(--cover-regional); --origin-edge: var(--cover-regional-edge); }
+[data-cover-kind="rentOnly"] { --origin-fill: #368add; --origin-edge: #11468d; }
+[data-theme="dark"] [data-cover-kind="rentOnly"] { --origin-edge: #b5deff; }
+[data-cover-kind="neither"], [data-cover-kind="withheld"] { --origin-fill: #87929850; --origin-edge: var(--ink-secondary); }
+.coverageActive .resCompound:is([data-cover-kind="paired"], [data-cover-kind="saleOnly"], [data-cover-kind="rentOnly"]) {
+  fill: var(--origin-fill); stroke: var(--origin-edge); fill-opacity: var(--compound-fill-opacity); stroke-dasharray: none;
+}
+.coverageActive .resCompound[data-cover-kind="neither"],
+.coverageActive .resCompound.noValue[data-cover-kind="withheld"] {
+  fill: #879298; fill-opacity: calc(var(--compound-fill-opacity) * .44); stroke: var(--ink-secondary); stroke-dasharray: 2 2;
+}
+.coverageGrid :is([data-cover-kind="neither"], [data-cover-kind="withheld"])::before { border-style: dotted; }
+.coverageActive .resCompound:not(.noValue, [data-cover-kind="neither"]) {
+  fill: var(--origin-fill, var(--cover-estimate)); stroke: var(--origin-edge, var(--cover-estimate-edge));
+}
+.coverageActive .resCompound.matched { stroke-width: 2.1; }
+.localEntry i[data-cover-kind] { background: var(--origin-fill, transparent) !important; border-color: var(--origin-edge, var(--ink-muted)); }
+.localEntry i:is([data-cover-kind="estimate"], [data-cover-kind="regional"], [data-cover-review]) { border-style: dashed; }
+.localEntry i[data-cover-kind="pin"] { border-radius: 50%; }
+.coverageActive .resCompound[data-cover-review] { stroke-width: 2.5; stroke-dasharray: 4 2; stroke: var(--cover-reference-edge); }
+.coverageActive .resCompound[data-cover-kind="estimate"] { stroke-width: 1; stroke-dasharray: 3 1.2; }
 .coverageActive .referenceShape.land, .coverageActive .resCompound.noValue { fill-opacity: calc(var(--compound-fill-opacity) * .44); stroke-width: 1.3; }
 .coverageActive .referenceShape.building { fill: #536678; stroke: #354a61; fill-opacity: calc(var(--compound-fill-opacity) * .63); }
-[data-theme="dark"] .coverageActive .resCompound:not(.noValue) { stroke: #bed4ff; }
-[data-theme="dark"] .coverageActive .resCompound.matched { stroke: #74ffda; }
 [data-theme="dark"] .coverageActive .referenceShape.building { stroke: #9bb4cc; fill: #90a5b7; }
 #coverageLegend {
   position: absolute; bottom: 18px; left: 18px; z-index: 5; font-size: 12px; padding: 8px 14px;
   width: min(330px, calc(100% - 180px)); font-variant-numeric: tabular-nums;
+  max-height: calc(100% - 69px); overflow-y: auto; overscroll-behavior: contain;
 }
-.coverageGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin-top: 4px; color: var(--ink-secondary); }
-.coverageGrid > span { display: flex; align-items: center; gap: 5px; }
+#coverageFold {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 3px 0 0;
+  white-space: nowrap; cursor: pointer; background: none; border: 0; border-radius: 5px;
+  color: var(--ink-secondary); font-size: 12px; font-weight: 650;
+}
+#coverageFold:is(:hover, :focus-visible) b, #coverageSample { color: var(--brand-ink); }
+#coverageRatio:not(:empty) { padding: 1px 5px; border-radius: 5px; background: var(--brand-soft); color: var(--brand-ink); }
+#coverageRatio.focused { font-size: 11px; background: var(--brand); color: var(--bg-panel); }
+#coverageFold[aria-expanded="false"] svg { transform: rotate(180deg); }
+#coverageBreakdown[hidden], #coverageStatus:empty { display: none; }
+.coverageTools { display: flex; align-items: stretch; margin: 2px 0 6px; gap: 6px; }
+#shareCoverage { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 48px; white-space: nowrap; }
+#coverageViews {
+  display: flex; flex: 1; gap: 2px; padding: 2px; border-radius: 8px; background: var(--brand-soft);
+}
+#coverageViews button {
+  flex: 1; min-height: 28px; border-radius: 6px; border: 1px solid transparent; cursor: pointer;
+  background: transparent; font: inherit; font-weight: 650; color: var(--ink-secondary);
+}
+#coverageViews button:hover { color: var(--brand-ink); }
+#coverageViews button[aria-pressed="true"] {
+  color: var(--brand-ink); background: var(--bg-panel); border-color: var(--line); box-shadow: 0 1px 3px #10304c17;
+}
+#coverageCriteria { font-size: 11px; margin: 5px 0 0; line-height: 1.5; color: var(--ink-secondary); }
+.coverageGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; margin-top: 5px; color: var(--ink-secondary); }
+.coverageGrid > :is(span, button) { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .coverageGrid b { margin-left: auto; color: var(--ink); }
-.coverageGrid > span::before { content: ""; width: 14px; height: 11px; border-radius: 3px; box-sizing: border-box; }
-.coverageGrid .hasSample::before { background: #04a77f; border: 2px solid #004c3f; }
-.coverageGrid .hasEstimate::before { background: #6d91df; border: 1px solid #2d5197; }
-.coverageGrid .hasRegional::before { background: #b67cd4; border: 1px solid #6a3486; }
+.coverageGrid > :is(span, button)::before {
+  content: ""; width: 13px; height: 11px; flex: none; border-radius: 3px; box-sizing: border-box;
+  background: var(--origin-fill); border: 2px solid var(--origin-edge);
+}
+.coverageGrid button {
+  color: inherit; cursor: pointer; background: transparent; font: inherit; font-weight: 600;
+  border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; min-height: 29px;
+}
+.coverageGrid button:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--ink); border-color: var(--brand); }
+.coverageGrid button[aria-pressed="true"] { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
+.coverageGrid button:is([data-cover-kind="estimate"], [data-cover-kind="regional"])::before { border-width: 1px; border-style: dashed; }
+.coverageExtra { padding: 6px 0 1px; border-top: 1px solid var(--line); }
 .coverageGrid .hasLand::before { background: #90a3ad50; border: 1px dashed var(--ink-secondary); }
 .coverageGrid .hasBuilding::before { background: #647d90a0; border: 1px solid #647d90; }
-.coverageGrid span[hidden] { display: none; }
+.coverageGrid[hidden], .coverageGrid > [hidden] { display: none; }
 .coverageGrid .hasPublic::before { background: #a48bff; border: 1px solid #4825a2; }
 .mapShell .publicShape:is(.referenceShape, .resCompound.noValue) {
   fill: #9679e6; fill-opacity: calc(var(--compound-fill-opacity) * .43);
@@ -169,20 +233,57 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   #coverageLegend { font-size: 11px; }
   #coverageStatus { font-size: 10px; }
   .coverageGrid { gap: 4px 8px; }
-  .coverageGrid span { gap: 3px; }
-  .coverageGrid > span::before { width: 12px; }
+  .coverageGrid > :is(span, button) { gap: 3px; }
+  .coverageGrid > :is(span, button)::before { width: 11px; }
+  .coverageGrid button { padding: 3px 4px; min-height: 30px; }
+  #coverageLegend .scoutHead b { font-size: 12px; }
 }
 @media(max-width: 360px) {
   #coverageLegend { width: calc(100% - 80px); padding-inline: 6px; }
   .coverageGrid { column-gap: 5px; }
-  .coverageGrid span { font-size: 10px; }
+  #coverageFold { gap: 3px; font-size: 11px; }
+  #coverageFold b { font-size: 11px; }
+  #coverageRatio:not(:empty) { padding-inline: 3px; }
+  #coverageLegend .linkBtn { padding-inline: 1px; font-size: 11px; }
+  .coverageGrid > :is(span, button) { font-size: 10.5px; }
 }
-@media(max-height: 450px) {
-  .coverageActive .zoomTools { left: auto; right: 9px; bottom: 102px; }
+@media(max-width: 420px) and (max-height: 690px) {
+  #coverageLegend { padding-block: 3px; }
+  #coverageLegend .scoutHead :is(#coverageFold, #coverageClose) { min-height: 28px; }
+  .coverageTools { margin: 0 0 4px; }
+  .coverageGrid { margin-top: 3px; gap: 3px 5px; }
+  .coverageGrid button { min-height: 27px; }
+  .coverageExtra { padding-block: 3px 0; }
+  #coverageCriteria, #coverageStatus { margin-top: 3px; line-height: 1.35; font-size: 10.5px; }
+}
+@media(max-height: 450px) and (orientation: landscape) {
+  .coverageActive .zoomTools { inset: auto 9px 86px auto; transform: none; }
+  .coverageActive .hudBottomRight .navBreadcrumb { display: none; }
+  #coverageLegend { max-height: calc(100% - 143px); padding-block: 3px; }
+  #coverageLegend .scoutHead :is(#coverageFold, #coverageClose) { min-height: 26px; }
+  #coverageViews { margin: 1px 0 3px; }
+  #coverageViews button { min-height: 24px; }
+  #coverageCriteria { margin-top: 3px; font-size: 10.5px; }
+  .coverageGrid { gap: 3px 5px; margin-top: 3px; }
+  .coverageGrid button { min-height: 25px; padding-block: 2px; }
+  .coverageExtra { padding-block: 4px 0; }
+  #coverageStatus { font-size: 10.5px; }
+}
+@media(max-width: 375px) and (orientation: portrait) {
+  #coverageLegend { bottom: 30px; }
+  #coverageLegend #coverageFold { max-width: calc(100% - 48px); }
+}
+@media(max-width: 602px) and (orientation: landscape) {
+  #osmCredit { font-size: 9px; white-space: nowrap; }
+  #osmCredit span { display: none; }
 }
 
 @media(max-width: 602px) and (orientation: portrait) {
-  .coverageActive .zoomTools { bottom: 125px; }
+  /* The expanded panel can occupy three rows of source buttons. Keep
+     zoom controls in the right gutter above attribution and the scale. */
+  .coverageActive .zoomTools { display: grid; inset: auto 9px 55px auto; transform: none; }
+  .coverageActive #reset { border-left: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+  #coverageLegend .scoutHead { gap: 4px; }
   .mapShell:has(.scoutSheet:not([hidden])) :is(.legend, #coverageLegend, .zoomTools) { visibility: hidden; }
   .mapShell:has(#featureInfo.below:not([hidden])) .hudBottomRight { visibility: hidden; }
   #featureInfo { width: calc(100% - 18px); }
@@ -236,7 +337,7 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 .localLines p { font-size: 11px; color: var(--ink-muted); margin: 3px 0 0; line-height: 1.55; }
 .homeLines:empty { display: none; }
 
-.coverageActive :is(#priceOverlay, #streetZoneBoundaries, #compoundLabelLayer, #metroStationLayer, #metroLineLayer, #communityPinLayer) { visibility: hidden; }
+.coverageActive :is(#priceOverlay, #streetZoneBoundaries, #streetPlateLayer, #compoundLabelLayer, #metroStationLayer, #metroLineLayer, #communityPinLayer) { visibility: hidden; }
 #scoutAnchor .scoutSheet { background: var(--bg-panel); }
 #scoutPanel .scoutHead:first-child { position: sticky; top: -12px; z-index: 1; background: var(--bg-panel); }
 #featureInfo .scoutHead:last-child { position: sticky; bottom: -12px; background: var(--bg-panel); padding-block: 4px; border-top: 1px solid var(--line); flex-wrap: wrap; }
@@ -263,6 +364,19 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
 #distanceTitle { font-weight: 620; font-size: 11.5px; line-height: 1.5; margin-block: 6px; color: var(--brand-ink); }
 .localEntry .nearDistances { grid-column: 2 / -1; color: var(--ink-secondary); font-size: 11px; line-height: 1.5; white-space: normal; }
 .coverageActive :is(.referenceShape, .resCompound).dimmed { opacity: 1 !important; }
+/* A single change to the map container highlights a category. Panning
+   never needs to add/remove a class on every outline in the viewport. */
+.coverageActive[data-coverage-focus] .referenceShape:not(:hover),
+.coverageActive[data-coverage-focus="paired"] .resCompound:not([data-cover-kind="paired"], :hover),
+.coverageActive[data-coverage-focus="saleOnly"] .resCompound:not([data-cover-kind="saleOnly"], :hover),
+.coverageActive[data-coverage-focus="rentOnly"] .resCompound:not([data-cover-kind="rentOnly"], :hover),
+.coverageActive[data-coverage-focus="neither"] .resCompound:not([data-cover-kind="neither"], :hover),
+.coverageActive[data-coverage-focus="trade"] .resCompound:not([data-cover-kind="trade"], :hover),
+.coverageActive[data-coverage-focus="offer"] .resCompound:not([data-cover-kind="offer"], :hover),
+.coverageActive[data-coverage-focus="reference"] .resCompound:not([data-cover-kind="reference"], :hover),
+.coverageActive[data-coverage-focus="estimate"] .resCompound:not([data-cover-kind="estimate"], :hover),
+.coverageActive[data-coverage-focus="regional"] .resCompound:not([data-cover-kind="regional"], :hover),
+.coverageActive[data-coverage-focus="withheld"] .resCompound:not([data-cover-kind="withheld"], :hover) { opacity: .16 !important; }
 @media(max-width: 370px) {
   #scoutDock:has(#distanceReset:not([hidden])) button { padding-inline: 5px; }
   #scoutDock:has(#distanceReset:not([hidden])) #scoutLabel { max-width: 68px; }

@@ -121,6 +121,7 @@ function loadLabelCfg() {
     for (const key of Object.values(labelVisibility)) labelCfg[key] = raw[key] !== false;
     if (["smart", "strong", "fixed"].includes(raw.autoMode)) labelCfg.autoMode = raw.autoMode;
     if (["both", "names", "values"].includes(raw.content)) labelCfg.content = raw.content;
+    if (["auto", "on", "off"].includes(raw.origin)) labelCfg.origin = raw.origin;
     labelsVisible = raw.visible !== false;
   } catch (_) {}
 }
@@ -260,6 +261,10 @@ function syncLabelPanelDOM() {
   const focus = document.getElementById("focusCommLabels");
   focus.textContent = onlyCommunityLabels() ? "显示全部类别" : "只标小区";
   focus.title = onlyCommunityLabels() ? "恢复所有类别的标注" : "只显示小区和地块的标注，保留当前字号";
+  for (const btn of labelPopover.querySelectorAll("[data-label-origin]")) {
+    pressed(btn, btn.dataset.labelOrigin === labelCfg.origin);
+    btn.disabled = labelCfg.content !== "both";
+  }
   for (const btn of labelPopover.querySelectorAll("[data-label-content]")) pressed(btn, btn.dataset.labelContent === labelCfg.content);
   for (const btn of labelPopover.querySelectorAll("[data-label-zoom]")) pressed(btn, btn.dataset.labelZoom === labelCfg.autoMode);
   for (const btn of labelPopover.querySelectorAll("[data-lpreset]")) pressed(btn, btn.dataset.lpreset === labelScaleInput.value);
@@ -298,10 +303,11 @@ function initLabelControls() {
       changeLabels();
     };
   }
-  for (const btn of labelPopover.querySelectorAll("[data-lpreset], [data-label-zoom], [data-label-content]")) {
+  for (const btn of labelPopover.querySelectorAll("[data-lpreset], [data-label-zoom], [data-label-content], [data-label-origin]")) {
     btn.onclick = () => {
       if (btn.dataset.lpreset) labelCfg.master = Number(btn.dataset.lpreset) / 100;
       if (btn.dataset.labelZoom) labelCfg.autoMode = btn.dataset.labelZoom;
+      if (btn.dataset.labelOrigin) labelCfg.origin = btn.dataset.labelOrigin;
       if (btn.dataset.labelContent) labelCfg.content = btn.dataset.labelContent;
       changeLabels();
     };

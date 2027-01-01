@@ -43,6 +43,10 @@ svg.dragging .resCompound, .mapShell.isMoving .resCompound { pointer-events: non
 svg.dragging .compLabelNode, .mapShell.isMoving .compLabelNode { pointer-events: none; }
 .compLabelBg { fill: var(--bg-panel); fill-opacity: .9; stroke: var(--line-strong); stroke-width: .5; }
 .compLabelNode.matched .compLabelBg { stroke: var(--brand); stroke-width: 1.2; }
+.priceBadge { pointer-events: none; }
+.priceBadge rect { fill: color-mix(in srgb, var(--origin-fill) 18%, white); }
+.priceBadge text { fill: var(--origin-edge); font-size: 9px; font-weight: 800; stroke: none; }
+[data-theme="dark"] .priceBadge rect { fill: color-mix(in srgb, var(--origin-fill) 28%, #08141f); }
 .compLabelTxt { font-size: 10px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: none; stroke-width: 0; stroke-linejoin: round; }
 [data-theme="dark"] .compLabelTxt { fill: #f1f7fb; stroke: rgba(9, 20, 30, 0.94); }
 .compLabelVal { fill: #075985; font-weight: 850; }

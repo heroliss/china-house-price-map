@@ -103,15 +103,15 @@ function districtPriceEvidence(r, estimates) {
   return result;
 }
 
-function estimateMicroCompoundPrice(cPt, r, latitude, estimates) {
+function estimateMicroCompoundPrice(cPt, r, latitude, estimates, name) {
   if (!r?.price) return null;
   const peers = districtPriceEvidence(r, estimates);
   const km = 111.32 * Math.cos(latitude * Math.PI / 180) / projection.scale;
-  return HomeMarket.estimateSale(r.price, cPt, peers, km, peers.boards, AtlasMath.estimatePrice);
+  return HomeMarket.estimateSale(r.price, { x: cPt.x, y: cPt.y, norm: normalizeCommName(name) }, peers, km, peers.boards, AtlasMath.estimatePrice);
 }
 
 const rentAnchorByDistrict = new WeakMap();
-function withRentEstimate(comp, market, r, price, hint, regional) {
+function withRentEstimate(comp, market, r, price, hint, regional, estimatedSale) {
   if (!r?.sk || !price || market?.rent || market?.usage) return market;
   const peers = comparableByDistrict.get(r.sk);
   if (!rentAnchorByDistrict.has(r)) rentAnchorByDistrict.set(r, districtRentAnchor(monthlyRentReports, r));
@@ -120,13 +120,14 @@ function withRentEstimate(comp, market, r, price, hint, regional) {
   if (!peers?.length && !districtRent) return market;
   const rate = hint || effectiveRentYield(r);
   const prev = comp._leaseModel;
-  if (prev && prev.peers === peers && prev.price === price && prev.rate === rate && prev.districtRent === districtRent && prev.market === market) return prev.result;
+  if (prev && prev.peers === peers && prev.price === price && prev.rate === rate && prev.districtRent === districtRent &&
+      prev.estimatedSale === estimatedSale && prev.market === market) return prev.result;
   const km = 111.32 * Math.cos(comp.center[1] * Math.PI / 180) / projection.scale;
-  const rentEstimate = HomeMarket.estimateRent(price, rate, comp._cPt, peers, km, normalizeCommName(comp.name), districtRent);
+  const rentEstimate = HomeMarket.estimateRent(price, rate, comp._cPt, peers, km, normalizeCommName(comp.name), districtRent, estimatedSale);
   // This derived figure must never live in the market cache, count as a
   // listing or participate in estimating another home.
   const result = rentEstimate ? { ...market, rentEstimate } : market;
-  comp._leaseModel = { market, peers, price, rate, districtRent, result };
+  comp._leaseModel = { market, peers, price, rate, districtRent, estimatedSale, result };
   return result;
 }
 
@@ -150,6 +151,7 @@ function parcelBasis(c) {
 }
 
 function localBasis(ev) {
+  if (ev?.radius === 3) return ev.basis === "deal" ? "3 公里成交估算" : "3 公里挂牌估算";
   if (ev?.basis === "deal") return "周边成交估算";
   if (ev?.basis === "ask") return "周边挂牌估算";
   if (ev?.basis === "platform") return "周边报价与区域均价估算";
@@ -159,7 +161,11 @@ function localBasis(ev) {
 function estimateBasis(ev) {
   if (ev?.basis === "deal" || ev?.basis === "ask") {
     const kind = ev.basis === "deal" ? "成交或签约" : "挂牌";
-    const detail = ev.listing ? ` 另按 ${ev.listing.samples} 个小区挂牌估算约 ${ev.listing.price.toLocaleString("zh-CN")} 元/㎡。` : "";
+    const other = ev.listing;
+    const detail = other ? ` 另按${other.radius === 3 ? " 3 公里内" : ""} ${other.samples} 个小区挂牌估算约 ${other.price.toLocaleString("zh-CN")} 元/㎡。` : "";
+    if (ev.radius === 3) {
+      return `近处多笔样本不足。参考同区 3 公里内 ${ev.samples} 个小区的 ${ev.observations} 条${kind}记录，最近${lineDistance(ev.nearest)}。按距离和各小区样本数加权，仅作估算。` + detail;
+    }
     return `同区 2 公里内 ${ev.samples} 个小区各有至少 3 条${kind}记录，最近${lineDistance(ev.nearest)}。按距离加权估算，本小区暂无独立售价。` + detail;
   }
   if (!ev?.samples && !ev?.boards) return "附近缺少可定位样本，仅参考所属区域均价。";

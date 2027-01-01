@@ -2,6 +2,7 @@
 // existing weekly boards. Load at parcel zoom, even if a board is offline.
 const marketByCity = new Map(HomeMarket.codes.map(code => [communityCityNames.get(code), code]));
 const marketCache = new Map(), marketPending = new Map(), marketVisible = new Set();
+const priceNotices = new Map();
 const comparableByDistrict = new Map();
 const nearbyByDistrict = new Map();
 const marketFile = code => `data/home-markets/${code}.json`;
@@ -19,7 +20,7 @@ function ensureHomeMarket(code) {
         const record = { ...h, code, period: doc.period, norm: normalizeCommName(h.name) };
         for (const id of h.ids) entries.set(id, record);
         if (!h.center) continue;
-        const sample = HomeMarket.comparable(h);
+        const sample = HomeMarket.neighborhoodSample(h);
         const [lon, lat] = wgs84ToGcj02Coord(h.center[0] / 1e5, h.center[1] / 1e5);
         if (HomeMarket.canLocate(h)) {
           if (!examples.has(h.sk)) examples.set(h.sk, []);
@@ -31,6 +32,7 @@ function ensureHomeMarket(code) {
       }
       for (const [sk, list] of districts) comparableByDistrict.set(sk, list);
       for (const [sk, list] of examples) nearbyByDistrict.set(sk, list);
+      for (const note of doc.notices || []) priceNotices.set(note.id, note);
       marketCache.set(code, entries);
     }).finally(() => {
       marketPending.delete(code);
@@ -158,11 +160,12 @@ const monthlyQuote = market => {
   return !!q && q !== market?.rent;
 };
 const rentCaption = market => (market ? monthlyQuote(market) : listedRent()) ?
-  RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌" : "整租挂牌折算";
+  RENT_LAYOUTS[rentLayout].short + rentalBandSuffix() + "整租挂牌" : market?.rent?.largeOnly ? "大户型挂牌折算" : "整租挂牌折算";
 const homeRentEstimate = market => rentLayout !== "room" && !listedRent() && market?.rentEstimate && !monthlyQuote(market) ?
   market.rentEstimate : null;
 function rentEstimateBasis(t) {
   if (!t.samples) return "区级月报与租售比";
+  if (t.radius === 3) return `3 公里内 ${t.samples} 个小区${t.districtRent ? "与区级月报" : ""}`;
   return `附近 ${t.samples} 个小区${t.districtRent ? "与区级月报" : ""}`;
 }
 const homeIsSample = c => rentMap() ? !!rentalOffer(c.market) : !!c.isMatched;
@@ -282,7 +285,7 @@ function sampleTag(s) {
   if (s.estimated) return s.regional ? "区域参考" : "估算";
   if (rentMap() && rentalOffer(s.market)) {
     const q = rentalOffer(s.market);
-    return (monthlyQuote(s.market) ? RENT_LAYOUTS[rentLayout].short : "折算") + " " + q.count + (HomeMarket.hasDates(q) ? "" : " *");
+    return (monthlyQuote(s.market) ? RENT_LAYOUTS[rentLayout].short : q.largeOnly ? "大户型折算" : "折算") + " " + q.count + (HomeMarket.hasDates(q) ? "" : " *");
   }
   if (s.priceSource === "contract") return "签约 " + s.market.contract.count;
   if (HomeMarket.isDeal(s.priceSource)) return "成交 " + s.market[s.priceSource].count;
@@ -300,7 +303,7 @@ function outlineCoverage(view) {
   return `<div class="outlineStats">
     <b>视野住宅轮廓 · ${outlines} 处</b>
     <p>${samples} 处有样本（${ratio}%），${estimated} 处用估算或区域价，${unpriced} 处暂无价格。${why}</p>
-    <p>上方列表合并同一小区的重复样本，也可包含只有坐标的样本。此处按地块中心计数。</p>
+    <p>上方列表合并同一小区的重复样本，也可包含只有坐标的样本。此处按地块代表点计数。</p>
   </div>`;
 }
 
@@ -308,7 +311,8 @@ function outlineCoverage(view) {
 // source table below counts all evidence, including overlapping sources.
 function sampleMix(c, rent) {
   const priced = rent ? [
-    ["整套月租", c.monthly, "total"], ["单价折算", c.converted, "offer"],
+    ["同室月租", c.datedMonthly, "total"], ["单价折算", c.monthly + c.converted - c.datedMonthly - c.undated, "offer"],
+    ["未标日期", c.undated, "reference"],
   ] : [
     ["成交", c.paintedDeals, "total"], ["逐套挂牌", c.paintedOffers, "offer"],
     ["平台参考", c.direct - c.paintedDeals - c.paintedOffers, "reference"],
@@ -356,7 +360,7 @@ function paintSampleBreakdown(c, view) {
     (c.contracts || c.centanet || c.ijSales ? "各渠道成交可能重合，按单个来源判断笔数，不累加。" : "");
   const basis = !rent ? "成交与报价覆盖" : raw ? layout + rentalBandSuffix() + "整租覆盖" : "整租覆盖（不限室数）";
   const dates = rent && c.quoted ? `<p>当前采用 ${fmt(c.quoted)} 条整租报价，${c.unmarked ?
-    `其中 ${fmt(c.unmarked)} 条未标发布日期。` : "均有发布或更新日期。"}</p>` : "";
+    `其中 ${fmt(c.unmarked)} 条未标发布日期，可能已过时。` : "房源均标有日期。"}</p>` : "";
   const priceType = rent ? "采用的整租报价" : "不同来源的单价或逐套挂牌单价";
   const alert = c.wide ? `<p class="priceAlertLegend"><em class="priceAlert">价差</em> ${c.wide} 个小区${priceType}相差较大，最高至少是最低的 1.5 倍。点小区核对来源、面积和日期。</p>` : "";
   const pair = c.paired && sampleMetric() === "resale" && ["auto", "direct", "observed"].includes(activeSampleScope()) ?
@@ -478,7 +482,7 @@ document.getElementById("datedOnly").onchange = event => {
 };
 for (const id of ["saleDays", "leaseDays"]) {
   const menu = document.getElementById(id);
-  const label = id === "saleDays" ? "挂牌" : "发布或更新";
+  const label = id === "saleDays" ? "挂牌" : "房源标注";
   const all = id === "saleDays" ? 365 : 183;
   menu.add(new Option("核对前 " + all + " 天", "0"));
   for (const days of [...HomeMarket.offerWindows].reverse()) menu.add(new Option("核对前 " + days + " 天", String(days)));

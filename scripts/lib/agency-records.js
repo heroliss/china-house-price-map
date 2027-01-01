@@ -2,11 +2,12 @@
 // complete observations with a visible date and amount are admissible.
 // A signed rent does not say whether it covered the whole dwelling.
 const assert = require("node:assert/strict");
+const { noteSpread } = require("./price-notices");
 const { withSaleBands } = require("./sale-bands");
-const { day, noEstimate, agencyRoute, validAgency } = require("../../src/market_math");
+const { day, noEstimate, agencyArea, agencyRoute, validAgency } = require("../../src/market_math");
 const { keyFor } = require("./home-samples");
 
-function aggregate(rows, code, district, rooms) {
+function aggregate(rows, code, district, rooms, checks, key) {
   const at = rows.map(r => r.at).sort().at(-1);
   const age = s => (Date.parse(at) - Date.parse(s)) / 86400000;
   const current = rows.filter(r => age(r.at) <= 7 && age(r.date) <= (rooms ? 183 : 365));
@@ -17,7 +18,10 @@ function aggregate(rows, code, district, rooms) {
   const value = Math.round((values[Math.floor(count / 2)] + values[Math.floor((count - 1) / 2)]) / 2);
   const factor = rooms ? 2 : 1.8;
   if (values[0] * factor < value || value * factor < values.at(-1) ||
-      (count === 2 && values[0] * factor < values[1])) return;
+      (count === 2 && values[0] * factor < values[1])) {
+    noteSpread(checks, key, rooms ? "ijRent" : "ijSale", at);
+    return;
+  }
   const { name, slug, option, date: last } = current[0];
   const meanArea = Math.round(current.reduce((sum, r) => sum + r.area, 0) * 10 / count) / 10;
   const g = { name, slug, option, value, count, meanArea, first: current.at(-1).date, last, at };
@@ -26,14 +30,36 @@ function aggregate(rows, code, district, rooms) {
   return rooms ? g : withSaleBands(g, current, ([t]) => ({ slug: t.slug, option: t.option }));
 }
 
-function agencyRecords(pages, code, excluded = new Set()) {
+// Some district price tables add a street prefix to a particular home.
+// Only reviewed spellings may be used, only for the listed parcel, and
+// only for this source. Never strip a street from arbitrary home names.
+function agencyAddresses(code, excluded = new Set(), checks = require("./agency-addresses.json")) {
+  const index = new Map(), taken = new Set(), ids = new Set();
+  for (const { code: city, district, id, name, street, source, evidence } of checks) {
+    if (city !== code) continue;
+    const key = keyFor(district, name, code), from = keyFor(district, source, code);
+    assert.ok(Number.isSafeInteger(id) && id !== 0 && street.length >= 2 && name.length >= 3 &&
+      source === street + name && key !== from && !ids.has(id) && !taken.has(key) && !taken.has(from) &&
+      Array.isArray(evidence) && evidence.length && evidence.every(s => /^https:\/\/[^ ]+$/.test(s)),
+    "街道与小区名、地块编号或核对依据有误");
+    ids.add(id);
+    taken.add(key);
+    taken.add(from);
+    if (!excluded.has(key) && !excluded.has(from)) index.set(key, { id, name, source, key: from });
+  }
+  return index;
+}
+
+function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = false) {
   const groups = new Map(), rejected = new Set(excluded), visited = new Set();
   for (const page of pages) {
     const { district, slug, option, rent, at, rows } = page;
     assert.ok(page.code === code && typeof rent === "boolean" && day(at) &&
       typeof district === "string" && /^[\u3400-\u9fff]{2,6}$/.test(district) &&
-      agencyRoute(code, district, slug, option) && Array.isArray(rows) && rows.length >= 1 && rows.length <= 40,
+      agencyRoute(code, district, slug, option, rent) && Array.isArray(rows) && rows.length >= 1 && rows.length <= 40,
     "我爱我家来源、区划、日期或记录数有误");
+    const local = agencyArea(code, district, slug);
+    const parent = local?.parent || slug;
     const route = [rent, slug, option].join("/");
     assert.ok(!visited.has(route), "同一成交页不混用多次快照");
     visited.add(route);
@@ -57,13 +83,18 @@ function agencyRecords(pages, code, excluded = new Set()) {
         if (total < 15 || unit < 3500 || unit > 290000) continue;
       }
       const key = keyFor(district, name, code);
-      if (!groups.has(key)) groups.set(key, { district, slug, records: new Map() });
+      if (!groups.has(key)) groups.set(key, { district, parent, board: "", records: new Map() });
       const home = groups.get(key);
-      if (slug !== home.slug) rejected.add(key);
+      if (parent !== home.parent || (local && home.board && home.board !== slug)) rejected.add(key);
+      if (local) home.board = slug;
       const id = [rent, date, area, total].join("/");
       const prev = home.records.get(id);
+      // The page has no transaction identifier. A repeated natural key
+      // with conflicting fields invalidates that record, not other dates,
+      // amounts or an independent sale/lease. A later copy cannot revive it.
+      if (prev === null) continue;
       if (prev && (prev.rooms !== rooms || (!rent && prev.value !== unit))) {
-        rejected.add(key);
+        home.records.set(id, null);
         continue;
       }
       if (!prev || at > prev.at) home.records.set(id, { date, at, rooms, area, name, slug, option, rent, value: rent ? total : unit });
@@ -72,13 +103,21 @@ function agencyRecords(pages, code, excluded = new Set()) {
   const result = new Map();
   for (const [key, { district, records }] of groups) {
     if (rejected.has(key)) continue;
-    const a = [...records.values()];
-    const ijSale = aggregate(a.filter(r => !r.rent), code, district);
+    const a = [...records.values()].filter(Boolean);
+    if (areaReview) {
+      for (const r of a) {
+        assert.ok(!r.rent, "区内价格复核只针对买卖成交");
+        const days = (Date.parse(r.at) - Date.parse(r.date)) / 86400000;
+        if (days <= 365) noteSpread(checks, key, "ijArea", r.at);
+      }
+      continue;
+    }
+    const ijSale = aggregate(a.filter(r => !r.rent), code, district, null, checks, key);
     const ijRents = [1, 2, 3, 4, 5, 6].map(n =>
-      aggregate(a.filter(r => r.rent && r.rooms === n), code, district, n)).filter(Boolean);
+      aggregate(a.filter(r => r.rent && r.rooms === n), code, district, n, checks, key)).filter(Boolean);
     if (ijSale || ijRents.length) result.set(key, { ...(ijSale ? { ijSale } : {}), ...(ijRents.length ? { ijRents } : {}) });
   }
   return result;
 }
 
-module.exports = { agencyRecords };
+module.exports = { agencyAddresses, agencyRecords };

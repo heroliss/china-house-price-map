@@ -433,11 +433,11 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 #sampleBreakdown .pairedShortcut:hover { border-color: var(--brand); }
 #sampleBreakdown .pairedShortcut span { font-weight: 500; }
 #sampleBreakdown .sampleMix { font-variant-numeric: tabular-nums; margin: 6px 0; }
-#sampleBreakdown .sw-total { --sw: #087c71; }
-#sampleBreakdown .sw-offer { --sw: #4282c4; }
-#sampleBreakdown .sw-reference { --sw: #9772bc; }
-#sampleBreakdown .sw-estimate { --sw: #b68b4a; }
-#sampleBreakdown .sw-area { --sw: #86929d; }
+#sampleBreakdown .sw-total { --sw: var(--cover-trade); }
+#sampleBreakdown .sw-offer { --sw: var(--cover-offer); }
+#sampleBreakdown .sw-reference { --sw: var(--cover-reference); }
+#sampleBreakdown .sw-estimate { --sw: var(--cover-estimate); }
+#sampleBreakdown .sw-area { --sw: var(--cover-regional); }
 #sampleBreakdown .sampleSegments { display: flex; height: 7px; gap: 2px; overflow: hidden; border-radius: 4px; }
 #sampleBreakdown .sampleSegments span { min-width: 1px; background: var(--sw); }
 #sampleBreakdown .sampleLegend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; }
@@ -613,13 +613,27 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
 .priceTrend dl div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .priceTrend dt { color: var(--ink-secondary); }
 .priceTrend dd { margin: 0; font-weight: 650; }
+.askUnit {
+  display: grid; gap: 5px; padding: 7px 9px; background: var(--bg-panel); color: var(--ink-secondary);
+  border: 1px solid var(--line); border-inline-start: 3px solid var(--cover-offer); border-radius: 7px;
+}
+.askUnit > div { display: flex; align-items: baseline; justify-content: space-between; gap: 3px 8px; flex-wrap: wrap; }
+.askUnit > div:first-child > span { font-size: 11px; }
+.askUnit b, .askUnit strong { color: var(--ink); font-weight: 700; }
+.askUnit b { margin-inline-end: 8px; }
+.askUnit > a { justify-self: start; font-size: 11.5px; }
+.askBand { margin-top: 5px; padding-top: 3px; border-top: 1px solid var(--line); }
+.askBand .askUnit { margin: 1px 5px; border-inline-start-width: 1px; }
 .saleBands { padding: 3px 0; }
 .saleBands .offerRow { padding: 5px 6px; }
 .saleBands .budgetBand { background: var(--brand-soft); border-radius: 6px; }
-.homeEvidence .marketGap {
+.homeEvidence .marketGap, .priceNotice {
   margin: 0; padding: 7px 9px; border-radius: 6px; line-height: 1.55;
   background: #fff2d7; color: #794605; border-inline-start: 3px solid #c77b0b;
 }
+.priceNotice { font-size: 11.5px; }
+.xqSpecCard > .priceNotice { margin-block: 8px; }
+:root[data-theme="dark"] :is(.priceNotice, .homeEvidence .marketGap) { color: #ffe0aa; background: #3c3022; }
 .rentOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
 .leaseExample { border-top: 1px dashed var(--line); padding-top: 5px; }
 .leaseType { display: grid; gap: 5px; padding: 8px 0 3px; }

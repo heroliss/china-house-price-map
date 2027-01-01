@@ -3,6 +3,7 @@
 // Independent portals may also overlap. Never add their transaction counts.
 const assert = require("node:assert/strict");
 const { withSaleBands } = require("./sale-bands");
+const { noteSpread } = require("./price-notices");
 const { day, noEstimate, centanetOption, validCentanet } = require("../../src/market_math");
 const { keyFor, observedDate } = require("./home-samples");
 
@@ -27,7 +28,7 @@ function matchesPage(option, rooms, total) {
   return total >= edges[i - 1] && total <= edges[i];
 }
 
-function centanetSales(pages, excluded = new Set()) {
+function centanetSales(pages, excluded = new Set(), checks) {
   const groups = new Map(), ambiguous = new Set(excluded), routes = new Map(), seen = new Set();
   for (const page of pages) {
     const { district, source, zone, rows, option } = page;
@@ -77,7 +78,10 @@ function centanetSales(pages, excluded = new Set()) {
     if (!count) continue;
     const rates = current.map(t => t.value).sort((a, b) => a - b);
     const value = Math.round((rates[Math.floor(count / 2)] + rates[Math.floor((count - 1) / 2)]) / 2);
-    if (rates[0] * 1.8 < value || value * 1.8 < rates.at(-1) || (count === 2 && rates[0] * 1.8 < rates[1])) continue;
+    if (rates[0] * 1.8 < value || value * 1.8 < rates.at(-1) || (count === 2 && rates[0] * 1.8 < rates[1])) {
+      noteSpread(checks, key, "centanet", at);
+      continue;
+    }
     const meanArea = Math.round(current.reduce((s, t) => s + t.area, 0) * 10 / count) / 10;
     const { name, slug, page, date: last } = current[0];
     const block = { name, zone, slug, page, value, count, meanArea, first: current.at(-1).date, last, at };

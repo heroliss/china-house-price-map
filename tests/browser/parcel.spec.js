@@ -181,7 +181,7 @@ test("从估算小区直达两种误差说明，关闭指南恢复小区和触�
   await expect(markets).toContainText("成交或签约");
   await expect(markets).toContainText("优先挂牌估算");
   await expect(markets).toContainText("整租单价");
-  await expect(report).toContainText("有发布或更新日期的整租");
+  await expect(report).toContainText("房源标有日期的整租");
   await expect(report).toContainText("整个板块");
   await expect(report).toContainText("真实成交");
   await p.keyboard.press("Escape");

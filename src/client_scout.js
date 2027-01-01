@@ -38,6 +38,11 @@ function handleScoutEscape() {
     closeFeature();
     scheduleLabelRefreshOnly();
   } else if (coverageOn()) {
+    if (coverageFocus) {
+      coverageFocus = "";
+      updateCoverageStatus();
+      return true;
+    }
     setCoverage(false);
     scoutNode("coverageToggle").focus({ preventScroll: true });
     return true;
@@ -85,7 +90,15 @@ function syncScoutVisibility() {
     scoutResults = [];
   }
   const on = coverageOn();
+  if (!on && scoutNode("coverageBreakdown").hidden) setCoverageFolded(false);
+  if (!on && coverageFocus) {
+    coverageFocus = "";
+    delete mapShell.dataset.coverageFocus;
+  }
+  if (!on && coveragePairs) changeCoverageView(false);
+  const wasOn = mapShell.classList.contains("coverageActive");
   mapShell.classList.toggle("coverageActive", on);
+  if (wasOn && !on) syncDirectorySwatches();
   scoutNode("coverageLegend").hidden = !on;
   scoutNode("coverageToggle").setAttribute("aria-pressed", String(on));
   const label = scoutKind ? ruleLabel(scoutKind) : scoutGroup === "all" ? "选房周边" :
@@ -141,37 +154,143 @@ function setCoverage(visible) {
   scheduleTransform({ forceLabels: true });
 }
 
+// These groups describe the number painted on each polygon. A development
+// with both transactions and listings contributes to just one colour.
+let coverageFocus = "", coverageMetric = "", coveragePairs = false, coveragePairNote = "";
+function coverageOrigin(c) {
+  if (homeIsSample(c)) {
+    if (rentMap()) {
+      if (!HomeMarket.hasDates(rentalOffer(c.market))) return "reference";
+      return monthlyQuote(c.market) ? "trade" : "offer";
+    }
+    return HomeMarket.isDeal(c.priceSource) ? "trade" : c.priceSource === "ask" ? "offer" : "reference";
+  }
+  if (!homeHasPrice(c)) return c.publicRef ? "public" : "withheld";
+  return homeIsRegional(c) ? "regional" : "estimate";
+}
+
+// Count actual records, including projects whose usage must be verified.
+// These retain their prices but are counted separately for comparison.
+function coveragePairKind(c) {
+  if (!homeHasPrice(c) && c.publicRef) return "public";
+  const h = c.market;
+  const sale = HomeMarket.choose(h, null, "observed");
+  const rent = HomeMarket.hasDates(h?.rent);
+  return sale ? (rent ? "paired" : "saleOnly") : (rent ? "rentOnly" : "neither");
+}
+
+// A shared view can highlight only a category that belongs to this legend.
+// Apply the selection after setting the metric, while the shards load.
+function openSharedCoverage(view, highlight) {
+  if (view !== "price" && view !== "pairs") return;
+  setCoverage(true);
+  if (!coverageOn()) return;
+  changeCoverageView(view === "pairs");
+  const kinds = coveragePairs ? ["paired", "saleOnly", "rentOnly", "neither"] :
+    ["trade", "offer", "reference", "estimate", "regional", "withheld"];
+  if (kinds.includes(highlight)) {
+    coverageFocus = highlight;
+    updateCoverageStatus();
+  }
+}
+
+function changeCoverageView(pairs) {
+  if (coveragePairs === pairs) return;
+  coveragePairs = pairs;
+  coverageFocus = "";
+  for (const b of scoutNode("coverageViews").children) {
+    b.setAttribute("aria-pressed", String((b.dataset.coverageView === "pairs") === pairs));
+  }
+  scoutNode("coverageCriteria").hidden = !pairs;
+  const type = pairs ? "买卖和整租明细" : "地图当前取值";
+  scoutNode("coverageOrigins").setAttribute("aria-label", "按" + type + "分色，选择一项突出显示，再选取消");
+  updateCoverageStatus();
+}
+
+function setCoverageFolded(folded) {
+  const control = scoutNode("coverageFold");
+  control.setAttribute("aria-expanded", String(!folded));
+  control.title = folded ? "展开图例" : "收起图例";
+  scoutNode("coverageBreakdown").hidden = folded;
+  updateCoverageHint();
+}
+
 function updateCoverageStatus() {
   if (!coverageOn()) return;
   const vb = visibleContentBounds();
   const inside = p => p.x >= vb.minX && p.x <= vb.maxX && p.y >= vb.minY && p.y <= vb.maxY;
-  let land = 0, buildings = 0, samples = 0, estimates = 0, regional = 0, published = 0, withheld = 0;
+  let land = 0, buildings = 0, published = 0, total = 0, reviewed = 0;
+  const counts = { trade: 0, offer: 0, reference: 0, estimate: 0, regional: 0, withheld: 0,
+    paired: 0, saleOnly: 0, rentOnly: 0, neither: 0 };
+  const mode = rentMap() ? "rent-" + rentLayout : "sale";
+  if (mode !== coverageMetric) {
+    if (coverageMetric) coverageFocus = "";
+    coverageMetric = mode;
+  }
   for (const c of visibleContext.values()) {
     if (!inside(c.cPt)) continue;
     if (estateByOsm.has(c.osmId)) published++;
     else if (c.layer === "land") land++;
     else buildings++;
   }
-  // Count polygon anchors, not distinct item names, ranking entries or hidden map labels.
+  // Context-only land, buildings and published records are counted below
+  // the main grid. Only named residential polygons go into its denominator.
   for (const c of renderedCompoundsByKey.values()) {
+    const kind = coveragePairs ? coveragePairKind(c) : coverageOrigin(c);
+    if (c._node && c._node.dataset.coverKind !== kind) c._node.dataset.coverKind = kind;
+    const review = kind === "paired" && !!c.market.usage;
+    if (c._node && c._node.hasAttribute("data-cover-review") !== review) c._node.toggleAttribute("data-cover-review", review);
     if (!inside(c.cPt) || !parcelShown(c)) continue;
-    if (homeIsSample(c)) samples++;
-    else if (homeIsRegional(c)) regional++;
-    else if (c.unitPrice > 0) estimates++;
-    else if (c.publicRef) published++;
-    else if (c.noEstimate) withheld++;
-    else land++;
+    if (review) reviewed++;
+    if (kind === "public") published++;
+    else { counts[kind]++; total++; }
   }
-  scoutNode("coverageWithheld").textContent = withheld.toLocaleString("zh-CN");
-  scoutNode("coverageWithheld").parentElement.hidden = !withheld;
-  scoutNode("coverageLabel").textContent = rentMap() ? "整租报价" : "成交或报价";
-  scoutNode("coverageSample").textContent = samples.toLocaleString("zh-CN");
-  scoutNode("coverageEst").textContent = layerPrefs.estimates ? estimates.toLocaleString("zh-CN") : "已隐藏";
-  scoutNode("coverageRegional").textContent = layerPrefs.estimates && layerPrefs.regional ? regional.toLocaleString("zh-CN") : "已隐藏";
-  scoutNode("coverageLand").textContent = land.toLocaleString("zh-CN");
-  scoutNode("coverageBuilding").textContent = buildings.toLocaleString("zh-CN");
-  scoutNode("coveragePublic").textContent = published.toLocaleString("zh-CN");
-  scoutNode("coveragePublic").parentElement.hidden = !published;
+  const samples = coveragePairs ? counts.paired : counts.trade + counts.offer + counts.reference;
+  const number = n => n.toLocaleString("zh-CN");
+  const labels = rentMap() ? { trade: "同室月租", offer: "单价折算", reference: "未标日期" } :
+    { trade: "成交", offer: "逐套挂牌", reference: "平台参考" };
+  const busy = marketBusy() || osmLoading;
+  const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  const grid = scoutNode("coverageOrigins");
+  if (!busy && !counts[coverageFocus]) coverageFocus = "";
+  let selected = "";
+  for (const button of grid.children) {
+    const kind = button.dataset.coverKind;
+    const name = labels[kind] || button.firstElementChild.textContent;
+    const count = counts[kind], active = kind === coverageFocus;
+    const label = button.firstElementChild;
+    if (label.textContent !== name) label.textContent = name;
+    if (!count && !busy && button === document.activeElement) scoutNode("coverageClose").focus({ preventScroll: true });
+    const hidden = !count && !(busy && active);
+    if (button.hidden !== hidden) button.hidden = hidden;
+    write(button.lastElementChild, busy ? "…" : number(count));
+    if (button.getAttribute("aria-pressed") !== String(active)) button.setAttribute("aria-pressed", String(active));
+    const title = active ? "再次选择恢复全部" : "突出显示" + name + "，保留其他地块和列表";
+    if (button.title !== title) button.title = title;
+    if (active) selected = name;
+  }
+  const hidden = !total && !selected;
+  if (grid.hidden !== hidden) grid.hidden = hidden;
+  if ((mapShell.dataset.coverageFocus || "") !== coverageFocus) {
+    if (coverageFocus) mapShell.dataset.coverageFocus = coverageFocus;
+    else delete mapShell.dataset.coverageFocus;
+  }
+  const numerator = selected ? counts[coverageFocus] : samples;
+  write(scoutNode("coverageTitle"), selected ? "已突出" : coveragePairs ? "买租都有" : "样本地块");
+  write(scoutNode("coverageSample"), busy ? "核对中" : total ? number(numerator) + "/" + number(total) : "暂无");
+  coveragePairNote = reviewed ? number(counts.paired - reviewed) + " 处可买租同看，另 " + number(reviewed) + " 处用途待核（虚线）" : "";
+  const fraction = total ? samples / total * 100 : 0;
+  const percent = !samples ? "0%" : samples === total ? "100%" :
+    fraction < 1 ? "<1%" : fraction > 99 ? ">99%" : Math.round(fraction) + "%";
+  const ratio = scoutNode("coverageRatio");
+  write(ratio, selected || (busy || !total ? "" : percent));
+  ratio.classList.toggle("focused", !!selected);
+  syncDirectorySwatches();
+  write(scoutNode("coverageLand"), number(land));
+  write(scoutNode("coverageBuilding"), number(buildings));
+  const extra = scoutNode("coveragePublic");
+  write(extra, number(published));
+  if (extra.parentElement.hidden !== !published) extra.parentElement.hidden = !published;
   updateCoverageHint();
 }
 
@@ -180,7 +299,10 @@ function updateCoverageStatus() {
 function updateCoverageHint() {
   if (!coverageOn()) return;
   const busy = contextView.pending || osmLoading || (estateMapKey && estateLoading) || marketBusy();
-  let hint = "按视野内代表点计数，空白处可能漏标";
+  let hint = scoutNode("coverageBreakdown").hidden ? "" :
+    coveragePairNote && (!coverageFocus || coverageFocus === "paired") ? coveragePairNote :
+    coverageFocus ? "再次点选或按 Esc 恢复全部，列表不变" :
+    scoutNode("coverageOrigins").hidden ? "按视野内代表点计数，空白处可能漏标" : "按视野内代表点计数，点上方类别突出显示";
   if (busy) hint = "正在更新…";
   else if (marketOffline()) hint = "部分小区样本未加载，可在小区列表中重试";
   else if (contextView.failed || osmUnavailable) hint = "部分数据加载失败，可点上方重试";
@@ -397,7 +519,7 @@ function initScoutControls() {
     setScoutOpen(scoutPanel.hidden);
   };
   scoutNode("scoutClose").onclick = handleScoutEscape;
-  scoutNode("shareViewport").onclick = previewViewportLink;
+  scoutNode("shareViewport").onclick = scoutNode("shareCoverage").onclick = previewViewportLink;
   scoutNode("scoutEnable").onclick = () => setScoutFilter(scoutGroup, scoutKind);
   scoutNode("scoutList").onclick = event => {
     const target = event.target.closest("[data-idx]");
@@ -410,7 +532,21 @@ function initScoutControls() {
     if (item && item.ref === target.dataset.ref) focusLine(item);
   };
   scoutNode("coverageToggle").onclick = () => setCoverage(!coverageMode);
-  scoutNode("coverageClose").onclick = () => setCoverage(false);
+  scoutNode("coverageFold").onclick = () => setCoverageFolded(!scoutNode("coverageBreakdown").hidden);
+  scoutNode("coverageClose").onclick = () => {
+    setCoverage(false);
+    scoutNode("coverageToggle").focus({ preventScroll: true });
+  };
+  scoutNode("coverageViews").onclick = event => {
+    const view = event.target.closest("button")?.dataset.coverageView;
+    if (view && coverageOn()) changeCoverageView(view === "pairs");
+  };
+  scoutNode("coverageOrigins").onclick = event => {
+    const kind = event.target.closest("button")?.dataset.coverKind;
+    if (!kind || !coverageOn()) return;
+    coverageFocus = coverageFocus === kind ? "" : kind;
+    updateCoverageStatus();
+  };
   scoutNode("featureClose").onclick = handleScoutEscape;
   scoutNode("featureCommute").onclick = () => startFeatureCommute(inspectedFeature, scoutNode("featureTitle").textContent);
   scoutNode("featureCenter").onclick = () => {

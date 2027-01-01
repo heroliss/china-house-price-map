@@ -12,10 +12,13 @@ const HomeMarket = require("../src/market_math");
 const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { collectOffers, boardPrices, trendPrices, historicGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
-const { agencyRecords } = require("./lib/agency-records");
+const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { buildTransactions } = require("./lib/sz-deals");
+const { previousLeases, confirmLeases } = require("./lib/previous-leases");
+const { stationIndex, stationLeases } = require("./lib/station-leases");
+const { guardCoverage } = require("./compare-home-markets");
 const { evidenceTotals } = require("./lib/home-coverage");
 const ROOT = path.join(__dirname, "..");
 
@@ -40,7 +43,7 @@ function collisions(pages, code) {
   return excluded;
 }
 
-function inputs(folder, code) {
+function inputs(folder, code, city, osm, stationRows) {
   const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
   const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
   if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
@@ -66,6 +69,11 @@ function inputs(folder, code) {
     if (proof.discard) continue;
     assert.ok(proof.id && !proofs.has(proof.id), "重复挂牌详情");
     proofs.set(proof.id, proof);
+  }
+  const leaseProofs = new Map();
+  for (const proof of files(path.join(xfl, "lease"), /^\d+\.json$/)) {
+    assert.ok(proof.id && !leaseProofs.has(proof.id), "重复整租详情");
+    leaseProofs.set(proof.id, proof);
   }
   const celine = path.join(folder, "celine.json");
   const catalogue = code === "sz" && fs.existsSync(celine) ? readJson(celine) : null;
@@ -137,9 +145,19 @@ function inputs(folder, code) {
   const skipRents = new Set(code === "sz" ? ["7721290845340909622", "7153604578452176934"] : []);
   const reviewed = path.join(folder, "fang", code + ".json");
   const fang = fs.existsSync(reviewed) ? readJson(reviewed) : [];
+  const kfang = path.join(folder, "kfang-sales", code + ".json");
   const units = path.join(folder, "anjuke", code + ".json");
-  const offers = collectOffers({ code, excluded, listings, proofs, catalogue, aliases, combined, skipSales, skipRents, fang,
-    anjuke: fs.existsSync(units) ? readJson(units) : [],
+  const anjuke = fs.existsSync(units) ? readJson(units) : [];
+  const wuba = path.join(folder, "wuba", code + ".json");
+  const priorPath = path.join(folder, "previous-leases", code + ".json");
+  const previous = fs.existsSync(priorPath) ?
+    previousLeases(readJson(priorPath), code, city, osm, { anjuke, fang }) : new Map();
+  const rentalPages = path.join(folder, "agency-rentals", code + ".json");
+  const checks = new Map();
+  const offers = collectOffers({ code, checks, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
+    kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
+    anjuke, previous, stationRows, wuba: fs.existsSync(wuba) ? readJson(wuba) : [],
+    agencyRentals: fs.existsSync(rentalPages) ? readJson(rentalPages) : [],
     apartments: files(path.join(folder, "stay", code + "-facts")) });
   const boardPath = path.join(folder, "fang", code + "-boards.json");
   const boards = boardPrices(fs.existsSync(boardPath) ? readJson(boardPath) : [], code);
@@ -148,10 +166,13 @@ function inputs(folder, code) {
   const blocks = path.join(folder, "contracts", code + ".json");
   const contracts = contractBlocks(fs.existsSync(blocks) ? readJson(blocks) : [], code, excluded);
   const centanetPath = path.join(folder, "centanet", code + ".json");
-  const centanet = code === "sz" && fs.existsSync(centanetPath) ? centanetSales(readJson(centanetPath), excluded) : new Map();
+  const centanet = code === "sz" && fs.existsSync(centanetPath) ? centanetSales(readJson(centanetPath), excluded, checks) : new Map();
   const agencyPath = path.join(folder, "agency", code + ".json");
-  const agency = fs.existsSync(agencyPath) ? agencyRecords(readJson(agencyPath), code, excluded) : new Map();
-  return { ...tx, contracts, centanet, agency, offers, boards, trends, guides, villages, programs, uses, aliases, combined };
+  const agency = fs.existsSync(agencyPath) ? agencyRecords(readJson(agencyPath), code, excluded, checks) : new Map();
+  const areaReview = path.join(folder, "review", "agency-area", code + ".json");
+  if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
+  const addresses = agencyAddresses(code, excluded);
+  return { ...tx, checks, contracts, centanet, agency, addresses, offers, previous, boards, trends, guides, villages, programs, uses, aliases, combined };
 }
 
 function locateCities(cities, projection) {
@@ -159,7 +180,8 @@ function locateCities(cities, projection) {
   for (const [city, data] of cities) {
     const districts = new Map();
     regions.set(city, districts);
-    for (const group of [data.records, data.contracts, data.centanet, data.agency, data.offers, data.guides, data.villages,
+    if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
+    for (const group of [data.records, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.guides, data.villages,
       data.programs, data.uses, data.aliases, data.boards, data.trends, data.spellings]) {
       if (!group) continue;
       for (const k of group.keys()) {
@@ -179,7 +201,7 @@ function locateCities(cities, projection) {
     const layer = readJson(path.join(ROOT, "data", "layers", "province-" + province + ".json"));
     for (const r of layer.regions) {
       const city = r.sk?.split("|")[0];
-      const keys = regions.get(city)?.get(r.sk);
+      const keys = regions.get(city)?.get(r.sk) || cities.get(city)?.cityNames;
       if (!keys || r.underlaySeal) continue;
       const shape = parseSvgPathRings(r.d);
       if (!shape) continue;
@@ -207,27 +229,54 @@ function summarize(data) {
     villages: a.filter(h => h.village).length, programs: a.filter(h => h.program).length, uses: a.filter(h => h.usage).length };
 }
 
+// Nearby station result pages can span several districts. Search the
+// entire city for homonyms before associating a listing with a home.
+function locateStationPages(folder, byCity, projection) {
+  const pending = new Map(), records = new Map();
+  for (const [city, code] of byCity) {
+    const file = path.join(folder, "agency-stations", code + ".json");
+    if (!fs.existsSync(file)) continue;
+    const pages = readJson(file);
+    const cityNames = new Set(pages.flatMap(p => p.rows.map(r => normalizeCommName(r[1]))));
+    pending.set(city, { pages, cityNames });
+  }
+  if (!pending.size) return records;
+  const locations = locateCities(pending, projection);
+  const stops = stationIndex(ROOT, locations);
+  for (const [city, { pages }] of pending) {
+    records.set(city, stationLeases(byCity.get(city), pages, locations.get(city), stops));
+  }
+  return records;
+}
+
 function importMarkets(folder, output, codes) {
-  const cities = new Map();
+  const date = readJson(path.join(ROOT, "data/osm/index.json")).timestamp.slice(0, 10);
+  const byCity = new Map();
   for (const code of codes) {
     const city = [...BUILTIN_CITY_CODES].find(([, id]) => id === code)?.[0];
     if (!city) throw Error("未知城市 " + code);
-    cities.set(city, inputs(folder, code));
+    byCity.set(city, code);
   }
-  const date = readJson(path.join(ROOT, "data/osm/index.json")).timestamp.slice(0, 10);
   const projection = buildProjection(loadChinaFeatures(ROOT), MAP_BOX);
+  const stationRows = locateStationPages(folder, byCity, projection);
+  const cities = new Map();
+  for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, stationRows.get(city)));
   const located = locateCities(cities, projection);
   const checked = [];
   for (const [city, data] of cities) {
     const code = BUILTIN_CITY_CODES.get(city);
-    const homes = linkMarket(located.get(city), projection.scale, data);
-    const doc = { schema: 1, code, city, osm: date, ...(data.period ? { period: data.period } : {}), homes };
+    if (data.previous.size) confirmLeases(data.previous, located.get(city));
+    const notices = [];
+    const homes = linkMarket(located.get(city), projection.scale, { ...data, notices });
+    const doc = { schema: 1, code, city, osm: date, ...(data.period ? { period: data.period } : {}),
+      ...(notices.length ? { notices } : {}), homes };
     assert.ok(HomeMarket.valid(doc, code, city), city + " 的小区样本字段无效");
     assert.ok(homes.every(h => !h.deal || normalizeCommName(h.name) === normalizeCommName(h.deal.name) ||
       data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0]), "小区名称冲突");
     const file = path.join(output, code + ".json");
     if (fs.existsSync(file)) {
       const old = readJson(file);
+      guardCoverage(old, doc);
       const prev = summarize(old), current = summarize(doc);
       for (const k of ["observed", "robust", "dated", "deals", "broker", "contracts", "centanet", "ijSales", "ijRents", "boards", "trends", "listings", "rent", "leases", "layouts", "historic", "villages", "programs", "uses"]) {
         if (prev[k] && current[k] < prev[k] * .9) throw Error(city + " " + k + "样本数大幅下降，请在独立目录复核");
@@ -251,4 +300,4 @@ if (require.main === module) {
   importMarkets(folder, output, codes);
 }
 
-module.exports = { importMarkets, inputs, summarize, collisions, locateCities };
+module.exports = { importMarkets, inputs, summarize, collisions, locateCities, locateStationPages };

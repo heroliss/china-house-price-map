@@ -14,6 +14,7 @@ const CLIENT_FILES = [
   "map_geometry.js",
   "atlas_math.js",
   "community_math.js",
+  "agency_submarkets.js",
   "market_math.js",
   "estate_math.js",
   "metro_math.js",
@@ -512,6 +513,14 @@ ${readSources(STYLES)}
           </div>
         </div>
         <div class="bgSegRow">
+          <span title="小区名称和数值同时显示时，标出成交、挂牌等依据">小区依据</span>
+          <div class="bgSegBtns" role="group" aria-label="小区名称和数值同时显示时，是否标出取价依据">
+            <button type="button" class="scaleModeBtn active" data-label-origin="auto" title="放大后在小区价格旁显示取价依据">近看</button>
+            <button type="button" class="scaleModeBtn" data-label-origin="on" title="随小区名称和数值一起显示">常显</button>
+            <button type="button" class="scaleModeBtn" data-label-origin="off" title="隐藏取价依据，缩短小区标注">隐藏</button>
+          </div>
+        </div>
+        <div class="bgSegRow">
           <span>随图缩放</span>
           <div class="bgSegBtns" role="group" aria-label="标注随地图缩放的幅度">
             <button type="button" id="lblAutoSmart" data-label-zoom="smart" class="scaleModeBtn active" title="拉远时更紧凑，拉近时稍放大">适中</button>
@@ -811,13 +820,40 @@ ${readSources(STYLES)}
     </svg>
 
     <section id="coverageLegend" class="hudCard" aria-label="数据覆盖图例" hidden>
-      <div class="scoutHead"><b>住宅数据覆盖</b><button type="button" id="coverageClose" class="linkBtn">返回价格</button></div>
-      <div class="coverageGrid">
-        <span class="hasSample"><strong id="coverageLabel">直接样本</strong> <b id="coverageSample"></b></span><span class="hasEstimate">周边估算 <b id="coverageEst"></b></span>
-        <span class="hasRegional">区域参考 <b id="coverageRegional"></b></span>
-        <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
-        <span class="hasLand" title="名称疑似单栋编号、宿舍、专项住房或机构，缺少独立报价时保留轮廓" hidden>暂不估价 <b id="coverageWithheld"></b></span>
-        <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
+      <div class="scoutHead">
+        <button type="button" id="coverageFold" aria-controls="coverageBreakdown" aria-expanded="true" title="收起图例">
+          <b id="coverageTitle">样本地块</b><span id="coverageSample"></span><span id="coverageRatio"></span>
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" id="coverageClose" class="linkBtn">返回价格</button>
+      </div>
+      <div id="coverageBreakdown">
+        <div class="coverageTools">
+          <div id="coverageViews" role="group" aria-label="覆盖图分色依据">
+            <button type="button" aria-pressed="true" data-coverage-view="price" aria-controls="coverageOrigins">地图取值</button>
+            <button type="button" aria-pressed="false" data-coverage-view="pairs" aria-controls="coverageOrigins">买租覆盖</button>
+          </div>
+          <button type="button" class="linkBtn" id="shareCoverage" aria-haspopup="dialog" title="分享覆盖视野与突出类别">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="10" r="2.5"/><circle cx="15" cy="4.5" r="2.5"/><circle cx="15" cy="15.5" r="2.5"/><path d="M7.2 8.8l5.6-3.1m-5.6 5.5 5.6 3.1"/></svg>分享
+          </button>
+        </div>
+        <div class="coverageGrid" id="coverageOrigins" role="group" aria-label="按地图当前取值分色，选择一项突出显示，再选取消">
+          <button type="button" data-cover-kind="paired" hidden><span>两者都有</span><b></b></button>
+          <button type="button" data-cover-kind="saleOnly" hidden><span>仅买卖</span><b></b></button>
+          <button type="button" data-cover-kind="rentOnly" hidden><span>仅整租</span><b></b></button>
+          <button type="button" data-cover-kind="neither" hidden><span>均未覆盖</span><b></b></button>
+          <button type="button" data-cover-kind="trade"><span>成交</span><b></b></button>
+          <button type="button" data-cover-kind="offer"><span>逐套挂牌</span><b></b></button>
+          <button type="button" data-cover-kind="reference"><span>平台参考</span><b></b></button>
+          <button type="button" data-cover-kind="estimate"><span>周边估算</span><b id="coverageEst"></b></button>
+          <button type="button" data-cover-kind="regional"><span>区域参考</span><b id="coverageRegional"></b></button>
+          <button type="button" data-cover-kind="withheld"><span>暂不估价</span><b id="coverageWithheld"></b></button>
+        </div>
+        <div id="coverageCriteria" hidden>买卖含成交或逐套挂牌，整租须有日期和面积</div>
+        <div class="coverageGrid coverageExtra">
+          <span class="hasLand">无价地块 <b id="coverageLand"></b></span><span class="hasBuilding">独立楼栋 <b id="coverageBuilding"></b></span>
+          <span class="hasPublic" title="能与公开记录核对的地块或楼栋，按轮廓计数" hidden>公开记录 <b id="coveragePublic"></b></span>
+        </div>
       </div>
       <div id="coverageStatus" role="status"></div>
     </section>
@@ -951,9 +987,9 @@ ${readSources(STYLES)}
             <select id="saleDays" class="layoutChoice" aria-label="在售挂牌日期范围" hidden></select>
           </div>
           <div class="quoteFilter" id="leaseTime" hidden>
-            <label><input id="datedOnly" type="checkbox"> 只看标有发布或更新日期的挂牌</label>
+            <label><input id="datedOnly" type="checkbox"> 只看房源页标有日期的挂牌</label>
             <span id="dateSummary"></span>
-            <select id="leaseDays" class="layoutChoice" aria-label="整租发布或更新日期范围" hidden></select>
+            <select id="leaseDays" class="layoutChoice" aria-label="整租房源标注日期范围" hidden></select>
           </div>
           <div id="parcelTally" hidden>
             <b id="parcelSampled"></b><span id="parcelEstimated"></span>
@@ -1108,7 +1144,7 @@ ${readSources(STYLES)}
       <li>在小区详情点「加入小区对比」，最多并排看四个小区的单价、月供、估算租金和周边，可跨城市。区县对比单独保留。列表导出 CSV 包含筛选后所有页。</li>
     </ol>
     <h3>放大到街区后</h3>
-    <p>「选房周边」可筛公交地铁、购物、学校、医疗、公园和环境设施。例如设为靠近地铁出入口 800 米，再排除 200 米内有高速路的小区。最多叠加四项，须同时满足。点标记可查来源和附近小区。「分享视野」可预览包含中心坐标和周边条件的链接。灰线表示道路，金色为高速与干线，虚线为铁路与轨道，蓝线为水系。</p>
+    <p>「选房周边」可筛公交地铁、购物、学校、医疗、公园和环境设施。例如设为靠近地铁出入口 800 米，再排除 200 米内有高速路的小区。最多叠加四项，须同时满足。点标记可查来源和附近小区。「分享视野」可预览包含中心坐标和周边条件的链接。在数据覆盖图上点「分享」还会保留分色依据和突出类别。灰线表示道路，金色为高速与干线，虚线为铁路与轨道，蓝线为水系。</p>
     <p>筛选按小区代表点到已标记位置的直线距离，有用地轮廓时也看最近边界，路轨、海岸和河流按线段测距。通勤圈未考虑绕路。排除条件只能排除已标注的设施。请另核实入学资格、实际出入口、窗外视野、排放和噪声。</p>
     <p>「数据覆盖」按住宅轮廓的代表点计数。一个小区可能分为多个地块，列表会合并同一小区的分块。灰色轮廓可能是缺价、特殊用途或暂时无法核实的住宅，不参与估算、分档和中位数。</p>
     <p>「一二手价差」只比较同一期的二手房与新房均价。详情中的两家平台报价按同月比较，缺少同月值时保留各自月份。当前月价格仍可能修订。</p>
@@ -1119,7 +1155,7 @@ ${readSources(STYLES)}
     <h3>哪些数字是估算</h3>
     <p>「市均」或「上级」表示沿用所属城市、县市或大片区的数据。「≈」表示小区估算、月租或历史折算。小区轮廓来自开放地图，新补充的记录按区划、名称和轮廓编号匹配，仍需核对地址和分期。缺少小区样本时，参考同区周边的多笔成交、挂牌或平台参考价，再结合本区均价和附近板块估算。挂牌、平台均价、估算和实际成交价可能有较大差异。</p>
     <p>综合排名不含沿用上级的价格，按名称搜索仍可找到这些区域。板块的「目录参考」表示区县目录未标统计月，不用于小区估算或涨跌对比。板块虚线标出参考点周围最多 2 公里的范围。位置参考区内同名地名、地铁站或小区坐标。无法定位的板块只在搜索和详情中显示。宽视野可能只加载部分住宅轮廓，放大后可继续查看。</p>
-    <p>区县缺少独立指标时参考所属城市。没有整租报价时，优先参考同区 2 公里内有多条整租挂牌的小区，样本不足时结合售价、租金回报率和可用的区级租金估算。部分挂牌未注明日期。回报率未扣空置、税费与维护成本。港澳台部分地区有公开租金数据。广州等地的年度参考表单独列出。时间轴保留缺失月份，详情里的月度样本与当前快照可能采用不同口径。</p>
+    <p>区县缺少独立指标时参考所属城市。缺价时先看同区 2 公里内有多条记录的小区。近处资料不足时，可扩大到 3 公里，至少 6 个小区、合计至少 12 条同类记录。估租还结合售价、租金回报率和可用的区级租金。部分挂牌未注明日期。回报率未扣空置、税费与维护成本。港澳台部分地区有公开租金数据。广州等地的年度参考表单独列出。时间轴保留缺失月份，详情里的月度样本与当前快照可能采用不同口径。</p>
     <p>找不到小区时，放大地图后用「选点」比较自选位置的周边。自填名称、单价和月租只在当前页面保留，导出对比时包含名称与报价。香港资助房和澳门大厦申报均价用紫色标记，可按简繁体名称查找。它们保留原币，不进入主图色阶。</p>
     ${config.estimateReportHtml || ""}
     <details>

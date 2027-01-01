@@ -7,10 +7,14 @@ const assert = require("node:assert/strict");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { agencySource, agencyPage, reviewAgencySales } = require("./lib/agency-pages");
 const { agencyRecords } = require("./lib/agency-records");
+const { rentalSource, rentalPage } = require("./lib/agency-rentals");
+const { stationSource, stationPage } = require("./lib/station-leases");
 const { contractBlocks } = require("./lib/portal-contracts");
-const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, apartmentOffer, anjukeOffer, celineOffers, saleProof } = require("./lib/home-offers");
-const { observedDate, fangListing, anjukeListing } = require("./lib/home-samples");
-const { listingCode } = require("../src/market_math");
+const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, apartmentOffer, anjukeOffer, celineOffers, saleProof, rentProof } = require("./lib/home-offers");
+const { wubaOffer } = require("./lib/wuba-rentals");
+const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases } = require("./lib/home-samples");
+const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
+const { listingCode, wubaCity, wubaLink, kfangSaleLink } = require("../src/market_math");
 
 const validCodes = new Set(BUILTIN_CITY_CODES.values());
 const field = s => typeof s === "string" && !!s.trim() && s.length <= 120 && !/[\p{Cc}|]/u.test(s);
@@ -44,12 +48,44 @@ function reviewPages(rows, readPage, prices) {
       out.set("celine.json", { at, rows: celineOffers(readPage("celine.html")) });
       continue;
     }
+    if (/^https:\/\/[a-z]+\.5i5j\.com\/zufang\/subway\//.test(url)) {
+      const source = stationSource(row);
+      const info = stationPage(readPage(source.file), source);
+      const file = "agency-stations/" + code + ".json";
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(info);
+      continue;
+    }
+    if (/^https:\/\/[a-z]+\.5i5j\.com\/zufang\//.test(url)) {
+      const source = rentalSource(row);
+      const info = rentalPage(readPage(source.file), source);
+      assert.ok(agencyLeases([info], code).length, "小区用途不符合整租挂牌要求");
+      const file = "agency-rentals/" + code + ".json";
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(info);
+      continue;
+    }
     if (/^https:\/\/[a-z]+\.5i5j\.com\//.test(url)) {
       const source = agencySource(row);
       agency.push(agencyPage(readPage(source.file), source));
       continue;
     }
     assert.ok(field(name) && field(district), "行政区或小区名称无效");
+    if (url.startsWith("https://m.kfang.com/")) {
+      const id = /\/([1-9]\d{5,9})\.html$/.exec(url)?.[1];
+      const item = { source: "kfang", id };
+      assert.ok(id && kfangSaleLink(code, item) === url && kfangSaleLink(code, item, true) === row.detail,
+        "看房网挂牌与交易信息编号须一致");
+      const card = kfangCard(readPage(`${code}-kfang-${id}.html`), code, id);
+      const info = kfangDetail(readPage(`${code}-kfang-${id}-info.html`), card, observedDate(at));
+      assert.ok(info && info.name === name && info.district === district && info.zone === plate &&
+        info.date === row.date && info.rooms === row.rooms && info.amount === row.price &&
+        info.area === row.area && info.total === row.total, name + " 的看房网两页数据不符");
+      const file = `kfang-sales/${code}.json`;
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push({ ...info, at });
+      continue;
+    }
     const mobile = /^https:\/\/m\.fang\.com\/(esf|zf)\/([a-z]+)\/([38]_\d{8,12})\.html$/.exec(url);
     if (mobile || desktop) {
       const city = [...BUILTIN_CITY_CODES].find(([, k]) => k === code)[0];
@@ -81,6 +117,21 @@ function reviewPages(rows, readPage, prices) {
       out.get(file).push(info);
       continue;
     }
+    const wb = /^https:\/\/[a-z]+\.58\.com\/zufang\/(\d{13,16})x\.shtml$/.exec(url);
+    if (wb) {
+      const id = wb[1];
+      assert.equal(wubaLink(code, { id }), url, "58 同城城市或编号不符");
+      const city = [...BUILTIN_CITY_CODES].find(([, k]) => k === code)[0];
+      const page = readPage(code + "-wuba-" + id + ".txt").replace(/\r/g, "").trim();
+      const title = page.split("\n", 1)[0];
+      const info = wubaOffer({ title, text: page, at, url }, code, city, wubaCity(code));
+      assert.ok(info && info.amount === row.price && info.name === name && info.district === district &&
+        info.zone === plate && wubaListing(info, code), name + " 的 58 同城整租信息与清单不符");
+      const file = `wuba/${code}.json`;
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(info);
+      continue;
+    }
     if (/^https:\/\/[a-z]+\.zu\.anjuke\.com\/g?fangyuan\/\d+$/.test(url)) {
       const id = url.split("/").pop();
       const city = [...BUILTIN_CITY_CODES].find(([, k]) => k === code)[0];
@@ -99,22 +150,29 @@ function reviewPages(rows, readPage, prices) {
       const record = { url: href, name, d: district, plate };
       if (!records.has(prefix)) records.set(prefix, []);
       records.get(prefix).push(record);
-      assert.ok(row.sales === undefined || (Array.isArray(row.sales) && !row.directoryOnly), "挂牌清单格式不符");
+      for (const details of [row.sales, row.leases]) {
+        assert.ok(details === undefined || (Array.isArray(details) && !row.directoryOnly), "挂牌清单格式不符");
+      }
       // Keep the other entries of the same directory for homonym checks.
       if (row.directoryOnly === true) continue;
       const info = offerPage(readPage(prefix + "-" + id + ".html"), record, prefix);
       assert.ok(!info.review, name + " 房源卡片格式发生变化，请核对");
       if (!info.sale.length && !info.rent.length) empty++;
-      for (const record of row.sales || []) {
-        const t = info.sale.find(t => t.id === record.id);
-        assert.ok(t, name + " 挂牌不在原始小区卡片中");
-        const key = `xfl/${prefix}/proof/${t.id}.json`;
-        assert.ok(!out.has(key), "重复挂牌详情");
-        assert.ok(Math.abs(Date.parse(observedDate(record.at)) - Date.parse(observedDate(at))) <= 7 * 86400000,
-          "挂牌详情和小区页面复核间隔过长");
-        const doc = saleProof(readPage(prefix + "-sale-" + t.id + ".html"), name, t);
-        assert.ok(doc, name + " 挂牌日期或在售详情不符");
-        out.set(key, { code, community: id, observed: record.at, ...doc });
+      for (const [kind, details, cards, readProof] of [
+        ["sale", row.sales, info.sale, saleProof], ["lease", row.leases, info.rent, rentProof],
+      ]) {
+        for (const record of details || []) {
+          const t = cards.find(t => t.id === record.id);
+          assert.ok(t, name + " 挂牌不在原始小区卡片中");
+          const dir = kind === "sale" ? "proof" : "lease";
+          const key = `xfl/${prefix}/${dir}/${t.id}.json`;
+          assert.ok(!out.has(key), "重复挂牌详情");
+          assert.ok(Math.abs(Date.parse(observedDate(record.at)) - Date.parse(observedDate(at))) <= 7 * 86400000,
+            "挂牌详情和小区页面复核间隔过长");
+          const doc = readProof(readPage(`${prefix}-${kind}-${t.id}.html`), name, t);
+          assert.ok(doc, name + " 挂牌日期或房源详情不符");
+          out.set(key, { code, community: id, observed: record.at, ...doc });
+        }
       }
       out.set(`xfl/${prefix}/audit/${id}.json`, { ...info, observed: at });
     } else {
@@ -127,8 +185,13 @@ function reviewPages(rows, readPage, prices) {
   }
   for (const [code, list] of records) out.set("xfl/" + code + "/review-list.json", { records: list });
   if (agency.length) {
-    const { approved, held } = reviewAgencySales(agency, prices || listedDistricts());
+    const { approved, held, areaReview } = reviewAgencySales(agency, prices || listedDistricts());
     if (held.size) out.set("review/agency-held.json", [...held].sort());
+    for (const code of new Set(areaReview.map(p => p.code))) {
+      const pages = areaReview.filter(p => p.code === code);
+      agencyRecords(pages, code, new Set(), new Map(), true);
+      out.set("review/agency-area/" + code + ".json", pages);
+    }
     for (const code of new Set(approved.map(p => p.code))) {
       const pages = approved.filter(p => p.code === code);
       agencyRecords(pages, code);

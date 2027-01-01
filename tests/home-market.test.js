@@ -11,7 +11,7 @@ const { verifyStats, buildTransactions, restoreGroups, spellingSubset } = requir
 const { assertPublicFields } = require("../scripts/lib/verify-home-markets");
 const { collect, splitPeriod, readReply } = require("../scripts/collect-sz-sales");
 const { reviewPages } = require("../scripts/review-home-pages");
-const { agencyRecords } = require("../scripts/lib/agency-records");
+const { agencyRecords, agencyAddresses } = require("../scripts/lib/agency-records");
 const { evidenceTotals, exampleView } = require("../scripts/lib/home-coverage");
 const { centanetSales } = require("../scripts/lib/centanet");
 const { contractBlocks } = require("../scripts/lib/portal-contracts");
@@ -162,6 +162,40 @@ test("可选同步只读公开统计，限额停止并可离线核对，不重�
 
 const xfl = { url: "/xiaoqu/sz-1000000000001.html", name: community, d: district, plate };
 const card = (type, id, body) => `<a class="ttfe-f-house-card type-${type}-house visible" href="/${type === "old" ? "ershoufang" : "zufang"}/sz-100000000000${id}.html">${body}</a>`;
+test("整租详情可以核准取整面积和剔除失效房源，核对日不当作发布日", () => {
+  const id = "1000000000004";
+  const row = { url: "https://m.xflapp.com" + xfl.url, code: "sz", name: community, district, plate,
+    at: "2026-12-20T12:00:00Z", leases: [{ id, at: "2026-12-21T05:00:00Z" }] };
+  const listing = "<title>" + community + ",深圳幸福里</title>小区概况" +
+    card("rental", 4, "整租 示例花园一期 5,200元/月 2室1厅/70平/东");
+  const detail = `<title>${community}租房,整租·${community},租房-幸福里</title>
+    5200 元/月 押二付一 反馈 整租·${community} 房源发布机构 2室1厅1卫 户型 70.94㎡ 面积 年代 -- 上架 非首次出租`;
+  const get = (text, manifest = row) => {
+    const { out } = reviewPages([manifest], file => file === "sz-lease-" + id + ".html" ? text : listing);
+    const hit = out.get("xfl/sz/lease/" + id + ".json");
+    const listings = [out.get("xfl/sz/audit/1000000000001.json")];
+    return collectOffers({ code: "sz", listings, apartments: [], leaseProofs: new Map([[id, hit]]) }).get(keyFor(district, community));
+  };
+  const sample = get(detail);
+  assert.equal(sample.rent.value, 73.3);
+  assert.deepEqual(get(detail.replace("2室1厅1卫", "2室1卫")), sample);
+  assert.deepEqual(get(detail.replace("2室1厅1卫", "2室1厅")), sample);
+  assert.equal(sample.layouts.two.example.area, 70.94);
+  assert.equal(sample.rent.example.detailAt, "2026-12-21");
+  assert.ok(!Market.hasDates(sample.rent));
+  assert.equal(sample.rent.example.date, undefined);
+  for (const other of [detail.replace("5200", "5000"), detail.replace("70.94", "71.00"),
+    detail.replace("2室", "1室"), detail + " 已下架"]) assert.equal(get(other), undefined);
+  assert.throws(() => get(detail.replace("整租", "合租")), /详情不符/);
+  assert.throws(() => get(detail, { ...row, leases: [{ id, at: "2026-12-30T12:00:00Z" }] }), /间隔过长/);
+  const pack = { schema: 1, city: "深圳", code: "sz", osm: end, homes: [
+    { sk: "深圳|南山", name: community, ids: [11], ...sample }] };
+  assertPublicFields(pack);
+  assert.ok(Market.valid(pack, "sz", "深圳"));
+  sample.rent.example.detailAt = "2026-12-28";
+  assert.ok(!Market.valid(pack, "sz", "深圳"));
+});
+
 test("只解析同小区在售和整租卡片，校验总价，剔除合租、推荐、隐藏数据和过期房源", () => {
   const html = "<title>" + community + ",深圳幸福里</title>小区概况" + [
     card("old", 1, "2室1厅 示例花园一期 80平/南 400万 50,000元/平"),
@@ -249,6 +283,31 @@ test("挂牌去重及异常过滤，分开按面积和按户型统计，不以�
   assert.equal(summarize([lease(2, 60000, 75), lease(3, 50000, 55)], false).value, 55000);
   assert.equal(summarize([lease(1, 5600, 0)], true), null);
   assert.throws(() => historicGuides([]), /完整/);
+});
+
+test("一室与同小区相近面积整套租金冲突时暂缓，正常报价和缺乏旁证的便宜房源不一刀切", () => {
+  const low = lease(1, 800, 117.09, 1), copy = lease(2, 900, 88.89, 1);
+  const b = lease(3, 4500, 89.83, 3), c = lease(4, 4300, 88.94, 3);
+  const { rent, layouts } = summarizeLeases([b, low, c, copy]);
+  assert.equal(rent.count, 2);
+  assert.equal(layouts.three.value, 4400);
+  assert.ok(!layouts.one);
+  assert.equal(summarizeLeases([low, copy]).layouts.one.value, 850);
+  assert.equal(summarizeLeases([low, lease(5, 1500, 60)]).rent, null);
+  assert.equal(summarizeLeases([b, lease(6, 3400, 88, 1)]).layouts.one.value, 3400);
+  assert.equal(summarizeLeases([lease(7, 1000, 80, 1), lease(8, 1100, 82)]).layouts.one.value, 1000);
+});
+
+test("仅五室以上的挂牌保留原价，只作大户型折算，不参与邻近小区的普通整租估算", () => {
+  const large = [lease(1, 90000, 398, 7), lease(2, 65000, 320, 6), lease(3, 70000, 350, 5)];
+  const { rent, layouts } = summarizeLeases(large);
+  assert.equal(rent.largeOnly, true);
+  assert.equal(rent.count, 3);
+  assert.deepEqual(layouts, {});
+  assert.equal(Market.comparable({ name: "海景花园", rent }), null);
+  const mixed = summarizeLeases([...large, lease(4, 30000, 150, 4)]);
+  assert.ok(!mixed.rent.largeOnly);
+  assert.equal(Market.comparable({ name: "海景花园", rent: mixed.rent }).rent, mixed.rent.value);
 });
 
 test("整租的取整面积不重复计数，保留可区分面积、户型和不同报价", () => {
@@ -757,7 +816,7 @@ test("整租综合模式先按日期再按室数选择，原月租与折算不�
   assert.equal(get("two", "layout"), h.layouts.two);
   const items = [{ market: h }, { market: { layouts: h.layouts } }, { estimated: true }];
   const c = Market.coverage(items, "two", "auto");
-  assert.deepEqual([c.direct, c.monthly, c.converted, c.layout, c.datedLayout, c.datedSized], [2, 1, 1, 2, 0, 1]);
+  assert.deepEqual([c.direct, c.monthly, c.converted, c.layout, c.datedLayout, c.datedSized, c.datedMonthly], [2, 1, 1, 2, 0, 1, 0]);
 });
 
 test("别名和原名都有报价时逐条去重，两个小区页并存时不跨页面合并", () => {
@@ -943,7 +1002,15 @@ test("异地逐套挂牌须有城市、区位、日期、户型和正文价格�
   const html = `<title>${community}租房__2_4500.00元/月出租_广州手机房天下</title>
     4500 元/月 2室1厅1卫 整租 64㎡ 面积 ${community} ${end}更新
     4500 租金(元/月) ${community} 小区详情 天河${plate} 建成2014年`;
+  const large = sale.replace("2室-房天下", "4室-房天下").replace("2室1厅1卫", "4室3厅")
+    .replace("64㎡", "320㎡").replace("62500元/平米", "12500元/平米 楼层 低楼层/3层");
+  const largeManifest = { ...ask, price: 12500, rooms: 4, area: 320 };
+  assert.throws(() => reviewPages([largeManifest], () => large));
+  assert.doesNotThrow(() => reviewPages([largeManifest], () => large.replace("/3层", "/32层")));
   const details = f => ({ "gz-esf-8_1234567801.html": sale, "gz-zf-3_123456789.html": html })[f];
+  const split = sale.replace("广州天河", "广州天河区").replace("(天河-", "(天河区-") + community + " 小区详情";
+  assert.doesNotThrow(() => reviewPages([{ ...ask, district: "天河区" }], () => split));
+  assert.throws(() => reviewPages([{ ...ask, plate: "区" + plate }], () => split));
   const rows = reviewPages([ask, lease], details).out.get("fang/gz.json");
   const collectRows = fang => collectOffers({ code: "gz", listings: [], apartments: [], fang });
   assert.equal(rows[0].total, 400);
@@ -951,11 +1018,32 @@ test("异地逐套挂牌须有城市、区位、日期、户型和正文价格�
   const merged = collectRows(rows).get(keyFor("天河", community, "gz"));
   assert.equal(merged.ask.value, 62500);
   assert.equal(merged.layouts.two.value, 4500);
+  const joined = [{ ...rows[0], district: "天河区" }, { ...rows[1], zone: "区" + plate }];
+  assert.deepEqual(collectRows(joined).get(keyFor("天河", community, "gz")), merged);
+  for (const change of [{ zone: "区另一个板块" }, { ...rows[0], id: "8_1234567803", zone: "区" + plate },
+    { estateId: "2812010410" }]) {
+    assert.equal(collectRows([{ ...joined[0], estateId: "2812010405" }, { ...joined[1], ...change }]).size, 0);
+  }
   const doc = { schema: 1, code: "gz", city: "广州", osm: end, homes: [{ sk: "广州|天河", ids: [13],
     name: community, ...merged }] };
   assert.ok(Market.valid(doc, "gz", "广州"));
   assert.throws(() => collectRows([{ ...rows[0], zone: undefined }]));
   assert.equal(collectRows([rows[0], { ...rows[1], zone: "另一片区" }]).size, 0);
+  const ref = `<a href="/xiaoqu/gz/2812010405.html">${community} <span>小区详情</span></a>`;
+  const linked = extra => reviewPages([ask, lease], f =>
+    details(f) + (f.includes("esf") ? ref : extra)).out.get("fang/gz.json");
+  const across = extra => {
+    const [a, b] = linked(extra);
+    return collectRows([a, { ...b, zone: "另一片区" }]).size;
+  };
+  assert.equal(across(ref), 1);
+  assert.equal(across(""), 0);
+  assert.equal(across(ref.replace("/gz/", "/bj/")), 0);
+  assert.equal(across(ref.replace(community, "相似花园")), 0);
+  assert.equal(across("猜你喜欢 " + ref), 0);
+  assert.equal(across(ref + ref.replace("0405", "0406")), 0);
+  assert.equal(collectRows(linked(ref.replace("0405", "0406"))).size, 0);
+  assert.throws(() => collectRows([{ ...rows[0], estateId: "12" }]), /小区详情编号/);
   for (const h of [sale.replace("广州", "深圳"), sale.replace("400万", "420万"), sale.replace("天河-", "黄埔-"),
     sale.replace("发布", "更新"), sale.replace("户型", "户型 工业").replace("看房", "写字楼"),
     sale + " 发布 " + end]) assert.throws(() => reviewPages([ask], () => h));
@@ -1096,7 +1184,9 @@ test("安居客仅接受同户型整租，房屋编码、更新日、区位及�
     district, plate: "蛇口", name, price: 6800, at: end + "T10:30:00Z" };
   const html = `<title>〖多图〗${name}，蛇口租房，近地铁两居，南山租房-深圳58安居客</title>
     <p>6800元/月 2室1厅 68.00平方米</p><b>整租</b>
-    <p>房屋编码：${id}，更新时间：2026年12月16日</p>
+    <h3>房屋信息</h3><p>房屋编码：${id}，更新时间：2026年12月16日</p>
+    <p>6800元/月 付3押1</p><p>户型： 2室1厅1卫</p>
+    <p>类型： 普通住宅</p><p>楼层： 中层</p><p>朝向： 南</p>
     <p>面积： 68.00平方米</p><p>小区： ${name} (南山 蛇口)</p>
     <script>隐藏的报价 1元/月</script>`;
   const get = (text, manifest = row) => reviewPages([manifest], () => text).out.get("anjuke/sz.json");
@@ -1104,7 +1194,12 @@ test("安居客仅接受同户型整租，房屋编码、更新日、区位及�
   const read = anjuke => collectOffers({ code: "sz", listings: [], apartments: [], anjuke });
   const offers = read(records).get("南山|新湖花园");
   const alt = { ...row, url: row.url.replace("/fangyuan/", "/gfangyuan/") };
-  const gRows = get(html, alt);
+  const owner = html.replace("<p>类型： 普通住宅</p>", "");
+  const gRows = get(owner, alt);
+  assert.throws(() => get(owner));
+  assert.throws(() => get(owner.replace("楼层：", ""), alt));
+  assert.throws(() => get(owner + "房间出租", alt));
+  assert.throws(() => get(html.replace("普通住宅", "写字楼"), alt));
   const gExample = read(gRows).get("南山|新湖花园").rent.example;
   assert.equal(Market.anjukeLink("sz", gExample), alt.url);
   assert.equal(Market.anjukeLink("sz", offers.rent.example), row.url);
@@ -1129,6 +1224,7 @@ test("安居客仅接受同户型整租，房屋编码、更新日、区位及�
   assert.ok(!Market.valid(doc, "sz", "深圳"));
   delete g.example.gPage;
   for (const mutation of [html.replace("整租", "合租"), html.replace("南山 蛇口", "南山 南头"),
+    html.replace("户型： 2室", "户型： 1室"), html.replace("6800元/月 付", "6700元/月 付"),
     html.replace("面积： 68", "面积： 88"), html.replace("16日", "32日"),
     html.replace("近地铁两居", "次卧"), html.replace(id, "4812021354000123"), html + "房源已下架"]) {
     assert.throws(() => get(mutation));
@@ -1448,10 +1544,36 @@ test("成交异常的小区整组留待核对，保留独立的租约，不按�
   const page = { code: "bj", district: "朝阳", rows: [row("争议园", 8000), row("争议园", 48000),
     row("甲花园", 45000), row("乙花园", 49000), row("丙花园", 26000)] };
   const lease = { ...page, rent: true, rows: [["争议园", "2026-11-05", 2, 100, 5000]] };
-  const { held, approved } = reviewAgencySales([page, lease], new Map([["北京|朝阳", 71000]]));
+  const { held, approved, areaReview } = reviewAgencySales([page, lease], new Map([["北京|朝阳", 71000]]));
   assert.equal(held.size, 1);
   assert.deepEqual(approved[0].rows, page.rows.slice(2));
   assert.deepEqual(approved[1], lease);
+  assert.deepEqual(areaReview, [{ ...page, rows: page.rows.slice(0, 2) }]);
+  const checks = new Map();
+  const original = { ...areaReview[0], at: "2026-11-05", option: "", slug: "chaoyangqu", rent: false };
+  assert.equal(agencyRecords([original], "bj", new Set(), checks, true).size, 0);
+  assert.deepEqual(checks.get("朝阳|争议园"), { ijArea: "2026-11-05" });
+  checks.clear();
+  assert.equal(agencyRecords([original], "bj", new Set(), checks).size, 0);
+  assert.deepEqual(checks.get("朝阳|争议园"), { ijSale: "2026-11-05" });
+  checks.clear();
+  agencyRecords([original], "bj", new Set(["朝阳|争议园"]), checks, true);
+  assert.equal(checks.size, 0);
+});
+
+test("同日同面积同总价的室数冲突只冻结该笔，重复页面不能恢复它或抹掉独立租约", () => {
+  const base = { code: "wuxi", district: "惠山", at: end, slug: "huishanqu", option: "", rent: false };
+  const a = [community, "2026-04-11", 4, 99.58, 157, 15766];
+  const b = [community, "2026-04-11", 3, 99.58, 157, 15766];
+  const c = [community, "2026-04-13", 3, 100, 158, 15800];
+  const lease = { ...base, rent: true, rows: [[community, "2026-11-01", 3, 100, 3000]] };
+  for (const rows of [[a, b, a, c], [b, b, c, a], [c, b, a, b]]) {
+    const result = agencyRecords([{ ...base, rows }, lease], "wuxi").get(keyFor(base.district, community));
+    assert.equal(result.ijSale.count, 1);
+    assert.equal(result.ijSale.value, 15800);
+    assert.equal(result.ijRents[0].value, 3000);
+  }
+  assert.equal(agencyRecords([{ ...base, rows: [a, b] }], "wuxi").size, 0);
 });
 
 test("我爱我家成交按区、日期、总价和面积核验并跨页去重，苏州域名不会错认成深圳", () => {
@@ -1598,4 +1720,31 @@ test("扩展城市的签约页需要同时匹配网站代号、区名、栏目�
     assert.equal(Market.agencyLink({ code, sk: city + "|其他区" }, values.ijSale), "");
     assert.throws(() => reviewPages([doc], () => html.replace(label + "二手房", "其他区二手房"), new Map()));
   }
+});
+
+test("太原的街道前缀逐个绑定地块，重名、真实同名地块和分期冲突都不借价", () => {
+  const city = "taiyuan";
+  const entry = { code: city, name: "住宅苑一期", street: "滨河路", district: "晋源",
+    id: 921, source: "滨河路住宅苑一期", evidence: ["https://example.org/project"] };
+  const key = n => keyFor(entry.district, n, city);
+  const addresses = agencyAddresses(city, new Set(), [entry]);
+  const price = { ijSale: { name: entry.source, value: 10000 }, ijRents: [{ name: entry.source, rooms: 2 }] };
+  const market = { addresses, agency: new Map([[key(entry.source), price]]),
+    records: new Map(), offers: new Map(), guides: new Map() };
+  const point = (name, id) => ({ x: 1, y: 5, lat: 37, row: [1, 5, name, id] });
+  const group = (name, id) => ({ sk: "太原|晋源", norm: normalizeCommName(name), points: [point(name, id)] });
+  const main = group(entry.name, entry.id);
+  assert.equal(linkMarket([main], 111, market)[0].ijSale, price.ijSale);
+  assert.equal(linkMarket([group(entry.name, 77)], 111, market).length, 0);
+  assert.equal(linkMarket([group("住宅苑二期", 921)], 111, market).length, 0);
+  assert.equal(linkMarket([group("住宅苑1期", 921)], 111, market).length, 0);
+  assert.equal(linkMarket([main, group(entry.source, 77)], 111, market)[0].name, entry.source);
+  assert.equal(linkMarket([main, group(entry.source, 77)], 111, market).length, 1);
+  assert.equal(agencyAddresses(city, new Set([key(entry.name)]), [entry]).size, 0);
+  assert.equal(agencyAddresses("sh", new Set(), [entry]).size, 0);
+  assert.throws(() => agencyAddresses(city, new Set(), [entry, entry]), /编号/);
+  assert.throws(() => agencyAddresses(city, new Set(), [{ ...entry, source: "滨河路住宅苑二期" }]), /编号/);
+  assert.throws(() => agencyAddresses(city, new Set(), [{ ...entry, evidence: [] }]), /依据/);
+  price.ijRents[0].name = "滨河路住宅苑二期";
+  assert.equal(linkMarket([main], 111, market).length, 0);
 });

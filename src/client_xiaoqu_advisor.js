@@ -15,6 +15,11 @@ function refreshSelectedParcel() {
   const matched = latest.matchedItem;
   if (previous.market === latest.market && previous.unitPrice === latest.unitPrice && previous.priceSource === latest.priceSource &&
       matched?.id === previous.matchedItem?.id && latest.plateName === previous.plateName &&
+      previous.evidence?.basis === latest.evidence?.basis && previous.evidence?.radius === latest.evidence?.radius &&
+      previous.evidence?.observations === latest.evidence?.observations && previous.evidence?.nearest === latest.evidence?.nearest &&
+      previous.evidence?.listing?.price === latest.evidence?.listing?.price &&
+      previous.evidence?.listing?.samples === latest.evidence?.listing?.samples &&
+      previous.evidence?.listing?.radius === latest.evidence?.listing?.radius &&
       previous.evidence?.samples === latest.evidence?.samples &&
       previous.evidence?.boards === latest.evidence?.boards) return;
   const r = latest.dist;
@@ -277,10 +282,10 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
   if (isLease) {
     const layout = RENT_LAYOUTS[rentLayout];
     amount = monthlyForHome(price, r, yieldRate, m);
-    tag = !offer ? "月租估算" : monthlyQuote(m) ? "同室数挂牌" : "挂牌折算";
+    tag = !offer ? "月租估算" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
     if (offer) {
       const n = offer.count;
-      const type = monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : "整租";
+      const type = monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
       const basis = monthlyQuote(m) ? (n > 1 ? "月租中位数" : "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
       note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
     } else if (homeRentEstimate(m)) {
@@ -321,7 +326,7 @@ function communityBudget(price, yieldRate, market) {
   const monthly = Math.round(calcMonthlyPayment(total * (1 - calcDown), calcRate, 30));
   const offer = rentalOffer(market);
   const rent = HomeMarket.monthly(offer, area) ?? HomeMarket.monthly(homeRentEstimate(market), area) ?? estimatedAreaRent(price, yieldRate, area);
-  const title = area + "㎡ " + (offer ? "挂牌折算" : "估算月租");
+  const title = area + "㎡ " + (offer?.largeOnly ? "大户型折算" : offer ? "挂牌折算" : "估算月租");
   return `<div class="localBudget">
     <div><small>${area}㎡ 总价约</small><b>${(total / 10000).toFixed(1)} 万</b></div>
     <div><small>首付 ${Math.round(calcDown * 100)}% 月供</small><b>¥${fmt(monthly)}</b></div>

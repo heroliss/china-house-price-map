@@ -2,7 +2,7 @@
 // title, market type and posted prices must all agree. A masked price is
 // missing data, even when the other fields would allow a calculation.
 const assert = require("node:assert/strict");
-const { agencyLink, day } = require("../../src/market_math");
+const { agencyLink, agencyArea, day } = require("../../src/market_math");
 const { keyFor, observedDate } = require("./home-samples");
 const { publicHtml, visibleText } = require("./home-offers");
 const { BUILTIN_CITY_CODES } = require("./cities");
@@ -25,12 +25,19 @@ function agencyPage(html, source) {
   const city = cities.get(code);
   const body = publicHtml(html);
   const title = visibleText(body.match(/<title\b[^>]*>([^<]{1,300})<\/title>/i)?.[1] || "");
+  const local = agencyArea(code, district, slug);
+  const parent = local?.parent || slug;
   const label = code === "sh" && district === "浦东新" ? "浦东" :
     code === "taiyuan" && district === "万柏林区" ? "万柏林" :
     code === "tj" && district === "滨海新" ? "滨海新区" :
-    code === "suzhou" && slug === "yuanqu" ? "园区" : code === "suzhou" && slug === "xinqu" ? "新区" : district;
-  assert.ok(title.endsWith(`-${city}${label}${rent ? "租房" : "二手房"}成交价格-${city}我爱我家官网`),
+    code === "suzhou" && parent === "yuanqu" ? "园区" : code === "suzhou" && parent === "xinqu" ? "新区" : district;
+  assert.ok(title.endsWith(`-${city}${local?.zone || label}${rent ? "租房" : "二手房"}成交价格-${city}我爱我家官网`),
     "成交页标题与来源不符");
+  if (local) {
+    const path = visibleText(body).replace(/&gt;|&#62;/gi, ">").replace(/\s+/g, "");
+    assert.ok(path.includes(`${city}二手房成交>${label}二手房成交>${local.zone}二手房成交`),
+      "我爱我家板块导航与区划不符");
+  }
   const text = visibleText(body).replace(/&middot;|&#183;/gi, "·").replace(/&sup2;/gi, "²");
   const row = /(?:^| )([\u3400-\u9fff0-9a-zA-Z()（）·.-]{3,32}) (\d)室\s*(\d)厅\s*\d卫 \2室\3厅\s*·\s*(\d+(?:\.\d{1,3})?)平米\s*·\s*[东西南北]+ (成交|签约)日期[：:]\s*(20\d\d-\d\d-\d\d) (\d+(?:\.\d+)?)\s*(元\/月|万\s*单价\s*(\d+)元\/(?:㎡|m²))(?= |$)/g;
   const filter = Number(option.match(/r(\d+)/)?.[1]);
@@ -78,15 +85,19 @@ function reviewAgencySales(pages, prices = new Map()) {
       if (unit * 2.5 < Math.min(price, mid) || unit > Math.max(price, mid) * 2.5) held.add(id);
     }
   }
-  const approved = [];
+  const approved = [], areaReview = [];
   for (const p of pages) {
+    if (!p.rent) {
+      const rejected = p.rows.filter(([name]) => held.has(key(p, name)) && !held.has(key(p, name) + "|all"));
+      if (rejected.length) areaReview.push({ ...p, rows: rejected });
+    }
     const rows = p.rows.filter(([name]) => {
       const id = key(p, name);
       return !held.has(id + "|all") && (p.rent || !held.has(id));
     });
     if (rows.length) approved.push({ ...p, rows });
   }
-  return { approved, held };
+  return { approved, held, areaReview };
 }
 
 module.exports = { agencySource, agencyPage, reviewAgencySales };

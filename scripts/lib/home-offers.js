@@ -66,6 +66,26 @@ function offerPage(html, record, code) {
   return result;
 }
 
+// The rental detail page often says only “-- 上架”. Checking its area
+// and price today does not supply a listing date or confirm availability.
+function rentProof(html, name, offer) {
+  const body = publicHtml(html);
+  const title = visibleText(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(body)?.[1] || "");
+  const text = visibleText(body).split(/房屋配套|周边房源|相似房源|推荐房源|相关推荐|房源亮点/)[0];
+  const expected = "整租·" + name;
+  if (!name || !title.startsWith(name + "租房," + expected + ",") || !title.includes("幸福里")) return null;
+  if (/已下架|已出租|已失效|已过期|已租出|暂不出租/.test(text)) return { id: offer.id, discard: "unavailable" };
+  if (/合租|车位出租|短租|床位|隔断|次卧|主卧出租|分租|办公|写字楼|酒店式|商住两用|商铺/.test(text)) return null;
+  const m = /(?:^|\s)([1-9]\d{2,5}) 元\/月 [^ ]{1,14} 反馈 整租·(.{2,45}?) 房源发布机构 ([1-8])室(?:\d厅(?:\d卫)?|\d卫) 户型 (\d+(?:\.\d{1,2})?)㎡ 面积(?: |$)/.exec(text);
+  if (!m || m[2] !== name) return null;
+  const [amount, rooms, area] = [Number(m[1]), Number(m[3]), Number(m[4])];
+  if (rooms !== offer.rooms || amount !== offer.amount || !(area >= 15 && area <= 600) ||
+      (area !== offer.area && (!Number.isInteger(offer.area) || Math.abs(area - offer.area) >= 1))) {
+    return { id: offer.id, discard: "mismatch" };
+  }
+  return { id: offer.id, amount, rooms, area };
+}
+
 // The community page sometimes still displays a listing from years ago.
 // Confirm the individual public page, including date, property type, name,
 // price, floor area and room count before treating a sale as a dated quote.
@@ -85,7 +105,7 @@ function saleProof(html, name, offer) {
       Math.abs(amount - unit * area) > Math.max(5000, amount * .005) ||
       !Number.isFinite(Date.parse(m[5])) || new Date(m[5]).toISOString().slice(0, 10) !== m[5]) return null;
   const built = Number(/年代\s+((?:19|20)\d\d)年/.exec(text)?.[1]);
-  return { id: offer.id, unit, area, rooms, date: m[5], ...(built ? { built } : {}) };
+  return { id: offer.id, unit, area, rooms, total: amount / 10000, date: m[5], ...(built ? { built } : {}) };
 }
 
 // Some public cards give an area rather than an administrative district.
@@ -177,19 +197,31 @@ function anjukeOffer(html, row, city) {
       !title.endsWith("，" + district + "租房-" + city + "58安居客") ||
       /合租|短租|床位|日租|找室友|次卧|主卧|多人间|写字楼|商铺|工作室|办公|隔断|厂房|仓库|酒店|员工宿舍|单间出租|整栋出租|多户型可选|可分租/.test(title)) return null;
   const text = visibleText(content).split(/猜你喜欢|推荐房源|相似房源|附近房源/)[0];
-  if (!/(?:^| )整租(?: |$)|正规户型,\s*整套出租/.test(text) ||
-      /已下架|已出租|已过期|无效房源|已失效|已被删除|不再出租|已租出|(?:^| )合租(?: |$)/.test(text)) return null;
+  if (!/(?:^| )整租(?: |$)/.test(text) ||
+      /已下架|已出租|已过期|无效房源|已失效|已被删除|不再出租|已租出|合租|日租|短租|分租|次卧|主卧出租|隔断间|床位|商水商电|单间出租|房间出租/.test(text)) return null;
   const location = `小区： ${name} (${district} ${plate})`;
-  if (!text.includes(location)) return null;
-  const info = [...text.matchAll(/房屋编码：\s*(\d+)，更新时间：\s*(20\d\d)年(\d{1,2})月(\d{1,2})日/g)];
-  const rent = [...text.matchAll(/(?:^| )([1-9]\d{2,5})元\/月 (\d)室\d厅 (\d+(?:\.\d{1,2})?)平方米/g)];
-  if (info.length !== 1 || info[0][1] !== id || rent.length !== 1) return null;
+  const card = text.split(/房屋配套|房源概况|联系经纪人/)[0];
+  if (!card.includes(location)) return null;
+  const info = [...card.matchAll(/房屋编码：\s*(\d+)，更新时间：\s*(20\d\d)年(\d{1,2})月(\d{1,2})日/g)];
+  const rent = [...card.matchAll(/(?:^| )([1-9]\d{2,5})元\/月 (\d)室(\d)厅 (\d+(?:\.\d{1,2})?)平方米 整租(?: |$)/g)];
+  if (info.length !== 1 || info[0][1] !== id || rent.length !== 1 || rent[0].index >= info[0].index) return null;
   const [, , year, month, d] = info[0];
   const date = year + "-" + month.padStart(2, "0") + "-" + d.padStart(2, "0");
-  const [, total, bedrooms, sqm] = rent[0];
+  const [, total, bedrooms, halls, sqm] = rent[0];
   const amount = Number(total), area = Number(sqm), rooms = Number(bedrooms);
-  if (!day(date) || [...text.matchAll(/面积：\s*([\d.]+)平方米/g)].some(t => Number(t[1]) !== area) ||
-      [...text.matchAll(/(\d+)元\/月 付/g)].some(t => Number(t[1]) !== amount)) return null;
+  const fields = card.slice(info[0].index);
+  const usage = /类型：\s*(\S+)/.exec(fields);
+  // A personal listing may omit property type. Require its complete
+  // detail card instead; a search snippet or a title can never supply it.
+  if (usage ? !/^(?:普通住宅|公寓|住宅|新里洋房|花园洋房|老公房|高档住宅)$/.test(usage[1]) :
+      !gPage || !card.includes("房屋信息") || !fields.includes("楼层：") || !fields.includes("朝向：") ||
+      /商水|商电|办公|工位|工作室|厂房|仓库|商住|套中套|单独出租|车位出租/.test(text)) return null;
+  const areas = [...fields.matchAll(/面积：\s*([\d.]+)平方米/g)];
+  const totals = [...fields.matchAll(/(\d+)元\/月 付/g)];
+  const plans = [...fields.matchAll(/户型：\s*(\d+)室(\d+)厅/g)];
+  if (!day(date) || !fields.includes(location) || areas.length !== 1 || Number(areas[0][1]) !== area ||
+      totals.length !== 1 || Number(totals[0][1]) !== amount || plans.length !== 1 ||
+      plans[0][1] !== bedrooms || plans[0][2] !== halls) return null;
   return { code, district, name, zone: plate, id, ...(gPage ? { gPage } : {}), date, amount, area, rooms, detail: true, whole: true, at: row.at };
 }
 
@@ -290,6 +322,20 @@ function signedPage(html, row, city) {
 // The mobile portal labels an asking price with a publication date, and
 // an entire lease with an update date. A masked deal, a weekly average or
 // a related listing at the bottom of a page cannot substitute for either.
+// 房天下 may file two listings in different commercial areas. Only the
+// exact, city-specific "小区详情" target can disambiguate these listings.
+function fangEstateId(html, code, name) {
+  const found = new Set();
+  const main = html.split(/同小区其它房源|周边新房|推荐房源|猜你喜欢/)[0];
+  for (const a of main.matchAll(/<a\b[^>]*?\s+href\s*=\s*(["'])([^"']+)\1[^>]*>([\s\S]*?)<\/a>/gi)) {
+    if (visibleText(a[3]).replace(/\s+/g, "") !== name.replace(/\s+/g, "") + "小区详情") continue;
+    const route = /^(?:https:\/\/m\.fang\.com)?\/xiaoqu\/([a-z]+)\/([1-9]\d{8,11})\.html$/.exec(a[2]);
+    if (!route || route[1] !== code) return;
+    found.add(route[2]);
+  }
+  if (found.size === 1) return [...found][0];
+}
+
 function fangMobilePage(html, row, city) {
   const { code, name, district, plate, at } = row;
   const path = /^https:\/\/m\.fang\.com\/(esf|zf)\/([a-z]+)\/([38]_\d{8,12})\.html$/.exec(row.url);
@@ -301,17 +347,27 @@ function fangMobilePage(html, row, city) {
   if (specialSale.test(title) || /别墅|商住|写字楼|办公|酒店|工业|商铺|车位|仓库|宿舍|小产权|合租|分租|次卧|主卧|短租|日租|床位|商业|商场|工作室|隔断|找室友|联排|叠拼|独栋/.test(title) ||
       /房源已下架|房源已售|已出售|房源已失效|房源已过期|房源已出租|已被删除|已成交|已租出/.test(body)) return null;
   const common = { code, kind, district, zone: plate, name, id, observed: at, reviewed: true };
+  const estateId = fangEstateId(page, code, name);
+  if (estateId) common.estateId = estateId;
   if (kind === "esf") {
     const match = title.match(/二手房([1-8])室-房天下$/);
-    if (!match || !title.endsWith(city + district + plate + name + match[0]) ||
-        !(body.includes("小区 " + name + "(" + district + "-" + plate + ")") ||
-          body.includes(name + " 小区详情") || body.includes(name + " 地址："))) return null;
     const text = body.split(/小区成交记录|同小区其它房源|周边新房/)[0];
+    // A concatenated title cannot disambiguate 龙华区-龙华 from 龙华-区龙华.
+    // An explicit district/plate on the unit card overrides any fallback.
+    const locations = [...text.matchAll(/(?:^| )小区 ([^ ]{2,44})\(([^ -]{1,16})-([^ )]{1,26})\)/g)];
+    if (!match || !title.endsWith(city + district + plate + name + match[0]) ||
+        (locations.length ? locations.some(t => t[1] !== name || t[2] !== district || t[3] !== plate) :
+          !body.includes(name + " 小区详情") && !body.includes(name + " 地址："))) return null;
     const main = [...text.matchAll(/(?:^|\s)([\d,.]+)万 总价 (\d)室(?:\d厅)?(?:\d卫)? 户型 ([\d.]+)㎡ 建筑面积.{0,55}?单价 (\d+)元\/平米/g)];
     const dates = [...text.matchAll(/(?:^|\s)发布 (20\d\d-\d\d-\d\d)/g)];
     if (main.length !== 1 || main[0][2] !== match[1] || dates.length !== 1 ||
         dates[0].index <= main[0].index || dates[0].index > main[0].index + 410) return null;
     const [, gross, rooms, sqm, price] = main[0];
+    // The residential tab also contains townhouses without a villa tag.
+    // A large, low-rise unit needs a use review before pooling it with flats.
+    const card = text.slice(main[0].index, dates[0].index);
+    if (Number(rooms) >= 4 && Number(sqm) >= 250 &&
+        /楼层\s*(?:[高低中顶底]楼层|\d+层?)\s*\/\s*[123]层/.test(card)) return null;
     return { ...common, rooms: Number(rooms), area: Number(sqm), amount: Number(price),
       total: Number(gross.replaceAll(",", "")), date: dates[0][1], dateBasis: "发布", use: "二手住宅" };
   }
@@ -331,4 +387,4 @@ function fangMobilePage(html, row, city) {
     date: dates[0][1], dateBasis: "更新", use: "住宅整租" };
 }
 
-module.exports = { publicHtml, visibleText, fangDesktopPage, fangMobilePage, signedPage, contractPage, anjukeOffer, apartmentOffer, celineOffers, offerPage, saleProof };
+module.exports = { publicHtml, visibleText, fangDesktopPage, fangMobilePage, signedPage, contractPage, anjukeOffer, apartmentOffer, celineOffers, offerPage, saleProof, rentProof };

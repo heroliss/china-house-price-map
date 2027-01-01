@@ -9,6 +9,34 @@ function getEffectiveLabelBudgetFactor() {
   return typeof getLabelDensityBudgetFactor === "function" ? getLabelDensityBudgetFactor() : getViewportLabelFactor();
 }
 
+// These badges refer to the chosen price, never all available sources.
+// Do not attach a transaction badge to a historical or new-build estimate.
+function priceBadge(parts, c) {
+  if (!parts.title || !parts.amount || timelineActive || labelCfg.origin === "off" ||
+      (labelCfg.origin === "auto" && state.scale < 700)) return null;
+  if (metricMode !== "resale" && !(c && rentMap())) return null;
+  // A pin from a platform's price board has no corresponding OSM parcel.
+  const kind = c ? coverageOrigin(c) : "reference";
+  let words;
+  if (rentMap()) {
+    if (kind === "trade") words = RENT_LAYOUTS[rentLayout].short;
+    else if (kind === "offer") words = "折算";
+    else if (kind === "reference") words = "无日期";
+  } else {
+    if (kind === "trade") words = "成交";
+    else if (kind === "offer") words = "挂牌";
+    else if (kind === "reference") words = "参考";
+  }
+  return words ? { kind, words, width: words.length * 9 + 5 } : null;
+}
+
+function originMarkup(badge, left, center) {
+  if (!badge) return "";
+  return `<g class="priceBadge" data-cover-kind="${badge.kind}" transform="translate(${left} ${center})">
+    <rect width="${badge.width}" height="12.6" y="-6.3" rx="2.6"></rect>
+    <text text-anchor="middle" x="${badge.width / 2}" y="3">${badge.words}</text></g>`;
+}
+
 // Render Community Pins onto #communityPinLayer across ALL visible hydrated plates/districts
 function renderCommunityPins(sharedBoxes = null) {
   if (!communityPinLayer) return;
@@ -100,7 +128,9 @@ function renderCommunityPins(sharedBoxes = null) {
     const partsForBadge = labelParts(cleanCommName, valStr);
     const fullTxt = partsForBadge.text;
     if (!fullTxt) continue;
-    const w = Math.ceil(measureSvgTextPx(fullTxt, 10.8, 800) + 19);
+    const badge = priceBadge(partsForBadge);
+    const added = badge ? badge.width + 2 : 0;
+    const w = Math.ceil(measureSvgTextPx(fullTxt, 10.8, 800) + 19) + added;
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commPin", { isSelected: xq.isSelected }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + xq.pt.x * state.scale, sy = state.y + xq.pt.y * state.scale;
@@ -122,7 +152,8 @@ function renderCommunityPins(sharedBoxes = null) {
       '<polygon class="xqPinTip" points="-4,-2 4,-2 0,4" fill="' + (xq.isSelected ? "var(--brand)" : tierCol) + '"></polygon>' +
       '<rect class="xqPinBg" x="' + (-w / 2).toFixed(1) + '" y="-20.5" width="' + w + '" height="18.5" rx="4.5"></rect>' +
       '<rect class="xqPinBar" x="' + (-w / 2 + 2.2).toFixed(1) + '" y="-18" width="3.2" height="13.5" rx="1.6" fill="' + (xq.isSelected ? "#fef08a" : tierCol) + '" pointer-events="none"></rect>' +
-      '<text class="xqPinTxt" x="2.2" y="-7.4" text-anchor="middle">' + labelMarkup + "</text></g>"
+      originMarkup(badge, -w / 2 + 7.5, -11.25) +
+      '<text class="xqPinTxt" x="' + (2.2 + added / 2) + '" y="-7.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
   communityPinLayer.innerHTML = htmlParts.join("");
@@ -177,24 +208,32 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     const partsForBadge = labelParts(cleanN, valStr);
     const fullTxt = partsForBadge.text;
     if (!fullTxt) continue;
-    const w = Math.ceil(measureSvgTextPx(fullTxt, 10, 780) + 10);
+    let badge = priceBadge(partsForBadge, c);
+    let added = badge?.width || 0;
+    let w = Math.ceil(measureSvgTextPx(fullTxt, 10, 780) + 10) + added;
     const sMul = typeof getLabelSMul === "function" ? getLabelSMul("commParcel", { spanPx: cands[i].spanPx, isMatched: homeIsSample(c) }) : 1;
     const nodeScale = sMul / state.scale;
     const sx = state.x + c.cPt.x * state.scale, sy = state.y + c.cPt.y * state.scale;
     const box = { minX: sx - (w / 2) * sMul - pad, maxX: sx + (w / 2) * sMul + pad, minY: sy - 7.8 * sMul - pad, maxY: sy + 7.8 * sMul + pad };
-    let hit = false;
-    for (let j = 0; j < placedBoxes.length; j += 1) {
-      const b = placedBoxes[j];
-      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY) { hit = true; break; }
+    const collides = b => box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY;
+    if (placedBoxes.some(collides)) {
+      // In automatic mode a badge should not displace an otherwise legible price.
+      if (!badge || labelCfg.origin !== "auto") continue;
+      w -= added;
+      box.minX += added / 2 * sMul;
+      box.maxX -= added / 2 * sMul;
+      badge = null;
+      added = 0;
+      if (placedBoxes.some(collides)) continue;
     }
-    if (hit) continue;
     placedBoxes.push(box);
     if (norm) usedNorms.add(norm);
     const labelMarkup = badgeLabel(partsForBadge, "compLabelVal");
     parts.push(
       '<g class="compLabelNode' + (ref ? " reference" : homeIsSample(c) ? " matched" : homeIsRegional(c) ? " regional" : "") + '" data-compkey="' + escapeHtml(c.key) + '" transform="translate(' + c.cPt.x.toFixed(4) + " " + c.cPt.y.toFixed(4) + ") scale(" + nodeScale.toFixed(6) + ')">' +
       '<rect class="compLabelBg" x="' + (-w / 2).toFixed(1) + '" y="-7.8" width="' + w + '" height="15.6" rx="4"></rect>' +
-      '<text class="compLabelTxt" x="0" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
+      originMarkup(badge, -w / 2 + 1.5, 0) +
+      '<text class="compLabelTxt" x="' + (added / 2) + '" y="3.4" text-anchor="middle">' + labelMarkup + "</text></g>"
     );
   }
   compoundLabelLayer.innerHTML = parts.join("");
@@ -317,7 +356,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
         const noEstimate = !matchedPrice && !separate ?
           (market?.usage?.kind || market?.program?.kind || (market?.village ? "城中村私宅" :
             specialHomeIds.has(comp.osmId) ? "需核对住房用途" : HomeMarket.noEstimate(comp.name))) : "";
-        const evidence = matchedPrice || separate || noEstimate ? null : estimateMicroCompoundPrice(cPt, nearDist, comp.center[1], estimates);
+        const evidence = matchedPrice || separate || noEstimate ? null : estimateMicroCompoundPrice(cPt, nearDist, comp.center[1], estimates, comp.name);
         const unitPrice = matchedPrice || evidence?.price || null;
         const yieldHint = comp._match?.detail?.estRentYield || null;
         const regional = !!evidence && !evidence.samples && !evidence.boards;
@@ -333,7 +372,7 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
           plateIdx: matched?.pIdx >= 0 ? matched.pIdx : (anchored ? zoneHit.plateIdx : -1),
           plateName: matched?.plateName || (anchored ? zoneHit.plate?.n : "") || "",
           unitPrice, evidence, regional, publicRef, noEstimate,
-          market: separate ? market : withRentEstimate(comp, market, nearDist, unitPrice, yieldHint, regional),
+          market: separate ? market : withRentEstimate(comp, market, nearDist, unitPrice, yieldHint, regional, !matchedPrice),
           fangQuote: comp._match?.item || null,
           priceSource: matchedPrice ? (matched ? "matched" : source) : regional ? "regional" : unitPrice ? "micro-est" : "none",
           matchedItem: matched?.item || null,

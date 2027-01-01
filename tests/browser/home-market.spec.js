@@ -1,7 +1,7 @@
-/* globals marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
+/* globals currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
    osmSearchHits, marketCache, marketPending, cityShardLoading, directoryItems, visibleParcels,
    renderedCompoundsByKey, housingSummary, selectedMicroCompound, activeSampleScope, marketOffline, rentLayout, homeComparisons,
-   comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document */
+   comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document, getComputedStyle */
 const fs = require("node:fs");
 const { test, expect } = require("./fixture");
 const szReport = require("../../data/area_rents.json").cities.深圳;
@@ -135,7 +135,23 @@ test("视野样本按地块去重，成交阈值、挂牌切换及来源导出�
   expect(checked.length).toBeGreaterThan(0);
   expect(checked.every(t => t["二手参考(元/㎡)"] === t["在售挂牌中位数(元/㎡)"] &&
     (t["示例挂牌链接"].includes("/ershoufang/sz-") || t["示例挂牌链接"].includes("m.fang.com/esf/sz/") ||
+      (/^https:\/\/m\.kfang\.com\/sz\/ershoufang\/\d+\.html$/.test(t["示例挂牌链接"]) &&
+        t["示例挂牌日期核对页"] === t["示例挂牌链接"].replace(/(\d+)\.html$/, "info/$1")) ||
       /^https:\/\/sz\.esf\.fang\.com\/chushou\/[38]_\d+\.htm$/.test(t["示例挂牌链接"])) && t["挂牌日期范围"] && t["挂牌面积中位数(㎡)"])).toBe(true);
+  const units = await p.evaluate(() => directoryItems.map(({ name, market }) => {
+    const { id, source, example } = market.ask;
+    return { name, id, source, ...example };
+  }));
+  for (const t of checked) {
+    const record = units.find(q => t["示例挂牌链接"].includes(q.id));
+    expect(record).toBeTruthy();
+    expect(t["示例挂牌日期"]).toBe(record.date);
+    expect(Number(t["示例挂牌室数"])).toBe(record.rooms);
+    expect(Number(t["示例挂牌面积(㎡)"])).toBe(record.area);
+    expect(Number(t["示例挂牌单价(元/㎡)"])).toBe(record.amount);
+    expect(t["示例挂牌总价(万)"]).toBe(record.total ? String(record.total) : "");
+    expect(t["在售挂牌来源"]).toContain(t["示例挂牌平台"]);
+  }
   await p.locator("#verifiedOnly").uncheck();
   await expect(p.locator("#verifiedSummary")).toContainText("平台");
   await choose(p, "direct");
@@ -173,7 +189,7 @@ test("买租同看按整租单价排序，双边各三条与详情、导出、�
   const rows = await exportList(p);
   expect(rows).toHaveLength(expected[1]);
   expect(rows.every(r => Number(r["二手样本数"]) >= 3 && Number(r["整租挂牌条数"]) >= 3 &&
-    Number(r["整租中位单价(元/㎡·月)"]) > 0 && r["当前数值是否估算"] === "否" && r["示例发布或更新日期"])).toBe(true);
+    Number(r["整租中位单价(元/㎡·月)"]) > 0 && r["当前数值是否估算"] === "否" && r["示例房源日期"])).toBe(true);
   await ready(p, link);
   await expect(menu).toHaveValue("paired3");
   await expect(p.locator('[data-home-scope="direct"]')).toHaveAttribute("aria-pressed", "true");
@@ -248,7 +264,7 @@ test("整租日期先于户型面积汇总，近期挂牌证据随链接恢复�
   const csv = await exportList(p);
   expect(csv.length).toBeGreaterThan(0);
   expect(csv.every(t => Number(t["两居最小面积(㎡)"]) >= 60 && Number(t["两居最大面积(㎡)"]) < 90 &&
-    Date.parse(t["挂牌回溯截止日"]) - Date.parse(t["两居示例发布或更新日期"]) <= 30 * 86400000)).toBe(true);
+    Date.parse(t["挂牌回溯截止日"]) - Date.parse(t["两居示例房源日期"]) <= 30 * 86400000)).toBe(true);
   const link = await viewLink(p);
   expect(new URL(link).searchParams.get("days")).toBe("30");
   const narrow = await read();
@@ -868,6 +884,47 @@ test("底图同名的宝能太古城按海月站南北地块分开，搜索与�
   ]);
 });
 
+test("小区依据跟随实际取价，隐藏和重置在刷新后仍生效", async ({ app: p }) => {
+  await ready(p);
+  const tags = p.locator(".compLabelNode .priceBadge");
+  await expect(tags.first()).toBeVisible();
+  const checkTags = rent => p.evaluate(rent => {
+    const bad = [];
+    for (const el of document.querySelectorAll(".compLabelNode .priceBadge")) {
+      const g = el.closest(".compLabelNode");
+      const c = renderedCompoundsByKey.get(g.dataset.compkey), h = c.market;
+      const value = g.querySelector(".compLabelVal");
+      const expected = rent ? !HomeMarket.hasDates(rentalOffer(h)) ? "无日期" : monthlyQuote(h) ? "两居" : "折算" :
+        HomeMarket.isDeal(c.priceSource) ? "成交" : c.priceSource === "ask" ? "挂牌" : "参考";
+      const rect = g.querySelector(".compLabelBg").getBoundingClientRect();
+      const tag = el.getBoundingClientRect(), desc = g.querySelector(".compLabelTxt").getBoundingClientRect();
+      if (!value || !g.classList.contains("matched") || el.textContent.trim() !== expected ||
+        rect.left > tag.left || tag.right > desc.left + 1 || desc.right > rect.right + 1) bad.push(c.name);
+    }
+    return bad;
+  }, rent);
+  expect(await checkTags(false)).toEqual([]);
+  await p.locator("#toggleLabelPanel").click();
+  await p.locator("[data-label-origin=off]").click();
+  await expect(tags).toHaveCount(0);
+  await ready(p, url + "&metric=estRent&layout=two");
+  await expect(tags).toHaveCount(0);
+  await p.locator("#toggleLabelPanel").click();
+  await expect(p.locator("[data-label-origin=off]")).toHaveAttribute("aria-pressed", "true");
+  await p.locator("[data-label-origin=on]").click();
+  await expect(tags.first()).toBeVisible();
+  expect(await checkTags(true)).toEqual([]);
+  await p.locator("[data-label-content=names]").click();
+  await expect(tags).toHaveCount(0);
+  await expect(p.locator("[data-label-origin=on]")).toBeDisabled();
+  await p.locator("#resetLabelCfg").click();
+  await expect(p.locator("[data-label-origin=auto]")).toHaveAttribute("aria-pressed", "true");
+  await p.setViewportSize({ width: 320, height: 575 });
+  await ready(p, url + "&metric=estRent&layout=two");
+  await expect(p.locator(".compLabelNode .compLabelVal").first()).toBeVisible();
+  expect(await checkTags(true)).toEqual([]);
+});
+
 test("两居面积档只用实标整租，分享和 CSV 沿用有效档位，切回折算清空限制", async ({ app: p }) => {
   const path = url + "&metric=estRent&layout=two&evidence=layout";
   await ready(p, path);
@@ -887,7 +944,6 @@ test("两居面积档只用实标整租，分享和 CSV 沿用有效档位，切
   await expect(p.locator("#sampleSummary")).toContainText("两居 60–90㎡ 月租");
   await p.locator("#sampleStats").click();
   const breakdown = p.locator("#sampleBreakdown");
-  await expect(breakdown.locator(".sampleLegend span")).toHaveCount(1);
   await expect(breakdown.locator(".sampleBasis")).toContainText("两居 60–90㎡ 整租覆盖");
   await expect(breakdown.locator("dt")).toHaveCount(3);
   const counts = await p.evaluate(() => {
@@ -895,6 +951,11 @@ test("两居面积档只用实标整租，分享和 CSV 沿用有效档位，切
     return [groups.length, groups.filter(q => q.count >= 3).length, groups.filter(q => !!q.example.date).length];
   });
   expect((await breakdown.locator("dd b").allTextContents()).map(Number)).toEqual(counts);
+  const [total, , dated] = counts;
+  // Only same-layout listings qualify. Dated and undated samples partition
+  // the list and the count for converted unit prices must always be zero.
+  const legends = [dated && "同室月租 " + dated, total > dated && "未标日期 " + (total - dated)];
+  await expect(breakdown.locator(".sampleLegend span")).toHaveText(legends.filter(Boolean));
   await p.locator("#sampleStats").click();
   const rows = await exportList(p);
   expect(rows.length).toBeGreaterThan(2);
@@ -1152,4 +1213,286 @@ test("租赁签约分享尚在加载时开始新操作，不再弹开目录或�
     lastMicroPolySig === parcelDataVersion() && visibleParcels().signed.length > 0);
   await expect(p.locator("#signedDirectory")).toHaveJSProperty("open", false);
   expect(await p.evaluate(() => globalThis.scrollY)).toBe(0);
+});
+
+for (const viaStation of [false, true]) {
+  const caption = viaStation ? "地铁周边出租页" : "小区出租页";
+  test("我爱我家整租按原发布日筛选，" + caption + "、室数、导出与详情对应", async ({ app: p }) => {
+    const { wgs84ToGcj02Coord } = require("../../src/xiaoqu_parser");
+    const { agencyRentalLink } = require("../../src/market_math");
+    const rows = require("../../data/home-markets/sh.json").homes;
+    const pick = rows.find(h => h.layouts?.two?.example.source === "agency" &&
+      h.layouts.two.example.id.startsWith("subway/") === viaStation && h.ids.length === 1 && h.center);
+    expect(pick).toBeDefined();
+    const [lon, lat] = wgs84ToGcj02Coord(...pick.center.map(n => n / 1e5));
+    const uri = "/?lng=" + lon + "&lat=" + lat + "&z=1200&metric=estRent&layout=two&evidence=layout&dated=1";
+    await p.goto(uri);
+    await p.waitForFunction(id => marketCache.has("sh") && !marketPending.size &&
+      directoryItems.some(t => t.market?.ids?.includes(id)), pick.ids[0]);
+    const record = (await exportList(p)).find(t => t["小区"] === pick.name);
+    const group = pick.layouts.two, example = group.example, link = agencyRentalLink("sh", example);
+    expect(record["两居示例链接"]).toBe(link);
+    expect(record["两居示例日期类型"]).toBe("发布");
+    expect(record["两居示例房源日期"]).toBe(example.date);
+    expect(record["两居挂牌来源"]).toContain("我爱我家");
+    expect(record["两居整租月租中位数(元)"]).toBe(String(group.value));
+    const region = await p.evaluate(id => {
+      const r = directoryItems.find(t => t.market?.ids?.includes(id)).dist;
+      return r.city + "|" + r.name;
+    }, pick.ids[0]);
+    await p.goto(uri + "&osm=" + pick.ids[0] + "&region=" + encodeURIComponent(region));
+    const card = p.locator("#focusedCommunity");
+    await expect(card).toContainText(pick.name);
+    await expect(card.locator('a[href="' + link + '"]').first()).toContainText(caption);
+    await expect(card).toContainText("我爱我家 · " + example.date + " 发布");
+    await expect(card).toContainText("链接内容随平台更新");
+    if (viaStation) await expect(card).toContainText("小区原名、站名和距离");
+  });
+}
+
+test("覆盖图按地块主价来源分色，突出类型与折叠操作不改列表和筛选", async ({ app: p }) => {
+  await ready(p);
+  const toggle = p.locator("#coverageToggle");
+  await toggle.click();
+  const grid = p.locator("#coverageOrigins");
+  const list = () => p.evaluate(() => directoryItems.map(t => [t.key, t.value]));
+  const before = await list();
+  const check = async expected => {
+    await expect(grid).toBeVisible();
+    await expect(p.locator("#coverageSample")).toHaveText(/^\d[\d,]*\/\d[\d,]*$/);
+    const result = await grid.evaluate(el => {
+      const rows = [...el.querySelectorAll("button:not([hidden])")].map(b => {
+        const node = document.querySelector('.resCompound[data-cover-kind="' + b.dataset.coverKind + '"]');
+        return [b.querySelector("span").textContent, Number(b.querySelector("b").textContent.replaceAll(",", "")),
+          getComputedStyle(node).fill, getComputedStyle(b, "::before").backgroundColor];
+      });
+      const [n, total] = document.getElementById("coverageSample").textContent.replaceAll(",", "").split("/").map(Number);
+      return { rows, n, total };
+    });
+    expect(result.rows.slice(0, 3).map(t => t[0])).toEqual(expected);
+    expect(new Set(result.rows.map(t => t[2])).size).toBe(result.rows.length);
+    expect(result.rows.slice(0, 3).every(t => t[2] === t[3])).toBeTruthy();
+    expect(result.rows.reduce((sum, t) => sum + t[1], 0)).toBe(result.total);
+    expect(result.rows.slice(0, 3).reduce((sum, t) => sum + t[1], 0)).toBe(result.n);
+    expect(result.n).toBeGreaterThan(0);
+    expect(result.total).toBeGreaterThan(result.n);
+  };
+  await check(["成交", "逐套挂牌", "平台参考"]);
+  const trade = grid.locator('[data-cover-kind="trade"]');
+  const example = p.locator('.resCompound[data-cover-kind="offer"]').first();
+  await trade.click();
+  await expect(trade).toHaveAttribute("aria-pressed", "true");
+  await expect(example).toHaveCSS("opacity", "0.16");
+  await p.locator("#coverageFold").click();
+  await expect(grid).toBeHidden();
+  await expect(p.locator("#coverageRatio")).toHaveText("成交");
+  expect(await list()).toEqual(before);
+  await p.keyboard.press("Escape");
+  await expect(p.locator("#coverageRatio")).toHaveText(/\d%/);
+  await expect(example).not.toHaveCSS("opacity", "0.16");
+  await p.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(p.locator("#coverageLegend")).toBeHidden();
+  await p.setViewportSize({ width: 360, height: 750 });
+  await ready(p, url + "&metric=estRent&layout=two");
+  await toggle.click();
+  await check(["同室月租", "单价折算", "未标日期"]);
+  const legend = await p.locator("#coverageLegend").boundingBox();
+  const buttons = await p.locator(".zoomTools").boundingBox();
+  expect(legend.x + legend.width).toBeLessThan(buttons.x);
+  await trade.click();
+  await trade.click();
+  await expect(trade).toHaveAttribute("aria-pressed", "false");
+  await p.locator("#coverageClose").click();
+  await expect(toggle).toBeFocused();
+});
+
+test("买租覆盖按地块核对两边明细，切换依据和退出不残留高亮", async ({ app: p }) => {
+  await ready(p);
+  const toggle = p.locator("#coverageToggle");
+  await toggle.click();
+  const view = name => p.locator('#coverageViews [data-coverage-view="' + name + '"]');
+  const chip = kind => p.locator('#coverageOrigins [data-cover-kind="' + kind + '"]');
+  const sample = p.locator("#coverageSample");
+  const list = () => p.evaluate(() => directoryItems.map(t => [t.key, t.value]));
+  await expect(sample).toHaveText(/^\d[\d,]*\/\d[\d,]*$/);
+  const before = await list();
+  const price = await sample.innerText();
+  await chip("offer").click();
+  await view("pairs").click();
+  await expect(p.locator("#coverageCriteria")).toContainText("整租须有日期和面积");
+  await expect(p.locator("#coverageTitle")).toHaveText("买租都有");
+  await expect(chip("offer")).toBeHidden();
+  await expect(chip("offer")).toHaveAttribute("aria-pressed", "false");
+  const actual = await p.evaluate(() => {
+    const { minX, maxX, minY, maxY } = visibleContentBounds();
+    const bins = { paired: 0, saleOnly: 0, rentOnly: 0, neither: 0 };
+    let pairedFilter = 0, reviewed = 0, miss = 0, total = 0;
+    for (const c of renderedCompoundsByKey.values()) {
+      const { x, y } = c.cPt;
+      if (x < minX || x > maxX || y < minY || y > maxY || !parcelShown(c) || (c.publicRef && !c.unitPrice)) continue;
+      const m = c.market;
+      const sale = m?.deal || m?.contract || m?.ijSale || m?.centanet || m?.ask;
+      const rent = m?.rent?.last;
+      if (HomeMarket.choose(m, null, "paired")) pairedFilter++;
+      const kind = sale ? (rent ? "paired" : "saleOnly") : (rent ? "rentOnly" : "neither");
+      if (c._node?.hasAttribute("data-cover-review") !== (kind === "paired" && !!m?.usage)) miss++;
+      if (kind === "paired" && m.usage) reviewed++;
+      bins[kind]++;
+      total++;
+      if (c._node?.dataset.coverKind !== kind) miss++;
+    }
+    return { bins, pairedFilter, reviewed, miss, total };
+  });
+  expect(actual.miss).toBe(0);
+  expect(actual.bins.paired).toBe(actual.pairedFilter + actual.reviewed);
+  expect(actual.reviewed).toBeGreaterThan(0);
+  await expect(p.locator("#coverageStatus")).toContainText(actual.pairedFilter + " 处可买租同看");
+  expect(price.split("/")[1]).toBe(String(actual.total));
+  await expect(sample).toHaveText(actual.bins.paired + "/" + actual.total);
+  const colors = [];
+  for (const [kind, count] of Object.entries(actual.bins)) {
+    expect(count).toBeGreaterThan(0);
+    await expect(chip(kind).locator("b")).toHaveText(String(count));
+    const node = p.locator('.resCompound[data-cover-kind="' + kind + '"]').first();
+    const fill = await node.evaluate(n => getComputedStyle(n).fill);
+    if (kind !== "neither") expect(fill).toEqual(await chip(kind).evaluate(n => getComputedStyle(n, "::before").backgroundColor));
+    colors.push(fill);
+  }
+  expect(new Set(colors).size).toBe(4);
+  const swatches = p.locator("#directoryEntries .localEntry i[data-cover-kind]");
+  await expect(swatches).toHaveCount(6);
+  expect(await swatches.evaluateAll(nodes => nodes.every((n, i) => {
+    const shown = directoryRecord(currentDirectory[i]);
+    return n.dataset.coverKind === shown._node.dataset.coverKind &&
+      getComputedStyle(n).backgroundColor === getComputedStyle(shown._node).fill;
+  }))).toBeTruthy();
+  const other = p.locator('.resCompound[data-cover-kind="saleOnly"]').first();
+  await chip("rentOnly").click();
+  await expect(other).toHaveCSS("opacity", "0.16");
+  await expect(sample).toHaveText(actual.bins.rentOnly + "/" + actual.total);
+  await p.keyboard.press("Escape");
+  await expect(other).not.toHaveCSS("opacity", "0.16");
+  await chip("paired").click();
+  await view("price").click();
+  await expect(sample).toHaveText(price);
+  await expect(chip("paired")).toBeHidden();
+  await expect(p.locator(".resCompound[data-cover-review]")).toHaveCount(0);
+  await expect(p.locator("#coverageRatio")).toHaveText(/%$/);
+  await view("pairs").click();
+  await chip("rentOnly").click();
+  await p.locator("#coverageClose").click();
+  await expect(swatches).toHaveCount(0);
+  await toggle.click();
+  await expect(sample).toHaveText(price);
+  await expect(view("price")).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator("#coverageOrigins [aria-pressed=true]")).toHaveCount(0);
+  expect(await list()).toEqual(before);
+});
+
+test("分享视野恢复对应的覆盖视图和突出类别，忽略跨图例和未知参数", async ({ app: p }) => {
+  const view = name => p.locator('#coverageViews [data-coverage-view="' + name + '"]');
+  const chip = kind => p.locator('#coverageOrigins [data-cover-kind="' + kind + '"]');
+  await ready(p);
+  await p.locator("#coverageToggle").click();
+  await chip("offer").click();
+  const priceUrl = new URL(await viewLink(p));
+  expect(priceUrl.searchParams.get("coverage")).toBe("price");
+  expect(priceUrl.searchParams.get("highlight")).toBe("offer");
+  await view("pairs").click();
+  await chip("saleOnly").click();
+  await p.locator("#shareCoverage").click();
+  const link = new URL(await p.locator("#viewShareUrl").inputValue());
+  expect(link.searchParams.get("coverage")).toBe("pairs");
+  expect(link.searchParams.get("highlight")).toBe("saleOnly");
+  await expect(p.locator("#viewShareRules")).toContainText("买租覆盖");
+  await expect(p.locator("#viewShareRules")).toContainText("仅买卖");
+  await p.locator("#closeViewShare").click();
+  expect(await p.evaluate(() => publicMapUrl(false).searchParams.has("highlight"))).toBe(false);
+  await p.route(shard, async route => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.continue();
+  }, { times: 1 });
+  await ready(p, link.href);
+  await expect(view("pairs")).toHaveAttribute("aria-pressed", "true");
+  await expect(chip("saleOnly")).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator('.resCompound[data-cover-kind="rentOnly"]').first()).toHaveCSS("opacity", "0.16");
+  await p.keyboard.press("Escape");
+  expect(new URL(await viewLink(p)).searchParams.has("highlight")).toBe(false);
+  await p.keyboard.press("Escape");
+  expect(new URL(await viewLink(p)).searchParams.has("coverage")).toBe(false);
+
+  await ready(p, priceUrl.href);
+  await expect(chip("offer")).toHaveAttribute("aria-pressed", "true");
+  await ready(p, url + "&coverage=pairs&highlight=estimate");
+  await expect(view("pairs")).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator("#coverageOrigins [aria-pressed=true]")).toHaveCount(0);
+  await ready(p, url + "&coverage=unknown&highlight=paired");
+  await expect(p.locator("#coverageLegend")).toBeHidden();
+});
+
+test("异常挂牌提示随详情和 CSV 展示，不改变原有计价和买租覆盖", async ({ app: p }) => {
+  await ready(p);
+  const base = await p.evaluate(() => {
+    const s = directoryItems.find(row => {
+      const h = row.market;
+      return !row.pin && h?.sk === "深圳|南山" && !h.ask && h.rent && h.ids.length === 1 && !HomeMarket.dealKey(h);
+    });
+    return { name: s.market.name, sk: s.market.sk, id: s.market.ids[0] };
+  });
+  const { name, sk, id } = base;
+  await p.route(shard, async route => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    doc.notices = [{ id, name, sk, issues: { ask: "2026-12-31" } }];
+    await route.fulfill({ response, json: doc });
+  });
+  await ready(p);
+  const rows = await exportList(p);
+  const notes = rows.filter(row => row["暂未采纳的价格记录"]);
+  expect(notes).toHaveLength(1);
+  expect(notes[0]["小区"]).toBe(name);
+  expect(notes[0]["暂未采纳的价格记录"]).toContain("出售挂牌单价相差过大");
+  await ready(p, url + "&region=" + encodeURIComponent("深圳市|南山区") + "&osm=" + id);
+  const flag = p.locator(".xqSpecCard .priceNotice").first();
+  await expect(flag).toContainText("2026-12-31 核对");
+  await expect(flag).toContainText("未用于定价或估算");
+  expect(await p.evaluate(() => !!HomeMarket.choose(selectedMicroCompound.market, null, "observed"))).toBe(false);
+});
+
+test("逐套挂牌示例区分房源单价和面积档中位数，双页挂牌可以回查日期和住宅用途", async ({ app: p }) => {
+  await ready(p, url + "&evidence=verified");
+  const picked = await p.evaluate(() => {
+    const units = directoryItems.filter(s => s.market?.ask?.example && s.market.sk === "深圳|南山");
+    const item = s => ({ id: s.market.ids[0], q: s.market.ask });
+    const kfang = units.find(s => s.market.ask.source === "kfang");
+    const split = units.find(s => s.market.ask.bands?.length > 1 && s.market.ask.example.amount !== s.market.ask.value);
+    return [kfang, split].map(s => s && item(s));
+  });
+  expect(picked.every(Boolean)).toBeTruthy();
+  for (const [i, { id, q }] of picked.entries()) {
+    await p.setViewportSize(i === 0 ? { width: 360, height: 740 } : { width: 1440, height: 900 });
+    await ready(p, url + "&evidence=verified&region=" + encodeURIComponent("深圳市|南山区") + "&osm=" + id);
+    const box = p.locator(".homeEvidence .askUnit").first();
+    const t = q.example;
+    await expect(box).toContainText(t.date);
+    await expect(box).toContainText(t.rooms + " 室 · " + t.area + "㎡");
+    await expect(box).toContainText(t.amount.toLocaleString("zh-CN") + " 元/㎡");
+    if (t.total) await expect(box).toContainText(t.total + " 万");
+    expect(await box.evaluate(b => b.scrollWidth <= b.clientWidth + 1)).toBeTruthy();
+    if (i === 0) {
+      const base = "https://m.kfang.com/sz/ershoufang/";
+      await expect(box.getByText("看房网挂牌示例", { exact: false })).toHaveAttribute("href", base + q.id + ".html");
+      await expect(box.getByText("核对挂牌日与用途", { exact: false })).toHaveAttribute("href", base + "info/" + q.id);
+    } else {
+      const split = p.locator(".homeEvidence .askBands");
+      await split.locator("summary").click();
+      await expect(split.locator(".askBand")).toHaveCount(q.bands.length);
+      for (const [index, sample] of q.bands.entries()) {
+        const band = split.locator(".askBand").nth(index);
+        await expect(band.locator(".offerRow")).toContainText(sample.value.toLocaleString("zh-CN") + " 元/㎡");
+        await expect(band.locator(".askUnit a").first()).toHaveAttribute("href", new RegExp(sample.id));
+      }
+    }
+  }
 });

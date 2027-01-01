@@ -239,7 +239,10 @@ function prepareMetroNetwork(placedBoxes) {
   const showMetroLabels = typeof isLabelCatVisible !== "function" || isLabelCatVisible("metro");
   const dotSMul = (typeof getCssNormFactor === "function" ? getCssNormFactor() : 1) * Math.pow(typeof getMetroDotUserMul === "function" ? getMetroDotUserMul() : 1, 0.6);
   const dotScale = dotSMul / state.scale * (.52 + .48 * smoothStep01(105, 320, state.scale));
-  const showBadge = state.scale >= 400 && showMetroLabels && isLabelCatVisible("poi") &&
+  // In short split-screen maps even a handful of M symbols can leave no
+  // space for a price. Keep line rings until the stations spread out.
+  const compact = getViewportLabelFactor() < .42 && isLabelCatVisible("comm");
+  const badgeMode = state.scale >= 400 && showMetroLabels && isLabelCatVisible("poi") &&
     scoutGroup === "all" && !scoutKind && !coverageOn();
   const dots = new Map();
   const stCands = [], rail = stationFacilities();
@@ -262,6 +265,7 @@ function prepareMetroNetwork(placedBoxes) {
       });
       let radius = 0;
       if (hub || state.scale >= 170 || (state.scale >= 85 && isTransfer)) {
+        const showBadge = badgeMode && (!compact || hub || state.scale >= 1450);
         const rOut = showBadge ? (hub ? 10.8 : isTransfer ? 10 : 8.9) :
           (hub ? 5.2 : isTransfer ? 4.4 : 3.1);
         radius = (rOut + (isTransfer ? 1.05 : .85)) * dotScale * state.scale;

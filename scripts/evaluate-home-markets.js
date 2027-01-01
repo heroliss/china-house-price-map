@@ -24,7 +24,7 @@ function districtSamples(codes, projection, directory = path.join(__dirname, "..
     const file = path.join(directory, code + ".json");
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
     for (const home of data.homes) {
-      const sample = Market.comparable(home);
+      const sample = Market.neighborhoodSample(home);
       if (!home.center || (!sample && !Market.hasDates(home.rent))) continue;
       const [lon, lat] = wgs84ToGcj02Coord(home.center[0] / 1e5, home.center[1] / 1e5);
       const [x, y] = projection.project([lon, lat]);
@@ -65,6 +65,7 @@ function evaluateMarkets({ context = prepareEstimates(), codes = Market.codes, d
       if (h.home.program || h.home.village || h.home.usage || Market.noEstimate(h.home.name)) continue;
       const { ask } = h.home;
       const deal = h.home[Market.dealKey(h.home)];
+      if (!(deal?.count >= 3 || ask?.count >= 3 || h.rent || Market.hasDates(h.home.rent))) continue;
       if (deal?.count >= 3 && ask?.count >= 3) paired.push(ask.value / deal.value);
       for (const [i, gap] of [0, .75].entries()) {
         const table = groups[i];
@@ -96,7 +97,7 @@ function evaluateMarkets({ context = prepareEstimates(), codes = Market.codes, d
         for (const [key, basis] of [["rent", own], ["rentWithoutSale", null]]) {
           const prior = (basis || before) * r.rentYield / 1200;
           const anchor = basis || projectedSale.basis !== "district" ? districtRent : null;
-          const projected = Market.estimateRent(basis || after, r.rentYield, h, local, km, h.norm, anchor);
+          const projected = Market.estimateRent(basis || after, r.rentYield, h, local, km, h.norm, anchor, !basis);
           const current = projected?.value || (basis || after) * r.rentYield / 1200;
           if (h.rent) record(table, key, h.rent, prior, current);
           if (dated) record(table, key + "Dated", h.home.rent.value, prior, current);
@@ -121,7 +122,7 @@ function marketReport(report) {
     });
   if (!rows.length) return "";
   const recent = report.oneHome.rentDated?.current;
-  const sample = recent ? `<p>单看有发布或更新日期的整租（含不足 3 条的小区），${recent.count} 个小区的单价误差中位数为 ${recent.medianAbsolutePct}%，同时隐藏 750 米内样本后为 ${report.within750m.rentDated.current.medianAbsolutePct}%。这部分房源偏向中高端。</p>` : "";
+  const sample = recent ? `<p>单看房源标有日期的整租（含不足 3 条的小区），${recent.count} 个小区的单价误差中位数为 ${recent.medianAbsolutePct}%，同时隐藏 750 米内样本后为 ${report.within750m.rentDated.current.medianAbsolutePct}%。这部分房源偏向中高端。</p>` : "";
   return `<p><b>有多条样本的小区</b> 按来源分别验证，限同一小区至少 3 条记录。右栏还移除 750 米内其他小区和板块参考点。</p>
     <table><thead><tr><th scope="col">核对目标</th><th scope="col">隐藏本小区</th><th scope="col">隐藏周边</th></tr></thead>
     <tbody>${rows.join("")}</tbody></table>
