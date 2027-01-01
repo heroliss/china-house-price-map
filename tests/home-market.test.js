@@ -179,6 +179,8 @@ test("整租详情可以核准取整面积和剔除失效房源，核对日不�
   const sample = get(detail);
   assert.equal(sample.rent.value, 73.3);
   assert.deepEqual(get(detail.replace("押二付一 ", "")), sample);
+  assert.deepEqual(get(detail.replace("房源发布机构", "房源发布人 房源发布机构")), sample);
+  assert.throws(() => get(detail.replace("房源发布机构", "房源发布人 其他 房源发布机构")));
   assert.deepEqual(get(detail.replace("2室1厅1卫", "2室1卫")), sample);
   assert.deepEqual(get(detail.replace("2室1厅1卫", "2室1厅")), sample);
   assert.equal(sample.layouts.two.example.area, 70.94);
@@ -370,15 +372,18 @@ test("有日期的整租单价冲突时另列无日期参考，保留原核对�
   const key = keyFor("南山", community), sk = "深圳|南山";
   const group = { sk, norm: normalizeCommName(community), points: [{ x: 1, y: 1, lat: 22, row: [0, 0, community, 18] }] };
   const checks = new Map([[key, { rent: "2026-12-23" }]]);
-  const note = rent => {
+  const note = (rent, villages) => {
     const notices = [];
     linkMarket([group], 111.32, {
-      checks, notices, records: new Map(), guides: new Map(), offers: new Map([[key, { rent }]]),
+      checks, notices, records: new Map(), guides: new Map(), offers: new Map([[key, { rent }]]), villages,
     });
     return notices[0]?.issues;
   };
   assert.deepEqual(note({ count: 1, istay: 0, value: 80 }), { datedRent: "2026-12-23" });
   assert.deepEqual(note(undefined), { rent: "2026-12-23" });
+  const villages = new Map([[key, { name: community, street: "蛇口街道", page: 1, values: [null, 2000, null, null] }]]);
+  assert.deepEqual(note(undefined, villages), { rent: "2026-12-23" });
+  assert.deepEqual(note({ count: 1, istay: 0, value: 65 }, villages), { datedRent: "2026-12-23" });
   assert.equal(note({ count: 1, istay: 1, value: 80, first: "2026-11-20", last: "2026-11-20" }), undefined);
 });
 
@@ -1607,6 +1612,30 @@ test("公开成交页按城市、区划、卧室数与日期核对，排除遮�
   assert.throws(() => reviewPages([sale], () => purchase + "访问频繁"), /核实/);
   assert.throws(() => reviewPages([sale], () => purchase.replaceAll("240万", "**万")), /完整成交/);
   assert.equal(Market.agencyLink({}, docs[0]), "");
+});
+
+test("旧区归属与板块简称限于核过的城市，跨平台旧区同名仍要排除商圈冲突", () => {
+  for (const old of ["沧浪", "金阊区", "平江"]) assert.equal(districtKey(old, "suzhou"), "姑苏");
+  for (const old of ["大港", "汉沽", "塘沽区"]) assert.equal(districtKey(old, "tj"), "滨海新");
+  assert.equal(districtKey("平江县", "suzhou"), "平江县");
+  assert.equal(districtKey("塘沽", "sh"), "塘沽");
+  assert.equal(districtKey("布吉", "sz"), "布吉");
+  const { portalDistrict } = require("../scripts/lib/home-samples");
+  assert.equal(portalDistrict("sz", "布吉", "木棉湾"), "龙岗");
+  assert.equal(portalDistrict("sz", "布吉", "罗湖"), "布吉");
+  assert.equal(portalDistrict("suzhou", "高新区", "狮山"), "虎丘");
+  assert.equal(portalDistrict("cd", "高新区", "狮山"), "高新区");
+  assert.equal(portalDistrict("cd", "龙泉", "龙泉驿"), "龙泉驿");
+  assert.equal(portalDistrict("nanjing", "雨花", "板桥"), "雨花台");
+  assert.equal(portalDistrict("cs", "雨花", "板桥"), "雨花");
+  const card = { code: "suzhou", district: "金阊", zone: "留园", name: "小区示例",
+    rooms: 3, id: "2507558971235340", date: "2026-12-10", at: "2026-12-11T11:00:00Z", amount: 3500, area: 100,
+    detail: true, whole: true };
+  const options = { code: card.code, listings: [], apartments: [], anjuke: [card] };
+  const key = keyFor("姑苏", card.name);
+  assert.equal(collectOffers(options).get(key).rent.value, 35);
+  const conflict = { ...card, district: "姑苏", zone: "彩香", id: "89755863254111" };
+  assert.equal(collectOffers({ ...options, wuba: [conflict] }).has(key), false);
 });
 
 test("成交异常的小区整组留待核对，保留独立的租约，不按区级均价替换异常价格", () => {

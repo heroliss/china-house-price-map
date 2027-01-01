@@ -21,6 +21,9 @@ function districtKey(name, code) {
   if (code === "xian" && ["碑林", "碑林区"].includes(name)) return "碑林区";
   if (code === "taiyuan" && ["万柏林", "万柏林区"].includes(name)) return "万柏林区";
   if (code === "sh" && name === "浦东") return "浦东新";
+  // 整区合并沿用旧区名的房源。数据来源和行政区调整依据见 docs/HOME_DATA.md。
+  if (code === "suzhou" && /^(?:金阊|平江|沧浪)区?$/.test(name)) return "姑苏";
+  if (code === "tj" && /^(?:塘沽|汉沽|大港)区?$/.test(name)) return "滨海新";
   if (code === "huizhou") {
     if (["博罗县", "惠东县", "龙门县"].includes(name)) return name.slice(0, -1);
     if (["大亚湾", "大亚湾区"].includes(name)) return "惠阳";
@@ -63,7 +66,9 @@ function sourceCounts(rows) {
   const counts = { istay: 0 };
   for (const row of rows) {
     if (rentChannels.includes(row.source)) counts[row.source] = (counts[row.source] || 0) + 1;
+    if (row.source === "agency" && row.id.startsWith("subway/")) counts.byStation = (counts.byStation || 0) + 1;
   }
+  if (counts.agency) counts.byStation ??= 0;
   return { ...counts, ...datesOf(rows) };
 }
 
@@ -190,6 +195,8 @@ function summaryOf(clean, rental, split = true) {
       if (count) result[key] = count;
       if (example.source === key) result.source = key;
     }
+    const station = clean.filter(t => t.source === "agency" && t.id.startsWith("station/")).length;
+    if (station) result.byStation = station;
     if (example.desktop) result.desktop = true;
     result.id = example.id;
     const { area, rooms, amount, date, total } = example;
@@ -408,6 +415,18 @@ function fangListing(raw, code) {
   return { at, source: "fang", id: raw.id, date: raw.date, amount, area, rooms, ...(!lease ? { total: raw.total } : {}), ...(raw.desktop ? { desktop: true } : {}) };
 }
 
+// A search page may put a neighbourhood in the district field. Do not
+// remap an arbitrary "布吉" or "高新" without the matching city and zone.
+const bujiAreas = new Set(["布吉街", "木棉湾", "大芬", "长龙", "上水径", "下水径", "南岭", "丹竹头", "布吉关"]);
+const suzhouAreas = new Set(["狮山", "浒墅关", "通安", "科技城"]);
+function portalDistrict(code, district, zone) {
+  if (code === "cd" && district === "龙泉" && zone === "龙泉驿") return "龙泉驿";
+  if (code === "nanjing" && district === "雨花" && ["雨花新村", "板桥"].includes(zone)) return "雨花台";
+  if (code === "sz" && district === "布吉" && bujiAreas.has(zone)) return "龙岗";
+  if (code === "suzhou" && ["高新", "高新区"].includes(district) && suzhouAreas.has(zone)) return "虎丘";
+  return district;
+}
+
 // Preserve phases and tower suffixes. Only a redundant, explicit district
 // qualifier in parentheses is removed from a confirmed rental record.
 function portalLease(raw, code, source) {
@@ -424,7 +443,7 @@ function portalLease(raw, code, source) {
   if (Date.parse(at) - Date.parse(date) > 183 * 86400000) return null;
   const trimmed = name.replace(/[（(]([^()（）]+)[)）]$/, (suffix, place) => place === district ? "" : suffix);
   if (trimmed.length < 3 || noEstimate(trimmed) || /(?:商住楼|办公|写字楼|酒店|商铺|商业|工业|仓库|厂房|宿舍|车位|车库)/.test(trimmed)) return null;
-  return { key: keyFor(district, trimmed, code), item: { source, at, id, date, amount, area, rooms,
+  return { key: keyFor(portalDistrict(code, district, zone), trimmed, code), item: { source, at, id, date, amount, area, rooms,
     ...(raw.gPage ? { gPage: true } : {}) } };
 }
 
@@ -438,8 +457,8 @@ function agencyLeases(pages, code, excluded = new Set(), stationRows = []) {
   return agencyQuotes({ pages, code, excluded, stationRows });
 }
 
-function agencyAsks(pages, code, excluded = new Set(), rentalPages = []) {
-  return agencyQuotes({ pages, code, excluded, rentalPages, sale: true });
+function agencyAsks(pages, code, excluded = new Set(), rentalPages = [], stationRows = []) {
+  return agencyQuotes({ pages, code, excluded, rentalPages, stationRows, sale: true });
 }
 
 // The same portal uses numeric community ids in both sections. Reject
@@ -493,6 +512,9 @@ function agencyQuotes({ pages, code, excluded, stationRows = [], sale = false, r
     zones.set(key, zone);
   }
   for (const { name, district, zone, item } of stationRows) {
+    assert.ok(item?.source === "agency" && link(code, item) &&
+      (sale ? item.id.startsWith("station/") && agencySaleQuote(item) :
+        item.id.startsWith("subway/") && agencyRentalQuote(item)), "车站挂牌类型或报价不符");
     const key = keyFor(district, name, code);
     if (ineligible(name) || uncertain.has(key) || names.has(key) && !names.get(key).endsWith("|" + zone + "|" + name)) continue;
     quotes.push({ key, item });
@@ -554,7 +576,7 @@ function addKfangSales(rows, code, excluded, reserve, asks) {
   }
 }
 
-function collectOffers({ code, checks, uses, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [],
+function collectOffers({ code, checks, uses, listings, apartments, catalogue, fang = [], kfang = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -622,7 +644,7 @@ function collectOffers({ code, checks, uses, listings, apartments, catalogue, fa
     if (!rentals.has(key)) rentals.set(key, []);
     rentals.get(key).push(item);
   }
-  for (const { key, item } of agencyAsks(agencySales, code, excluded, agencyRentals)) {
+  for (const { key, item } of agencyAsks(agencySales, code, excluded, agencyRentals, stationSales)) {
     if (!asks.has(key)) asks.set(key, []);
     asks.get(key).push(item);
   }
@@ -632,7 +654,7 @@ function collectOffers({ code, checks, uses, listings, apartments, catalogue, fa
     const item = fangListing(raw, code);
     if (!item) continue;
     reserve("fang/" + raw.kind + "/" + raw.id);
-    const key = keyFor(raw.district, raw.name, code);
+    const key = keyFor(portalDistrict(code, raw.district, raw.zone), raw.name, code);
     if (!fangGroups.has(key)) fangGroups.set(key, []);
     fangGroups.get(key).push({ raw, item, bucket: raw.kind === "zf" ? rentals : asks });
   }
@@ -817,8 +839,11 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
     }
     // Independent of the price index, even for an otherwise unpriced home.
     // Do not transfer a conflict across a spelling, phase or address alias.
-    if (checks?.has(k) && notices && ids.length === 1 && !program && !special && !village && !noEstimate(name)) {
-      const issues = { ...checks.get(k) };
+    if (checks?.has(k) && notices && ids.length === 1 && !program && !special && !noEstimate(name)) {
+      // An old village rent schedule does not resolve a conflict between
+      // today's lease listings. Never add a resale comparison for a village.
+      const held = checks.get(k);
+      const issues = village ? (held.rent ? { rent: held.rent } : {}) : { ...held };
       if (independent?.ijSale) { delete issues.ijSale; delete issues.ijArea; }
       if (trade) delete issues.centanet;
       if (offer?.ask) delete issues.ask;
@@ -855,4 +880,4 @@ function linkMarket(homes, scale, { checks, notices, records, contracts, centane
   return result.sort((a, b) => a.ids[0] - b.ids[0]);
 }
 
-module.exports = { observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, publicationGuides, districtKey, keyFor, linkMarket, summarize, summarizeLeases };
+module.exports = { observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, publicationGuides, districtKey, portalDistrict, keyFor, linkMarket, summarize, summarizeLeases };

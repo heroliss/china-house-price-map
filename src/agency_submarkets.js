@@ -1,5 +1,5 @@
 // 公开成交页导航逐项核对。城市、行政区、上级目录、板块、板块目录。
-// 同名板块不得跨城或跨区套用。仅用于出售成交记录。
+// 用于成交归属和地铁周边挂牌区位复核。同名板块不得跨城或跨区套用。
 const AgencySaleAreas = [
   ["bj", "东城", "dongchengqu", "东四", "dongsi"],
   ["bj", "东城", "dongchengqu", "东花市", "donghuashi"],
@@ -22,6 +22,7 @@ const AgencySaleAreas = [
   ["bj", "大兴", "daxingqu", "观音寺", "guanyinsi"],
   ["bj", "大兴", "daxingqu", "高米店", "gaomidian"],
   ["bj", "大兴", "daxingqu", "黄村", "huangcun"],
+  ["bj", "大兴", "daxingqu", "黄村中", "huangcunzhong"],
   ["bj", "房山", "fangshanqu", "房山城关", "fangshanchengguan"],
   ["bj", "房山", "fangshanqu", "燕山", "yanshan"],
   ["bj", "房山", "fangshanqu", "琉璃河", "liulihe"],
@@ -47,6 +48,7 @@ const AgencySaleAreas = [
   ["bj", "朝阳", "chaoyangqu", "双桥", "shuangqiao"],
   ["bj", "朝阳", "chaoyangqu", "团结湖", "tuanjiehu"],
   ["bj", "朝阳", "chaoyangqu", "国展", "guozhan"],
+  ["bj", "朝阳", "chaoyangqu", "垡头", "fatou"],
   ["bj", "朝阳", "chaoyangqu", "太阳宫", "taiyanggong"],
   ["bj", "朝阳", "chaoyangqu", "定福庄", "dingfuzhuang"],
   ["bj", "朝阳", "chaoyangqu", "常营", "changying"],

@@ -56,12 +56,13 @@ function assertPublicFields(doc) {
     only(h.recent, "30 90");
     for (const slice of Object.values(h.recent || {})) only(slice, "ask rent one two three four");
     for (const view of offerViews(h)) {
-      const ask = "value count min max at since first last id medianArea fang kfang agency source desktop example";
+      const ask = "value count min max at since first last id medianArea fang kfang agency byStation source desktop example";
       only(view.ask, "singleBand bands " + ask);
       for (const b of view.ask?.bands || []) only(b, "band " + ask);
       for (const q of [view.ask, ...(view.ask?.bands || [])]) only(q?.example, "area rooms amount date total");
       for (const q of [view.rent, ...leaseGroups(view)]) {
-        only(q, "value count min max at since istay celine fang anjuke agency wuba example first last" + (q === view.rent ? " largeOnly" : " areas low band bands"));
+        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba example first last" + (q === view.rent ? " largeOnly" : " areas low band bands"));
+        if (q?.agency) assert.ok(Number.isInteger(q.byStation), "缺少地铁周边整租的来源条数");
         only(q?.areas, "count min median max");
         for (const x of [q?.example, q?.low]) only(x, "amount area rooms source id date gPage detailAt");
       }
@@ -77,6 +78,8 @@ function offerReferences(h, code, now) {
     for (const ask of [view.ask, ...(view.ask?.bands || [])]) {
       if (!ask) continue;
       assert.ok(ask.at <= now, "出售挂牌核对日期异常");
+      // A station result can contain listings from many developments.
+      if (ask.source === "agency" && ask.id.startsWith("station/")) continue;
       const prefix = ask.source ? ask.source + "-esf/" + code : "xfl-esf";
       refs.add(prefix + "/" + ask.id);
     }

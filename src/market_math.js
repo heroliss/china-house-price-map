@@ -82,6 +82,7 @@ const HomeMarket = (() => {
   function validExample(r, allowUnknown = false, x = r?.example) {
     if (!positive(r?.count) || !observed(r) || !Number.isInteger(r.istay) || !within(r.istay, 0, r.count) ||
         rentChannels.some(k => k !== "istay" && r[k] !== undefined && (!positive(r[k]) || r[k] > r.count)) ||
+        (r.byStation !== undefined && (!Number.isInteger(r.byStation) || !r.agency || !within(r.byStation, 0, r.agency))) ||
         (datedCount(r) !== 0 && !hasDates(r)) ||
         !(allowUnknown && ["istay", "celine"].includes(x?.source) && x.area === null || within(x?.area, 15, 600)) || !positive(x.amount) || !within(x.amount, 300, 200000) ||
         !positive(x.rooms) || x.rooms > 8 || (x.rooms === 1 && x.area >= 150)) return false;
@@ -90,7 +91,8 @@ const HomeMarket = (() => {
     if (x.gPage !== undefined && (x.source !== "anjuke" || x.gPage !== true)) return false;
     if (x.source === "xfl") return id(x.id) && !hasDates(r) && x.date == null && r.first === undefined && r.last === undefined;
     if (!day(x.date) || !dateRange(r, 183) || x.date < r.first || x.date > r.last) return false;
-    if (x.source === "agency") return r.agency > 0 && agencyRentalQuote(x);
+    if (x.source === "agency") return r.agency > 0 && agencyRentalQuote(x) &&
+      (r.byStation === undefined || (x.id.startsWith("subway/") ? r.byStation > 0 : r.byStation < r.agency));
     if (x.source === "wuba") return r.wuba > 0 && wubaId(x.id);
     if (x.source === "anjuke") return r.anjuke > 0 && anjukeId(x.id);
     if (x.source === "fang") return r.fang > 0 && fangId(x.id);
@@ -146,6 +148,7 @@ const HomeMarket = (() => {
         (a.count === g.count && areaBand(a.min) === areaBand(a.max))) return false;
     let last = -1, total = 0;
     const sources = Object.fromEntries(rentChannels.map(k => [k, 0]));
+    let byStation = 0;
     const ids = new Set();
     for (const b of g.bands) {
       if (!b || b.bands !== undefined || !Number.isInteger(b.band) || b.band <= last ||
@@ -164,9 +167,12 @@ const HomeMarket = (() => {
         sources[src] += b[src] || 0;
         if (sources[src] > (g[src] || 0)) return false;
       }
+      byStation += b.byStation || 0;
       total += b.count;
       last = b.band;
     }
+    // Agency cards require areas. Every station card belongs to exactly one band.
+    if (byStation !== (g.byStation || 0) || sources.agency !== (g.agency || 0)) return false;
     if (total !== a.count || layoutAreas(g.bands[0]).min !== a.min || layoutAreas(g.bands.at(-1)).max !== a.max) return false;
     for (const t of [g.example, g.low]) {
       if (!t?.area) continue;
@@ -300,7 +306,7 @@ const HomeMarket = (() => {
   const agencyAreas = new Map(Object.entries(agencyDistricts).map(([code, list]) => [code, new Set(list.split(" "))]));
   const agencyRentalId = v => typeof v === "string" &&
     (/^[1-9]\d{2,17}(?:\/(?:[anopr][1-9]\d{0,2}){1,8})?$/.test(v) ||
-      /^subway\/ss[1-9]\d{0,6}(?:\/(?:[acfgnoprstuvwyz][1-9]\d{0,3}){1,8})?$/.test(v));
+      /^subway\/ss[1-9]\d{0,6}(?:\/(?:[acdfgnoprstuvwyz][1-9]\d{0,3}){1,8})?$/.test(v));
   // A community breadcrumb validates a district, not the URL
   // of a district transaction feed. Keep those two allowlists separate.
   const rentalDistricts = new Map([...agencyAreas].map(([code, routes]) =>
@@ -314,13 +320,16 @@ const HomeMarket = (() => {
     return "https://" + agencyHosts[code] + ".5i5j.com/zufang/" + offer.id + "/";
   }
 
-  // The id here identifies a community list, not an individual property.
-  // Do not repurpose a subway or rental URL as the source of a resale quote.
-  const agencySaleId = v => typeof v === "string" &&
-    /^[1-9]\d{2,17}(?:\/(?:[acfgnoprstuvwyz][1-9]\d{0,3}){1,8})?$/.test(v);
+  // Rental and resale searches share a path suffix. Keep separate internal
+  // namespaces so a rental URL can never double as proof of a sale.
+  const stationSaleId = v => typeof v === "string" &&
+    /^station\/ss[1-9]\d{0,6}(?:\/(?:[acdfgnopqrstuvwyz][1-9]\d{0,3}){1,8})?$/.test(v);
+  const agencySaleId = v => typeof v === "string" && (stationSaleId(v) ||
+    /^[1-9]\d{2,17}(?:\/(?:[acfgnoprstuvwyz][1-9]\d{0,3}){1,8})?$/.test(v));
   function agencySaleLink(code, q) {
-    if (!rentalDistricts.has(code) || q?.source !== "agency" || !agencySaleId(q.id)) return "";
-    return "https://" + agencyHosts[code] + ".5i5j.com/ershoufang/" + q.id + "/";
+    if (!rentalDistricts.has(code) || q?.source !== "agency" || !agencySaleId(q.id) ||
+        (stationSaleId(q.id) && !agencyAreas.has(code))) return "";
+    return "https://" + agencyHosts[code] + ".5i5j.com/ershoufang/" + q.id.replace(/^station\//, "subway/") + "/";
   }
   function agencySaleQuote({ id, rooms, area, amount, total, date }) {
     if (!agencySaleId(id)) return false;
@@ -363,7 +372,7 @@ const HomeMarket = (() => {
       t.slug + "/" + (t.option ? t.option + "/" : "");
   }
   function agencyPlaceLink(code, x) {
-    if (x?.section === "ershoufang") return agencySaleLink(code, { source: "agency", id: x.id });
+    if (x?.section === "ershoufang" && !stationSaleId(x.id)) return agencySaleLink(code, { source: "agency", id: x.id });
     if (x?.section === "zufang" && typeof x.id === "string" && !x.id.startsWith("subway/")) {
       return agencyRentalLink(code, x);
     }
@@ -591,6 +600,9 @@ const HomeMarket = (() => {
         (q.fang !== undefined && (!isReviewedCity(code) || !positive(q.fang) || q.fang > q.count)) ||
         (q.kfang !== undefined && (!kfangCities.has(code) || !positive(q.kfang))) ||
         (q.agency !== undefined && (!rentalDistricts.has(code) || !positive(q.agency))) || xflSaleCount(q) < 0 ||
+        (q.byStation !== undefined && (!positive(q.byStation) || !q.agency || q.byStation > q.agency || !agencyAreas.has(code))) ||
+        (stationSaleId(q.id) && !q.byStation) ||
+        (q.agency && q.byStation === q.agency && q.source === "agency" && !stationSaleId(q.id)) ||
         (q.desktop !== undefined && (q.desktop !== true || q.source !== "fang")) ||
         (q.source === "fang" ? !q.fang || !fangId(q.id) :
           q.source === "kfang" ? !q.kfang || !kfangId(q.id) :
@@ -615,6 +627,7 @@ const HomeMarket = (() => {
     const extremes = (key, sort) => groups.map(b => b[key]).sort(sort);
     const price = extremes("value", (a, b) => a - b);
     return groups.reduce((n, b) => n + b.count, 0) === q.count &&
+      groups.reduce((n, b) => n + (b.byStation || 0), 0) === (q.byStation || 0) &&
       otherSaleSources.every(key => groups.reduce((n, b) => n + (b[key] || 0), 0) === (q[key] || 0)) &&
       Math.min(...groups.map(b => b.min)) === q.min && Math.max(...groups.map(b => b.max)) === q.max &&
       extremes("first")[0] === q.first && extremes("last").at(-1) === q.last &&
@@ -653,8 +666,13 @@ const HomeMarket = (() => {
   // Only a group crossing a cutoff needs another aggregate. Do not allow
   // a shortcut to change the full cohort, inject older offers or move a
   // quote between size / bedroom groups.
+  function withinAgencySources(sub, base) {
+    const a = sub.byStation || 0, b = base.byStation || 0;
+    return a <= b && (sub.agency || 0) - a <= (base.agency || 0) - b;
+  }
+
   function withinSaleSources(sub, base) {
-    return otherSaleSources.every(key => (sub[key] || 0) <= (base[key] || 0)) &&
+    return withinAgencySources(sub, base) && otherSaleSources.every(key => (sub[key] || 0) <= (base[key] || 0)) &&
       xflSaleCount(sub) <= xflSaleCount(base);
   }
 
@@ -674,7 +692,7 @@ const HomeMarket = (() => {
       }
       return true;
     }
-    return hasDates(sub) && rentChannels.every(k => (sub[k] || 0) <= (base[k] || 0));
+    return hasDates(sub) && withinAgencySources(sub, base) && rentChannels.every(k => (sub[k] || 0) <= (base[k] || 0));
   }
 
   function validRecent(h, code) {
@@ -739,6 +757,24 @@ const HomeMarket = (() => {
     return validPriceNotices(data.notices, code, city);
   }
 
+  // Older releases omitted the station count. Allow those homes for
+  // comparisons, but reject partially upgraded groups and area bands.
+  function validStationCounts(h, code) {
+    let legacy;
+    const supported = agencyAreas.has(code);
+    const check = q => {
+      if (!q?.agency) return true;
+      const missing = q.byStation === undefined;
+      if (legacy !== undefined && missing !== legacy) return false;
+      legacy = missing;
+      if (!supported && (q.byStation || [q.example, q.low].some(x =>
+        x?.source === "agency" && x.id.startsWith("subway/")))) return false;
+      return !q.bands || q.bands.every(check);
+    };
+    return check(h.rent) && Object.values(h.layouts || {}).every(check) &&
+      Object.values(h.recent || {}).every(slice => check(slice.rent) && layoutKeys.every(k => check(slice[k])));
+  }
+
   function validRows(data, seen, from, end) {
     const { code, city } = data;
     for (let i = from; i < end; i++) {
@@ -785,6 +821,7 @@ const HomeMarket = (() => {
       if (h.layouts && !validLayouts(h)) return false;
       if (!validRecent(h, code)) return false;
       const rentalGroups = [h.rent, ...Object.values(h.layouts || {})].filter(Boolean);
+      if (rentalGroups.some(q => q.agency) && !validStationCounts(h, code)) return false;
       if (rentalGroups.some(q => q.celine && code !== "sz" ||
           q.agency && !agencyRentalZone(code, h.sk.split("|")[1]) ||
           (q.anjuke || q.fang || q.wuba) && !isReviewedCity(code) || q.istay && !["sz", "bj", "sh"].includes(code))) return false;

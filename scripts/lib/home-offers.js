@@ -80,7 +80,7 @@ function rentProof(html, name, offer) {
   if (!name || !title.startsWith(name + "租房," + expected + ",") || !title.includes("幸福里")) return null;
   if (/已下架|已出租|已失效|已过期|已租出|暂不出租/.test(text)) return { id: offer.id, discard: "unavailable" };
   if (/合租|车位出租|短租|床位|隔断|次卧|主卧出租|分租|办公|写字楼|酒店式|商住两用|商铺/.test(text)) return null;
-  const m = /(?:^|\s)([1-9]\d{2,5}) 元\/月 (?:[^ ]{1,14} )?反馈 整租·(.{2,45}?) 房源发布机构 ([1-8])室(?:\d厅(?:\d卫)?|\d卫) 户型 (\d+(?:\.\d{1,2})?)㎡ 面积(?: |$)/.exec(text);
+  const m = /(?:^|\s)([1-9]\d{2,5}) 元\/月 (?:[^ ]{1,14} )?反馈 整租·(.{2,45}?) (?:房源发布人 )?房源发布机构 ([1-8])室(?:\d厅(?:\d卫)?|\d卫) 户型 (\d+(?:\.\d{1,2})?)㎡ 面积(?: |$)/.exec(text);
   if (!m || m[2] !== name) return null;
   const [amount, rooms, area] = [Number(m[1]), Number(m[3]), Number(m[4])];
   if (rooms !== offer.rooms || amount !== offer.amount || !(area >= 15 && area <= 600) ||

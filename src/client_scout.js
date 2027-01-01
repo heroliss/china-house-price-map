@@ -157,14 +157,16 @@ function setCoverage(visible) {
 // These groups describe the number painted on each polygon. A development
 // with both transactions and listings contributes to just one colour.
 let coverageFocus = "", coverageMetric = "", coveragePairs = false, coveragePairNote = "";
-function coverageOrigin(c) {
-  if (homeIsSample(c)) {
-    if (rentMap()) {
-      if (!HomeMarket.hasDates(rentalOffer(c.market))) return "reference";
-      return monthlyQuote(c.market) ? "trade" : "offer";
-    }
-    return HomeMarket.isDeal(c.priceSource) ? "trade" : c.priceSource === "ask" ? "offer" : "reference";
+function sampleOrigin(c) {
+  if (rentMap()) {
+    if (!HomeMarket.hasDates(rentalOffer(c.market))) return "reference";
+    return monthlyQuote(c.market) ? "trade" : "offer";
   }
+  return HomeMarket.isDeal(c.priceSource) ? "trade" : c.priceSource === "ask" ? "offer" : "reference";
+}
+
+function coverageOrigin(c) {
+  if (homeIsSample(c)) return sampleOrigin(c);
   if (!homeHasPrice(c)) return c.publicRef ? "public" : "withheld";
   return homeIsRegional(c) ? "regional" : "estimate";
 }

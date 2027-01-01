@@ -57,19 +57,23 @@ function listingPage(html, source, locationOnly = false) {
 
 function saleRows(segment, cards, name, zone, day, key) {
   const count = /共找到([1-9]\d*)套/.exec(segment)?.[1];
-  if (!count || !segment.includes("共找到" + count + "套" + name + "二手房房源") || !segment.includes("小区详情")) return [];
+  const station = key.startsWith("station/");
+  if (!count || !segment.includes("共找到" + count + "套" + (station ? "" : name) + "二手房房源") ||
+      !station && !segment.includes("小区详情")) return [];
   const rows = [], seen = new Set(), block = zone + " " + name;
   for (const card of cards) {
-    if (/商水商电|已下架|已售|已失效|已成交|车位单卖|商办|商住|别墅|写字楼|办公|公寓|使用权|共有产权|拍卖|法拍|小产权|地下室|商铺|底商|一楼商|商用/.test(card) ||
+    if (/商水商电|已下架|已售|已失效|已成交|车位单卖|商办|商住|别墅|写字楼|办公|公寓|使用权|共有产权|拍卖|法拍|小产权|地下室|商铺|底商|一楼商|商用|经济适用/.test(card) ||
         card.split("人关注").length !== 2) continue;
-    const field = /(?:^| )([1-8])室\d厅\d卫 · (\d+(?:\.\d{1,2})?)\s*平米 · [东南西北/ ]{1,12} · [高中低底顶]楼层\/[1-9]\d{0,2}层 · [\u3400-\u9fff]{1,8}(?: · 约(?:19|20)\d\d年建成)? (.{1,107}?) \d+\s*人关注 · 近30天带看\s*\d+\s*次 · (20\d\d-\d\d-\d\d)(?:发布)? ([1-9]\d{0,4}(?:\.\d{1,3})?)\s*万 ([1-9]\d{3,5})\s*元\/m²(?: |$)/.exec(card);
+    const field = /(?:^| )([1-8])室\d厅\d卫 · (\d+(?:\.\d{1,2})?)\s*平米 · [东南西北/ ]{1,12} · (?:[高中低底顶]楼层|底层|顶层)\/[1-9]\d{0,2}层 · [\u3400-\u9fff]{1,8}(?: · 约(?:19|20)\d\d年建成)? (.{1,107}?) \d+\s*人关注 · 近30天带看\s*\d+\s*次 · (20\d\d-\d\d-\d\d)(?:发布)? ([1-9]\d{0,4}(?:\.\d{1,3})?)\s*万 ([1-9]\d{3,5})\s*元\/m²(?: |$)/.exec(card);
     if (!field) continue;
     const [, n, a, address, date, v, u] = field;
     const rooms = Number(n), area = Number(a), amount = Number(u), total = Number(v);
-    if (address !== block && !address.startsWith(block + " · ") || address.includes("...") ||
+    const place = station && /^([\u3400-\u9fff0-9a-zA-Z·.-]{1,19}) ([\u3400-\u9fff0-9a-zA-Z()（）·.-]{3,36})(?: · [^ #]{2,54}){0,3}$/.exec(address);
+    if ((station ? !place : address !== block && !address.startsWith(block + " · ")) || address.includes("...") ||
         !agencySaleQuote({ id: key, date, rooms, area, amount, total }) || date > day ||
         Date.parse(day) - Date.parse(date) > 365 * 86400000) continue;
     const row = [date, rooms, area, amount, total];
+    if (station) row.unshift(place[1], place[2]);
     if (!seen.has(row.join("|"))) rows.push(row);
     seen.add(row.join("|"));
   }
@@ -124,4 +128,4 @@ function soldLocation({ url, code, name, at, plate }, readPage) {
   return { code, name, zone: plate, id, date, rooms: Number(match[1]), area, at };
 }
 
-module.exports = { listingSource, listingPage, soldLocation };
+module.exports = { listingSource, listingPage, soldLocation, saleRows };

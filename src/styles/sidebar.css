@@ -323,12 +323,21 @@ svg.dragging .xqPinNode, .mapShell.isMoving .xqPinNode { pointer-events: none; }
   color: #87430d; background: #fff0cc; font-style: normal; font-size: 11px; line-height: 1.4; font-weight: 650;
 }
 [data-theme="dark"] .priceAlert { background: #533716; color: #ffda9b; }
-.localEntry small { color: var(--ink-muted); font-weight: 500; }
-.localEntry small.hasSample { background: var(--brand-soft); color: var(--brand-ink); border-radius: 4px; padding: 2px 4px; }
-.localEntry small.smallSample {
-  background: color-mix(in srgb, #ca8416 13%, var(--bg-panel)); color: #81520e; border-radius: 4px; padding: 2px 4px;
+.localEntry small { color: var(--ink-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.localEntry small[data-cover-kind] {
+  border-radius: 5px;
+  padding: 2px 5px;
+  color: var(--origin-edge);
+  background: color-mix(in srgb, var(--origin-fill) 15%, var(--bg-panel));
+  font-weight: 600;
 }
-[data-theme="dark"] .localEntry small.smallSample { color: #ffd28a; }
+.localEntry small.smallSample {
+  outline: 1px dashed color-mix(in srgb, currentColor 68%, transparent);
+  outline-offset: -1px;
+}
+[data-theme="dark"] .localEntry small[data-cover-kind] {
+  background: color-mix(in srgb, var(--origin-fill) 19%, var(--bg-panel));
+}
 .sampleOptions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .layoutChoice, #marketScope, #rentalSizeChoice {
   border: 1px solid var(--line-strong); border-radius: 7px; min-height: 30px; padding: 0 6px;

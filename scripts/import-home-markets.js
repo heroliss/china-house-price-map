@@ -19,7 +19,7 @@ const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { buildTransactions } = require("./lib/sz-deals");
 const { previousLeases, confirmLeases } = require("./lib/previous-leases");
-const { stationIndex, stationLeases } = require("./lib/station-leases");
+const { stationIndex, stationLeases, stationSales } = require("./lib/station-offers");
 const { guardCoverage } = require("./compare-home-markets");
 const { evidenceTotals } = require("./lib/home-coverage");
 const ROOT = path.join(__dirname, "..");
@@ -45,7 +45,7 @@ function collisions(pages, code) {
   return excluded;
 }
 
-function inputs(folder, code, city, osm, stationRows, saleHomes = []) {
+function inputs(folder, code, city, osm, { stationRows, nearbySales, saleHomes = [] } = {}) {
   const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
   const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
   if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
@@ -166,7 +166,7 @@ function inputs(folder, code, city, osm, stationRows, saleHomes = []) {
   const checks = new Map();
   const offers = collectOffers({ code, checks, uses, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
-    anjuke, previous, stationRows, wuba: fs.existsSync(wuba) ? readJson(wuba) : [],
+    anjuke, previous, stationRows, stationSales: nearbySales, wuba: fs.existsSync(wuba) ? readJson(wuba) : [],
     agencySales, agencyRentals,
     apartments: files(path.join(folder, "stay", code + "-facts")) });
   const boardPath = path.join(folder, "fang", code + "-boards.json");
@@ -249,12 +249,14 @@ function summarize(data) {
 
 // Nearby station result pages can span several districts. Search the
 // entire city for homonyms before associating a listing with a home.
-function locateStationPages(folder, byCity, projection, saleHomes = new Map()) {
+function locateStationPages(folder, byCity, projection) {
   const pending = new Map(), records = new Map();
   for (const [city, code] of byCity) {
     const file = path.join(folder, "agency-stations", code + ".json");
     const pages = fs.existsSync(file) ? readJson(file) : [];
-    const cityNames = new Set(pages.flatMap(p => p.rows.map(r => normalizeCommName(r[1]))));
+    const saleFile = path.join(folder, "agency-station-sales", code + ".json");
+    const sales = fs.existsSync(saleFile) ? readJson(saleFile) : [];
+    const cityNames = new Set([...pages, ...sales].flatMap(p => p.rows.map(r => normalizeCommName(r[1]))));
     // A district supplied by a sales page cannot be used to decide
     // whether the same name occurs elsewhere in the city.
     const trades = path.join(folder, "agency", code + ".json");
@@ -262,14 +264,18 @@ function locateStationPages(folder, byCity, projection, saleHomes = new Map()) {
       if (!page.rent) for (const [name] of page.rows) cityNames.add(normalizeCommName(name));
     }
     if (!cityNames.size) continue;
-    pending.set(city, { pages, cityNames });
+    pending.set(city, { pages, sales, cityNames });
   }
   if (!pending.size) return records;
   const locations = locateCities(pending, projection);
   const stops = stationIndex(ROOT, locations);
-  for (const [city, { pages }] of pending) {
-    saleHomes.set(city, locations.get(city));
-    if (pages.length) records.set(city, stationLeases(byCity.get(city), pages, locations.get(city), stops));
+  for (const [city, { pages, sales }] of pending) {
+    const code = byCity.get(city), saleHomes = locations.get(city);
+    records.set(city, {
+      saleHomes,
+      stationRows: pages.length ? stationLeases(code, pages, saleHomes, stops) : [],
+      nearbySales: sales.length ? stationSales(code, sales, saleHomes, stops) : [],
+    });
   }
   return records;
 }
@@ -283,10 +289,9 @@ function importMarkets(folder, output, codes) {
     byCity.set(city, code);
   }
   const projection = buildProjection(loadChinaFeatures(ROOT), MAP_BOX);
-  const saleHomes = new Map();
-  const stationRows = locateStationPages(folder, byCity, projection, saleHomes);
+  const evidence = locateStationPages(folder, byCity, projection);
   const cities = new Map();
-  for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, stationRows.get(city), saleHomes.get(city)));
+  for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, evidence.get(city)));
   const located = locateCities(cities, projection);
   const checked = [];
   for (const [city, data] of cities) {

@@ -1,9 +1,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { reviewPages } = require("../scripts/review-home-pages");
-const { stationLeases } = require("../scripts/lib/station-leases");
+const { stationLeases, stationSales } = require("../scripts/lib/station-offers");
 const { collectOffers } = require("../scripts/lib/home-samples");
-const { agencyRentalLink, valid } = require("../src/market_math");
+const { agencySaleLink, agencyRentalLink, agencyPlaceLink, valid } = require("../src/market_math");
 
 const source = {
   code: "hz", station: "盈丰路", at: "2026-12-10T11:00:00+08:00",
@@ -61,13 +61,108 @@ test("车站多次检索与小区页的相同租金只计一次，板块冲突�
   const lookup = patch => collectOffers({ ...options, ...patch }).get("萧山|核对花园");
   const home = lookup();
   assert.equal(home.rent.count, 1);
+  assert.equal(home.rent.byStation, 1);
+  assert.equal(home.layouts.two.byStation, 1);
   assert.equal(home.layouts.two.value, 3500);
   assert.equal(valid({ code: "hz", city: "杭州", schema: 1, osm: "2026-12-09",
     homes: [{ name: "核对花园", sk: place.sk, ids: [240], ...home }] }, "hz", "杭州"), true);
   const numeric = { code: "hz", district: "萧山", name: "核对花园", zone: "钱江世纪城",
     id: "73652", option: "", at: source.at, rows: [["2026-11-13", 2, 70, 3500]] };
   assert.equal(lookup({ agencyRentals: [numeric] }).rent.count, 1);
+  const another = { ...numeric, rows: [["2026-09-10", 2, 95, 4000]] };
+  const mixed = lookup({ agencyRentals: [another] });
+  const check = item => valid({ code: "hz", city: "杭州", schema: 1, osm: "2026-12-09",
+    homes: [{ name: "核对花园", sk: place.sk, ids: [240], ...item }] }, "hz", "杭州");
+  assert.equal(mixed.layouts.two.count, 2);
+  assert.equal(mixed.layouts.two.byStation, 1);
+  assert.deepEqual(mixed.layouts.two.bands.map(b => b.byStation), [1, 0]);
+  assert.ok(check(mixed));
+  for (const n of [0, undefined, 2, 3]) {
+    const altered = structuredClone(mixed);
+    altered.layouts.two.byStation = n;
+    assert.equal(check(altered), false);
+  }
+  const removed = structuredClone(home);
+  delete removed.rent.byStation;
+  assert.equal(check(removed), false);
+  delete removed.layouts.two.byStation;
+  assert.ok(check(removed)); // 历史分片可对照，但不允许作为新版发布。
+  const wrong = structuredClone(mixed);
+  wrong.layouts.two.bands[1].byStation = 1;
+  assert.equal(check(wrong), false);
   assert.equal(lookup({ agencyRentals: [{ ...numeric, zone: "其他区位" }] }).rent.example.id, numeric.id);
   assert.equal(lookup({ stationRows: [...stationRows, { ...stationRows[0], zone: "其他区位" }] }), undefined);
   assert.equal(lookup({ excluded: new Set(["萧山|核对花园"]) }), undefined);
+});
+
+const capital = { sk: "北京|朝阳", norm: "核对花园", points: [{ row: [11645800, 4000000, "核对花园", 80] }] };
+const nearby = new Map([["望京", [[11645900, 4000080]]]]);
+const bjLease = { ...source, code: "bj", station: "望京", url: "https://bj.5i5j.com/zufang/subway/ss374/c1d1o8u1/" };
+const bjAsk = { ...bjLease, url: "https://bj.5i5j.com/ershoufang/subway/ss374/g3q1r2/" };
+const whole = "<title>北京望京租房-北京小区房源-房屋出租-房租价格-我爱我家</title>" +
+  card.replaceAll("钱江世纪城", "望京").replace(" · 距离地铁博览中心站1112米", "");
+const forSale = `<title>望京普通住宅二手房_北京15号线望京二手房房源|出售信息价格_我爱我家</title>
+  <h2>望京二手房</h2> 共找到3套二手房房源 默认排序 总价 单价 面积 最新发布
+  <h3>望京·核对花园·两居</h3>
+  2室1厅1卫 · 80 平米 · 南 · 底层/6层 · 精装 · 约2002年建成
+  望京 核对花园 · 四环至五环
+  1 人关注 · 近30天带看3 次 · 2026-11-15 400万 50000元/m²`;
+const stationFixture = (source, html, sale = false) => {
+  const { out } = reviewPages([source], () => html);
+  return out.get((sale ? "agency-station-sales/" : "agency-stations/") + "bj.json");
+};
+
+test("北京无卡片距离的整租要求独立商圈、唯一同名住宅及近站，部分缺字段不降级", () => {
+  const pages = stationFixture(bjLease, whole);
+  const rows = stationLeases("bj", pages, [capital], nearby);
+  assert.equal(rows.length, 1);
+  assert.equal(agencyRentalLink("bj", rows[0].item), bjLease.url);
+  assert.equal(stationLeases("bj", pages, [{ ...capital, sk: "北京|海淀" }], nearby).length, 0);
+  assert.equal(stationLeases("bj", pages, [capital, capital], nearby).length, 0);
+  assert.equal(stationLeases("bj", pages, [capital], new Map([["望京", [[11645800, 4001100]]]])).length, 0);
+  assert.equal(stationLeases("bj", pages, [capital], new Map()).length, 0);
+  const other = stationFixture(bjLease, whole.replaceAll("望京·核对", "其他·核对").replace("望京 核对", "其他 核对"));
+  assert.equal(stationLeases("bj", other, [capital], nearby).length, 0);
+  assert.throws(() => stationFixture(bjLease, whole.replace("出租方式：整租", "出租方式：合租")));
+  const bad = structuredClone(pages);
+  bad[0].rows[0][3] = 23;
+  assert.throws(() => stationLeases("bj", bad, [capital], nearby));
+  assert.throws(() => page(title + card.replace(" · 距离地铁博览中心站1112米", "")));
+});
+
+test("地铁周边出售页核对站名、总价和单价，租售互斥且一套只计一次", () => {
+  const pages = stationFixture(bjAsk, forSale, true);
+  const stationSalesOnly = stationSales("bj", pages, [capital], nearby);
+  assert.equal(stationSalesOnly.length, 1);
+  const q = stationSalesOnly[0].item;
+  assert.equal(agencySaleLink("bj", q), bjAsk.url);
+  assert.equal(agencyRentalLink("bj", q), "");
+  assert.equal(agencyPlaceLink("bj", { section: "ershoufang", id: q.id }), "");
+  assert.throws(() => stationLeases("bj", pages, [capital], nearby));
+  const leasePages = stationFixture(bjLease, whole);
+  assert.throws(() => stationSales("bj", leasePages, [capital], nearby));
+  assert.equal(stationSales("bj", pages, [{ ...capital, sk: "北京|昌平" }], nearby).length, 0);
+  for (const bad of [
+    forSale.replace("400万", "480万"), forSale.replace("2室1厅", "3室1厅"),
+    forSale.replace("2026-11-15", "20天以前"), forSale.replace("望京普通", "阜成门普通"),
+    forSale.replace("号线望京", "号线西苑"), forSale.replace("普通住宅", "写字楼"), forSale + " 已下架",
+  ]) assert.throws(() => stationFixture(bjAsk, bad, true));
+  const data = { code: "bj", stationSales: [...stationSalesOnly, ...stationSalesOnly], apartments: [], listings: [] };
+  const ask = [...collectOffers(data).values()][0].ask;
+  assert.equal(ask.count, 1);
+  assert.equal(ask.byStation, 1);
+  assert.equal(ask.value, 50000);
+  assert.equal(agencySaleLink("bj", ask), bjAsk.url);
+  const testDoc = q => valid({ schema: 1, city: "北京", code: "bj", osm: "2026-12-08",
+    homes: [{ sk: capital.sk, name: capital.norm, ids: [80], ask: q }] }, "bj", "北京");
+  assert.ok(testDoc(ask));
+  assert.equal(testDoc({ ...ask, byStation: undefined }), false);
+  assert.equal(testDoc({ ...ask, byStation: 2 }), false);
+  assert.equal(testDoc({ ...ask, id: "subway/ss374/g3q1r2" }), false);
+  const repeated = { code: "bj", district: "朝阳", zone: "望京", name: capital.norm, id: "88882",
+    option: "", at: source.at, rows: [["2026-11-15", 2, 80, 50000, 400]] };
+  const offers = [...collectOffers({ ...data, agencySales: [repeated] }).values()][0];
+  assert.equal(offers.ask.count, 1);
+  assert.equal(offers.ask.byStation, undefined);
+  assert.throws(() => collectOffers({ ...data, stationSales: [], stationRows: stationSalesOnly }));
 });

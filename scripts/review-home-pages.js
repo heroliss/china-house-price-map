@@ -8,10 +8,11 @@ const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { agencySource, agencyPage, reviewAgencySales } = require("./lib/agency-pages");
 const { agencyRecords } = require("./lib/agency-records");
 const { listingSource, listingPage, soldLocation } = require("./lib/agency-listings");
-const { stationSource, stationPage } = require("./lib/station-leases");
+const { stationSource, stationPage } = require("./lib/station-offers");
 const { contractBlocks } = require("./lib/portal-contracts");
 const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, apartmentOffer, anjukeOffer, celineOffers, saleProof, rentProof } = require("./lib/home-offers");
 const { wubaOffer } = require("./lib/wuba-rentals");
+const { wubaTrend } = require("./lib/wuba-trend");
 const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
 const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
 const { listingCode, wubaCity, wubaLink, kfangSaleLink } = require("../src/market_math");
@@ -59,10 +60,10 @@ function reviewPages(rows, readPage, prices) {
       out.set("celine.json", { at, rows: celineOffers(readPage("celine.html")) });
       continue;
     }
-    if (/^https:\/\/[a-z]+\.5i5j\.com\/zufang\/subway\//.test(url)) {
+    if (/^https:\/\/[a-z]+\.5i5j\.com\/(?:zufang|ershoufang)\/subway\//.test(url)) {
       const source = stationSource(row);
       const info = stationPage(readPage(source.file), source);
-      const file = "agency-stations/" + code + ".json";
+      const file = (source.sale ? "agency-station-sales/" : "agency-stations/") + code + ".json";
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
       continue;
@@ -125,6 +126,13 @@ function reviewPages(rows, readPage, prices) {
       assert.ok(field(plate) && info && info.prices.length === row.count &&
         contractBlocks([info], code).size === 1, name + " 的签约页面、房型、日期或笔数不符");
       const file = `contracts/${code}.json`;
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(info);
+      continue;
+    }
+    if (url.startsWith("https://mfang.58.com/")) {
+      const info = wubaTrend(row, readPage);
+      const file = `monthly/${code}.json`;
       if (!out.has(file)) out.set(file, []);
       out.get(file).push(info);
       continue;

@@ -572,6 +572,54 @@ test("小区出售列表的标注日、示例价格和链接在地图与 CSV 一
   await expect(p.locator("#focusedCommunity")).toContainText("未确认首次上架时间");
 });
 
+for (const sale of [true, false]) {
+  test("北京地铁周边" + (sale ? "出售" : "整租") + "按唯一小区和商圈核对，列表、详情与 CSV 同步", async ({ app: p }) => {
+    const { wgs84ToGcj02Coord } = require("../../src/xiaoqu_parser");
+    const { agencyRentalLink, agencySaleLink } = require("../../src/market_math");
+    const data = require("../../data/home-markets/bj.json").homes;
+    const selection = h => sale ? h.ask : h.layouts?.one?.example;
+    const pick = data.find(h => h.center && h.ids.length === 1 && !h.usage && selection(h)?.source === "agency" &&
+      selection(h).id.startsWith(sale ? "station/" : "subway/"));
+    expect(pick).toBeDefined();
+    const [lon, lat] = wgs84ToGcj02Coord(...pick.center.map(n => n / 1e5));
+    const view = "/?lng=" + lon + "&lat=" + lat + "&z=1150&metric=" +
+      (sale ? "resale&evidence=verified" : "estRent&layout=one&evidence=layout&dated=1");
+    await p.goto(view);
+    await p.waitForFunction(id => !marketBusy() && !osmLoading && directoryItems.some(t =>
+      t.market?.ids?.includes(id)), pick.ids[0]);
+    const row = (await exportList(p)).find(t => t["小区"] === pick.name);
+    const link = sale ? agencySaleLink("bj", pick.ask) : agencyRentalLink("bj", selection(pick));
+    expect(row[sale ? "示例挂牌链接" : "一居示例链接"]).toBe(link);
+    if (sale) {
+      expect(row["其中我爱我家地铁周边挂牌"]).toBe(String(pick.ask.byStation));
+      expect(row["示例挂牌日期"]).toBe(pick.ask.example.date);
+      expect(row["示例挂牌日期类型"]).toBe("页面标注");
+    } else {
+      expect(row["一居其中我爱我家地铁周边整租"]).toBe(String(pick.layouts.one.byStation));
+      expect(row["一居示例房源日期"]).toBe(selection(pick).date);
+      expect(row["一居示例日期类型"]).toBe("发布");
+    }
+    const visible = p.locator("#directoryEntries button small");
+    const chips = await visible.evaluateAll(nodes => nodes.map(el => [el.dataset.coverKind, el.textContent,
+      getComputedStyle(el).outlineStyle, getComputedStyle(el).backgroundColor]));
+    expect(chips.length).toBeGreaterThan(0);
+    for (const [kind, label, border, bg] of chips) {
+      expect(kind).toBe(sale ? "offer" : "trade");
+      expect(border === "dashed").toBe(/ [12]$/.test(label));
+      expect(bg).not.toBe("rgba(0, 0, 0, 0)");
+    }
+    const region = await p.evaluate(id => {
+      const r = directoryItems.find(t => t.market?.ids?.includes(id)).dist;
+      return r.city + "|" + r.name;
+    }, pick.ids[0]);
+    await p.goto(view + "&osm=" + pick.ids[0] + "&region=" + encodeURIComponent(region));
+    const card = p.locator("#focusedCommunity");
+    await expect(card).toContainText(pick.name);
+    await expect(card.locator('a[href="' + link + '"]').first()).toContainText(sale ? "地铁周边在售列表" : "地铁周边出租页");
+    await expect(card).toContainText(sale ? "行政区和距检索站的直线距离" : "北京未标到站距离");
+  });
+}
+
 test("杭州跨区同名的已售核对页只供定位，价格来自成交列表", async ({ app: p }) => {
   const view = "/?lng=120.281753&lat=30.163604&z=1200&metric=resale";
   await p.goto(view);
@@ -1330,6 +1378,7 @@ for (const viaStation of [false, true]) {
     expect(record["两居示例日期类型"]).toBe("发布");
     expect(record["两居示例房源日期"]).toBe(example.date);
     expect(record["两居挂牌来源"]).toContain("我爱我家");
+    expect(record["两居其中我爱我家地铁周边整租"]).toBe(group.byStation != null ? String(group.byStation) : "");
     expect(record["两居整租月租中位数(元)"]).toBe(String(group.value));
     const region = await p.evaluate(id => {
       const r = directoryItems.find(t => t.market?.ids?.includes(id)).dist;

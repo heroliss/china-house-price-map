@@ -186,7 +186,8 @@ function askUnitCard(home, group, links) {
   const h = { code: home.code, ask: group };
   const detail = askDetailLink(h);
   const total = unit.total ? `<b>${unit.total} 万</b>` : "";
-  const caption = askExampleLabel(group) + (group.source === "agency" ? "小区在售列表" : "挂牌示例");
+  const caption = askExampleLabel(group) + (group.source !== "agency" ? "挂牌示例" :
+    group.id.startsWith("station/") ? "地铁周边在售列表" : "小区在售列表");
   return `<div class="askUnit">
     <div>${links(askLink(h), caption)}<span>${unit.date} ${askDateBasis(group)}</span></div>
     <div><strong>${unit.rooms} 室 · ${unit.area}㎡</strong><span>${total}${fmt(unit.amount)} 元/㎡</span></div>
@@ -293,7 +294,13 @@ function homeEvidence(c) {
     }
     const ref = ask.example ? "" : " · " + links(askLink(h), askExampleLabel(ask) + "挂牌示例");
     const period = ask.agency ? "挂牌标注日期 " + salePeriod(ask) : salePeriod(ask) + " 挂牌";
-    if (ask.agency) notes.push(`我爱我家 ${ask.agency} 条取自小区在售列表。日期按页面标注，未确认首次上架时间。列表会更新，示例可能已撤下。`);
+    if (ask.agency) {
+      const nearby = ask.byStation || 0;
+      const origin = [ask.agency > nearby && `小区在售列表 ${ask.agency - nearby} 条`,
+        nearby && `地铁周边在售列表 ${nearby} 条`].filter(Boolean).join("、");
+      notes.push(`我爱我家 · ${origin}。日期按页面标注，未确认首次上架时间。列表会更新，示例可能已撤下。` +
+        (nearby ? "周边页已核对住宅原名、商圈、行政区和距检索站的直线距离。请按面积和总价查找。" : ""));
+    }
     notes.push(`${sources}${ref} · ${period}，${rentObservation(ask)} 核对，面积中位数 ${ask.medianArea}㎡${ask.min === ask.max ? "" : "，范围 " + fmt(ask.min) + "–" + fmt(ask.max) + " 元/㎡"}。`);
   }
   let gap = "";
@@ -314,7 +321,7 @@ function homeEvidence(c) {
     const t = h.trend;
     if (rentMap() || c.priceSource !== "trend") quotes.push(row(t.month + " 二手月均参考", fmt(t.value) + " 元/㎡"));
     quotes.push(priceTrend(t));
-    notes.push(`${links(HomeMarket.trendUrl(t, h.code), "58 同城爱房")} · ${escapeHtml(t.zone)}「${escapeHtml(t.name)}」 · ${t.at} 核对。平台未披露月均价样本量，各月不计入成交或逐套挂牌。`);
+    notes.push(`${links(HomeMarket.trendUrl(t, h.code), "58 同城爱房")} · ${escapeHtml(t.zone)}「${escapeHtml(t.name)}」 · ${t.at} 核对。${t.month === t.at.slice(0, 7) ? "当月价格仍可能调整。" : ""}平台未披露月均价样本量，各月不计入成交或逐套挂牌。`);
   }
   if (h.board) {
     const ref = h.board;
@@ -372,7 +379,8 @@ function homeEvidence(c) {
       (group.wuba ? "58 同城采用房源页标注的日期。" : "") +
       (HomeMarket.updatedCount(group) ? "更新日不代表首次上架时间。" : "") +
       (group.celine || group.istay ? "部分来源偏向中高端房源。" : "") : "未披露上架时间，不能据此判断当前是否可租。";
-    const sources = HomeMarket.hasDates(group) ? leaseSources(group) : links(offerLink(h), "幸福里");
+    const sources = HomeMarket.hasDates(group) ? leaseSources(group) +
+      (group.byStation ? `（其中地铁周边列表 ${group.byStation} 条）` : "") : links(offerLink(h), "幸福里");
     const method = primary ? `${RENT_LAYOUTS[primary].short}${rentalBandSuffix()}取整套挂牌月租中位数${range(group)}。${rentalBandText() ? "含起始面积，不含上限。" : "面积可能不同。"}` :
       "整租单价取每条报价的月租除以面积后再取中位数。按面积折算时不限定户型。";
     notes.push(`${sources} · ${rentObservation(group)} 核对挂牌。${note}${method}${datedFilter() ? "只用" : "同一指标优先用"}核对前 ${datedFilter() && leaseDays || 183} 天内有日期的报价，缺面积的报价只比较相同室数的月租。`);
@@ -462,10 +470,11 @@ function homeEvidence(c) {
     groups.some(t => t?.wuba) && "58 同城"].filter(Boolean);
   if (indexed.length) notes.push(indexed.join("、") + "的逐套报价来自公开网页检索记录。链接可能失效或返回列表，核对日不代表当天仍在售或在租。");
   if (groups.some(t => t?.agency)) {
-    const byStation = groups.some(g => [g?.example, g?.low].some(x =>
-      x?.source === "agency" && x.id.startsWith("subway/")));
+    const byStation = groups.some(g => g?.byStation || (g?.agency && g.byStation === undefined &&
+      [g, ...g.bands || []].some(b => [b.example, b.low].some(x => x?.source === "agency" && x.id.startsWith("subway/")))));
     notes.push("我爱我家整租取挂牌发布日。链接内容随平台更新，房源可能已撤下。" +
-      (byStation ? "地铁周边出租页会列出多个小区，已按小区原名、站名和距离核对。请按示例中的室数、面积和月租查找。" : ""));
+      (byStation ? "地铁周边出租页会列出多个小区，已按小区原名、站名和距离核对。请按示例中的室数、面积和月租查找。" +
+        (h.code === "bj" ? "北京未标到站距离的房源还须核对商圈和行政区，且小区代表点距检索站不超过 1.2 公里。" : "") : ""));
   }
   if (deal || contract || centanet || ijSale || ask || rent || layouts) {
     notes.push("按同区名称或已核实的别名匹配。多条取中位数，少于 3 条只作个案参考。" +

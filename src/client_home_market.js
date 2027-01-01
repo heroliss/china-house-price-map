@@ -390,7 +390,7 @@ function paintSampleBreakdown(c, view, items) {
   const pair = c.paired && sampleMetric() === "resale" && ["auto", "direct", "observed"].includes(activeSampleScope()) ?
     `<button type="button" class="pairedShortcut" data-paired-samples>买租同看 · ${c.paired} 个小区<span>整租含日期和面积 ›</span></button>` : "";
   const html = `<b>当前列表 · ${c.total} 个小区</b>${sampleMix(c, rent)}${pair}
-    <p>${method}</p>${dates}${listingDateLines(items).map(line => `<p>${escapeHtml(line)}</p>`).join("")}
+    <p>${method}${c.small ? "列表中虚线框表示只采用了 1–2 条记录。" : ""}</p>${dates}${listingDateLines(items).map(line => `<p>${escapeHtml(line)}</p>`).join("")}
     ${offerDays() ? `<p>本次按小区最后核对日回看 ${offerDays()} 天，重新计算样本数和价格。${rent ? "更新不等于首次发布。" : "挂牌不等于已成交。"}</p>` : ""}
     <div class="sampleBasis">${basis} · 按小区计
       <button class="linkBtn" type="button" data-market-index aria-haspopup="dialog">各城样本 ›</button>

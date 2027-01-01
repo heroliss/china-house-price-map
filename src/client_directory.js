@@ -115,6 +115,12 @@ function renderLocalDirectory() {
   const markup = currentDirectory.map((s, i) => {
     const warning = s.wide ? `<em class="priceAlert" title="${escapeHtml(spreadHint(s.wide))}">价差</em>` : "";
     const small = s.observations > 0 && s.observations < 3;
+    const origin = !s.estimated && sampleMetric() ? sampleOrigin(s) : "";
+    const caution = small ? "样本不足 3 条，仅作个案参考" : "";
+    const basis = origin && (rentMap()
+      ? { trade: "同室数整租挂牌", offer: "整租单价折算月租", reference: "未标发布日期的整租挂牌" }
+      : { trade: "成交记录", offer: "逐套出售挂牌", reference: "平台参考价，未披露样本量" })[origin];
+    const hint = [basis, caution].filter(Boolean).join("，");
     const approximate = s.estimated || timelineActive || (metricMode !== "resale" && !monthlyQuote(s.market));
     const color = metricColorForUnitPrice(s.price, s.dist, true, s.yieldHint, s.market);
     const formatted = metricMode === "estRent" && !timelineActive ? "¥" + fmt(s.value) + "/月" : fmt(s.value) + " 元/㎡";
@@ -122,7 +128,8 @@ function renderLocalDirectory() {
     return `<button type="button" class="localEntry" data-entry="${i}">
       <i style="background:${color}"></i>
       <span title="${escapeHtml(s.name)}">${warning}${escapeHtml(s.name)}</span>
-      <small class="${s.estimated ? "" : small ? "smallSample" : "hasSample"}"${small ? ' title="样本不足 3 条，仅作个案参考"' : ""}>${sampleTag(s)}</small>
+      <small${origin ? ` data-cover-kind="${origin}"` : ""}${small ? ' class="smallSample"' : ""}
+        ${hint ? `title="${hint}" aria-label="${sampleTag(s)}，${hint}"` : ""}>${sampleTag(s)}</small>
       <b>${approximate ? "≈" : ""}${formatted}</b>
       ${lease ? `<span class="pairedLease"><span>整租挂牌 ${lease.count} 条 · 最新 ${lease.last}</span>
         <strong>¥${lease.value} /㎡·月</strong></span>` : ""}
