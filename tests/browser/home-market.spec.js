@@ -2113,7 +2113,10 @@ test("逐套挂牌示例区分房源单价和面积档中位数，双页挂牌�
       await expect(box.getByText("核对挂牌日与用途", { exact: false })).toHaveAttribute("href", base + "info/" + q.id);
     } else {
       const split = p.locator(".homeEvidence .askBands");
-      await split.locator("summary").click();
+      // 每个面积档内还有独立的原价详情，只通过外层标题展开面积档。
+      const heading = split.locator(":scope > summary");
+      await expect(heading).toContainText("按面积看出售挂牌");
+      await heading.click();
       await expect(split.locator(".askBand")).toHaveCount(q.bands.length);
       for (const [index, sample] of q.bands.entries()) {
         const band = split.locator(".askBand").nth(index);
