@@ -432,6 +432,31 @@ test("同室数保留可核实的低价原房源，不把超大一室别墅纳�
   }
 });
 
+test("整套月租两笔可复算中位数，最高价只能来自同组独立真实房源，旧分片仍可读回", () => {
+  for (const amount of [6500, 7300, 7301]) {
+    const { rent, layouts } = summarizeLeases([lease(1, amount, 69), lease(2, 6500, 72)]);
+    const two = layouts.two;
+    const h = { sk: "深圳|南山", name: community, ids: [1], xfl: "1000000000001", rent, layouts };
+    const doc = { schema: 1, city: "深圳", code: "sz", osm: start, homes: [h] };
+    assertPublicFields(doc);
+    assert.ok(Market.valid(doc, "sz", "深圳"));
+    assert.notEqual(two.example.id, two.high.id);
+    assert.deepEqual([two.count, two.example.amount, two.high.amount, two.value],
+      [2, 6500, amount, Math.round((6500 + amount) / 2)]);
+    const privacy = structuredClone(doc);
+    privacy.homes[0].layouts.two.high.extra = "不可发布";
+    assert.throws(() => assertPublicFields(privacy), /不应发布/);
+    for (const patch of [{ id: two.example.id }, { amount: 8350 }, { area: 60 },
+      { rooms: 1 }, { source: "agency" }, { date: "2026-12-25" }]) {
+      const bad = structuredClone(doc);
+      Object.assign(bad.homes[0].layouts.two.high, patch);
+      assert.equal(Market.valid(bad, "sz", "深圳"), false);
+    }
+    delete two.high;
+    assert.ok(Market.valid(doc, "sz", "深圳"));
+  }
+});
+
 test("单价来源互斥且小样本不抢占多条成交或挂牌", () => {
   const order = (n, a, p = 0, mode = "auto", min = 1) =>
     Market.choose({ deal: { count: n }, ask: { count: a } }, p, mode, min);
@@ -1769,12 +1794,16 @@ test("同室数按实标面积分组，60 和 90㎡ 正好归入下一档，保�
   assert.equal(price(0.5), null);
   assert.equal(Market.leaseFor(home, "two", "direct", 1), rent);
   assert.equal(mid.low.area, 60);
+  assert.equal(mid.high.area, 89.95);
+  assert.equal(mid.high.amount, 7100);
+  assert.equal(layouts.two.high.amount, 9200);
   assert.equal(mid.example.area, 80);
   assert.equal(Market.coverage([{ market: home }], "two", "layout", 0).small, 1);
   assert.equal(Market.coverage([{ market: home }], "two", "layout", 1).robustLayout, 1);
   assertPublicFields(doc);
   assert.ok(Market.valid(doc, "sz", "深圳"));
   for (const patch of [{ band: 2 }, { band: 0 }, { count: 4 }, { low: { ...mid.low, area: null } },
+    { high: { ...mid.high, area: 90 } }, { high: { ...mid.high, id: mid.example.id } },
     { bands: [] }, { areas: { ...mid.areas, max: 90 } }]) {
     const bad = structuredClone(doc);
     Object.assign(bad.homes[0].layouts.two.bands[1], patch);

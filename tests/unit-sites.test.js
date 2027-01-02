@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const UnitSites = require("../src/unit_sites");
 const { collectOffers, keyFor } = require("../scripts/lib/home-samples");
-const { fangMobilePage } = require("../scripts/lib/home-offers");
+const { anjukeOffer, fangMobilePage } = require("../scripts/lib/home-offers");
 const { checkProjectOutline } = require("../scripts/lib/project-sites");
 
 function offer({ id, area, amount, rooms, total, date, parent, district, zone }) {
@@ -64,5 +64,73 @@ test("重新读取同编号房源时，分期只出现在推荐列表或总盘�
     assert.equal(UnitSites.resolve("sz", parse("：" + r.headline)), r);
     assert.equal(parse(r.parent), null);
     assert.equal(parse(r.name + "旁边"), null);
+  }
+});
+
+function lease({ id, amount, area, date, rooms, parent, district, zone }) {
+  return { code: "sz", id, amount, area, date, rooms, name: parent, district, zone,
+    at: "2027-01-01T05:00:00Z", detail: true, whole: true };
+}
+
+test("明确标注分期或多层的安居客整租只计一次，别墅、同名小区与总盘各自独立", () => {
+  for (const r of UnitSites.rentals) {
+    const raw = lease(r);
+    const key = keyFor(r.district, r.name, "sz"), parent = keyFor(r.district, r.parent, "sz");
+    const names = new Map();
+    const assembleRent = anjuke => collectOffers({ code: "sz", offerNames: names, listings: [], apartments: [], anjuke });
+    const single = assembleRent([raw]);
+    assert.equal(single.size, 1);
+    assert.equal(single.get(key).rent.count, 1);
+    assert.equal(single.get(key).rent.example.id, r.id);
+    assert.equal(names.size, 0);
+    const other = { ...raw, id: "4874000000012345", amount: 6100 };
+    const mixed = assembleRent([raw, other]);
+    assert.equal(mixed.size, 2);
+    assert.equal(mixed.get(parent).rent.example.id, other.id);
+    assert.equal(mixed.get(key).layouts.two.example.amount, r.amount);
+    assert.equal(names.get(parent), r.parent);
+    assert.throws(() => assembleRent([raw, raw]), /重复/);
+    assert.throws(() => checkProjectOutline("深圳|南山", key, r.name, [r.osm, 123]), /地块/);
+    const h = { sk: "深圳|南山", ids: [r.osm], name: r.name, ...single.get(key) };
+    const wrong = { ...h, ids: [1169319903] };
+    assert.equal(UnitSites.leaseExample(h, h.rent.example), r);
+    assert.equal(UnitSites.leaseExample(wrong, h.rent.example), null);
+    assert.equal(UnitSites.validLeases(h, [h.rent, h.layouts.two]), true);
+    assert.equal(UnitSites.validLeases(wrong, [h.rent]), false);
+    const original = { sk: h.sk, name: r.parent };
+    assert.equal(UnitSites.leaseExample(original, h.rent.example), undefined);
+    assert.equal(UnitSites.validLeases(original, [h.rent]), true);
+    assert.equal(UnitSites.validLeases({ ...original, name: "别名" }, [h.rent]), false);
+    assert.equal(UnitSites.validLeases({ ...original, ids: [r.osm] }, [h.rent]), false);
+    assert.equal(UnitSites.validLeases({ ...h, name: r.parent, recent: { 30: { two: h.layouts.two } } }, []), false);
+    assert.equal(UnitSites.validLeases(wrong, [{ anjuke: 1, bands: [{ low: h.rent.example }] }]), false);
+    assert.equal(UnitSites.validLeases(h, [{ anjuke: 1, bands: {} }]), false);
+    for (const changes of [{ amount: 6000 }, { district: "宝安" }, { zone: "前海" }, { name: "碧涛苑" },
+      { date: "2026-12-29" }, { rooms: 3 }, { area: r.area + 1 }, { gPage: true }, { housingUse: "公寓" }]) {
+      assert.equal(assembleRent([{ ...raw, ...changes }]).size, 0);
+    }
+  }
+});
+
+test("整租复核必须保留明确的住宅属性、楼层及分期，拒收与标题冲突的地址", () => {
+  for (const r of UnitSites.rentals) {
+    const raw = lease(r), { id, parent, zone, amount, area, date, floors } = r;
+    const row = { code: "sz", url: "https://sz.zu.anjuke.com/fangyuan/" + id,
+      name: parent, district: "南山", plate: zone, price: amount, at: raw.at };
+    const html = `<title>${parent}，${zone}租房，${r.headline || parent} 两居，南山租房-深圳58安居客</title>
+      <p>${amount}元/月 2室2厅 ${area}平方米</p><b>整租</b>
+      <p>房屋编码：${id}，更新时间：2026年12月${date.slice(-2)}日</p><p>${amount}元/月 付1押2</p>
+      <p>户型： 2室2厅1卫 类型： 普通住宅 楼层： 低层(共${floors}层)</p>
+      <p>面积： ${area}平方米</p><p>小区： ${parent} (南山 ${zone})</p>`;
+    const parse = text => anjukeOffer(text, row, "深圳");
+    assert.deepEqual(parse(html), raw);
+    assert.equal(parse(html.replace("普通住宅", "公寓")), null);
+    assert.equal(parse(html.replace("低层(共" + floors + "层)", "低层(共2层)")), null);
+    assert.equal(parse(html.replace(" 两居", " 别墅两居")), null);
+    if (r.headline) {
+      assert.equal(parse(html.replace("一期", "")), null);
+      assert.equal(parse(html.replace("一期", "二期")), null);
+      assert.equal(parse(html + "<p>地址 海德三道201号</p>"), null);
+    }
   }
 });

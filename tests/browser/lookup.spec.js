@@ -107,6 +107,106 @@ test("南京权属核验房源的出售和整租都按挂牌日筛选，示例�
   }
 });
 
+test("总名旧链接只召回已逐套核实的整租，不给相邻别墅或买卖查询加别名", async ({ page: p }) => {
+  const { collectOffers } = require("../../scripts/lib/home-samples");
+  const { rentals } = require("../../src/unit_sites");
+  const raw = rentals.filter(r => r.name === "碧涛苑公寓").map(r => ({
+    code: "sz", district: r.district, zone: r.zone, name: r.parent, id: r.id, area: r.area, rooms: r.rooms,
+    amount: r.amount, date: r.date, at: "2026-12-31T12:00:00Z", whole: true, detail: true,
+  }));
+  const offers = collectOffers({ code: "sz", listings: [], apartments: [], anjuke: raw });
+  const original = require("../../data/home-markets/sz.json");
+  const homes = original.homes.map(h => h.name !== "碧涛苑公寓" ? h : { ...h, ...[...offers.values()][0] });
+  await p.route("**/data/home-markets/sz.json*", route => route.fulfill({ json: { ...original, homes } }));
+  await results(p, "lookup=sz&district=南山&project=蛇口碧涛苑");
+  await expect(p.locator(".bookRow")).toHaveCount(1);
+  await expect(p.locator(".bookHeading h3")).toHaveText("碧涛苑公寓");
+  await expect(p.locator(".lookupWarn")).toBeHidden();
+  await expect(p.locator(".bookLocate")).toHaveAttribute("href", /osm=1169319902/);
+  expect(await p.evaluate(() => book.hits[0].primary)).toBe("rent");
+  const rows = await csvRows(p);
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toContain("蛇口碧涛苑");
+  expect(rows[1]).not.toContain("出售挂牌");
+  await results(p, "lookup=sz&kind=deal&district=南山&project=蛇口碧涛苑");
+  await expect(p.locator(".bookRow")).toHaveCount(0);
+});
+
+test("同室数两笔整租分别回查，原价、日期和链接跟随面积选择及 CSV", async ({ page: p }) => {
+  const { collectOffers } = require("../../scripts/lib/home-samples");
+  const base = { code: "sz", name: "示例小区", district: "南山", zone: "后海", detail: true,
+    at: "2027-01-01T06:00:00Z", rooms: 2, whole: true };
+  const a = "4861100011111123", b = "4861100011111124";
+  const offers = collectOffers({ code: "sz", listings: [], apartments: [], anjuke: [
+    { ...base, id: a, area: 58, amount: 6500, date: "2026-12-09" },
+    { ...base, id: b, area: 69, amount: 7300, date: "2026-12-17" },
+  ] });
+  const home = { sk: "深圳|南山", name: base.name, ...[...offers.values()][0] };
+  const original = require("../../data/home-lookup/sz.json");
+  await p.route(sz, route => route.fulfill({ json: { ...original, homes: [home] } }));
+  await p.setViewportSize({ width: 320, height: 640 });
+  const prefix = "lookup=sz&district=南山&project=示例小区&days=30&kind=rent&rooms=2";
+  for (const extra of ["", "&band=0", "&band=1"]) {
+    await results(p, prefix + extra);
+    const card = p.locator("#homeLookup .bookCard").first();
+    const values = extra ? extra.endsWith("0") ? [a] : [b] : [a, b];
+    const quote = values.length === 2 ? "6,900" : values[0] === a ? "6,500" : "7,300";
+    await expect(card.locator("strong")).toContainText(quote);
+    await expect(card.locator(".bookQuoteEdge")).toHaveCount(values.length - 1);
+    expect(await p.evaluate(() => bookDialog.scrollWidth <= bookDialog.clientWidth)).toBe(true);
+    for (const id of values) await expect(card.locator('a[href$="/' + id + '"]')).toHaveCount(1);
+    await p.keyboard.press("Escape");
+    const csv = await csvRows(p);
+    expect(csv).toHaveLength(2);
+    for (const [id, date] of [[a, "2026-12-09"], [b, "2026-12-17"]]) {
+      expect(csv[1].includes("/" + id)).toBe(values.includes(id));
+      if (values.includes(id)) expect(csv[1]).toContain(date);
+    }
+  }
+});
+
+test("宁波挂牌、同类成交示例与面积待核的整套月租可分别回查", async ({ page: p }) => {
+  const { collectOffers } = require("../../scripts/lib/home-samples");
+  const guid = "10000000-0000-4000-8000-000000000001";
+  const base = { name: "示例花园", district: "海曙", verified: true, rooms: 3,
+    area: 95, listArea: 95, at: "2027-01-02", date: "2027-01-01" };
+  const offers = collectOffers({ code: "nb", listings: [], apartments: [], nbBoard: [
+    { ...base, kind: "personal", id: "p-" + guid, quote: 220, unit: 23037, listUnit: 23036,
+      comparable: { area: 80, total: 160, unit: 20019 } },
+    { ...base, kind: "rent", id: "b-" + guid, whole: true, quote: 3600, listArea: 94 },
+  ] });
+  const home = { name: base.name, sk: "宁波|海曙", ...[...offers.values()][0] };
+  const original = require("../../data/home-lookup/nb.json");
+  await p.route("**/data/home-lookup/nb.json*", route => route.fulfill({ json: { ...original, homes: [home] } }));
+  await p.setViewportSize({ width: 320, height: 640 });
+  const prefix = "lookup=nb&district=海曙&project=示例花园&days=30&kind=";
+  await results(p, prefix + "rent");
+  expect(await p.evaluate(() => book.hits.length)).toBe(0);
+  for (const [kind, source, text] of [
+    ["ask", "esf.cnnbfdc.com/personlisting/details?housingSaleListingGUID=", "约95㎡ · 23,037 元/㎡ · 220 万元"],
+    ["rent", "zl.cnnbfdc.com/rentallisting/details?rentalListingGUID=", "面积待核 · 3,600 元/月"],
+  ]) {
+    await results(p, prefix + kind + (kind === "rent" ? "&rooms=3" : ""));
+    const link = "https://" + source + guid;
+    const card = p.locator("#homeLookup .bookCard").first();
+    await expect(card.locator("a").first()).toHaveAttribute("href", link);
+    await expect(card).toContainText("宁波市房产交易信息服务网");
+    await expect(card).toContainText(text);
+    await expect(card).toContainText(kind === "ask" ? "20,019 元/㎡。未列成交日，不计入统计" : "2027-01-01 发布");
+    expect(await p.evaluate(() => {
+      const row = book.hits[book.focus];
+      return [bookEvidence(row, false).map(t => t.group.count), bookMapUrl(row), bookDialog.scrollWidth <= bookDialog.clientWidth];
+    })).toEqual([[1], "", true]);
+    await p.keyboard.press("Escape");
+    const csv = await csvRows(p);
+    expect(csv).toHaveLength(2);
+    expect(csv[1]).toContain(text);
+    expect(csv[1]).toContain(link);
+    if (kind === "ask") expect(csv[1]).toContain("同类成交示例");
+    else expect(csv[1]).not.toContain("同类成交示例");
+  }
+});
+
 test("悦府小区跨分期查签约时，价格与定位始终归属原来的地块", async ({ page: p }) => {
   await p.goto("/?lng=113.946744&lat=22.519991&z=1420&region=深圳市%7C南山区&osm=663078275");
   const link = p.locator(".otherHomeNames a[data-other-home]").first();

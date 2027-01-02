@@ -684,6 +684,10 @@ button[aria-controls="unpricedPanel"][aria-expanded=true] { background: var(--br
 .askUnit b, .askUnit strong { color: var(--ink); font-weight: 700; }
 .askUnit b { margin-inline-end: 8px; }
 .askUnit > a { justify-self: start; font-size: 11.5px; }
+.askUnit .relatedCase {
+  border-block-start: 1px dashed var(--line); padding-block-start: 5px;
+  font-size: 11.5px; line-height: 1.55; color: var(--ink-secondary); font-variant-numeric: tabular-nums;
+}
 .askBand { margin-top: 5px; padding-top: 3px; border-top: 1px solid var(--line); }
 .askBand .askUnit { margin: 1px 5px; border-inline-start-width: 1px; }
 .quarterInfo { border-block: 1px solid var(--line); padding-block: 6px; margin-block: 6px; }
@@ -715,6 +719,11 @@ button[aria-controls="unpricedPanel"][aria-expanded=true] { background: var(--br
 .homeEvidence .roomOffer { border-inline-start: 3px solid var(--brand); }
 .roomOffer p { margin: 0; }
 .rentOffer, .roomOffer { display: grid; gap: 5px; border-radius: 7px; background: var(--bg-panel); padding: 7px 8px; border: 1px solid var(--line); }
+.leasePair { margin-top: 6px; border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px 9px; }
+.leasePair > .leaseWhen { margin: 0; color: var(--ink-secondary); }
+.leasePair .leaseExample { margin-top: 6px; }
+.homeEvidence p.leaseOrigin { margin: 2px 0 0; padding: 6px 8px; background: var(--brand-soft); border-radius: 6px; }
+.leaseOrigin a { display: inline-block; text-underline-offset: 3px; }
 .leaseExample { border-top: 1px dashed var(--line); padding-top: 5px; }
 .leaseType { display: grid; gap: 5px; padding: 8px 0 3px; }
 .leaseType + .leaseType { border-top: 1px solid var(--line); margin-top: 6px; }

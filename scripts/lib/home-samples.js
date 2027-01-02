@@ -8,6 +8,7 @@ const { listingDistrict } = require("./market-areas");
 const { noteSpread } = require("./price-notices");
 const { celineProject } = require("./home-offers");
 const { njQuote } = require("./nanjing-board");
+const { nbQuote } = require("./ningbo-board");
 const { validKfangRent } = require("./kfang-rentals");
 const { validKfangUnit } = require("./kfang-sales");
 const UnitSites = require("../../src/unit_sites");
@@ -100,6 +101,9 @@ function monthlyGroup(group) {
     ...leaseAreas(group),
     example: rentExample(example),
     ...(group[0].amount < example.amount ? { low: rentExample(group[0]) } : {}),
+    // 两条时中位数可能不是任何一套的报价，保留第二套可直接复核。
+    // 更多时只补高于示例的上限，仍按日期和面积档各自取样。
+    ...(group.length === 2 || group.at(-1).amount > example.amount ? { high: rentExample(group.at(-1)) } : {}),
   };
 }
 
@@ -204,7 +208,7 @@ function summaryOf(clean, rental, split = true) {
     Object.assign(result, datesOf(clean));
     result.medianArea = tenth(median(clean.map(t => t.area).sort((a, b) => a - b)));
     const example = clean[Math.floor((clean.length - 1) / 2)];
-    for (const key of ["fang", "kfang", "agency", "njBoard"]) {
+    for (const key of ["fang", "kfang", "agency", "njBoard", "nbBoard"]) {
       const count = clean.filter(t => t.source === key).length;
       if (count) result[key] = count;
       if (example.source === key) result.source = key;
@@ -217,6 +221,8 @@ function summaryOf(clean, rental, split = true) {
     // Keep the selected listing intact. Its area and price need not equal
     // the separate medians, especially for an even number of properties.
     result.example = { area, rooms, amount, date, ...(total !== undefined ? { total } : {}) };
+    // 此成交示例属于原页，只跟随该页链接展示，不能代表整组。
+    if (example.source === "nbBoard" && example.comparable) result.example.comparable = example.comparable;
     if (split) {
       const buckets = new Map();
       for (const q of clean) {
@@ -243,7 +249,7 @@ function summarizeLeases(offers, kept, onSpread) {
   // only as a monthly total. Collapse duplicates with any known-area quote.
   const seen = new Set(offers.filter(t => t.area != null).map(t => t.rooms + "/" + t.amount));
   for (const t of offers) {
-    if (t.area !== null || !["istay", "celine"].includes(t.source) || !day(t.date) || !day(t.at) ||
+    if (t.area !== null || !["istay", "celine", "nbBoard"].includes(t.source) || !day(t.date) || !day(t.at) ||
         !Number.isInteger(t.rooms) || t.rooms < 1 || t.rooms > layoutKeys.length ||
         !Number.isInteger(t.amount) || t.amount < 300 || t.amount > 200000) continue;
     const key = t.rooms + "/" + t.amount;
@@ -497,12 +503,15 @@ function portalLease(raw, code, source) {
     area >= 15 && area <= 600 && amount / area >= 5 && amount / area <= 500, "整租单价、面积或日期不符");
   if (Date.parse(at) - Date.parse(date) > 183 * 86400000) return null;
   if (aj && conflictingLeaseIds.has(code + "/" + id)) return null;
+  const site = aj && UnitSites.resolveLease(code, raw);
+  if (site === null) return null;
   const trimmed = name.replace(/[（(]([^()（）]+)[)）]$/, (suffix, place) => place === district ? "" : suffix);
   const mixed = trimmed.includes("商住楼");
   if (mixed && !(aj && code === "sz" && !raw.gPage && name === trimmed && /^[^()（）]+商住楼$/.test(name) &&
       raw.housingUse === "普通住宅")) return null;
   if (trimmed.length < 3 || noEstimate(trimmed) || /(?:办公|写字楼|酒店|商铺|商业|工业|仓库|厂房|宿舍|车位|车库)/.test(trimmed)) return null;
-  return { key: keyFor(portalDistrict(code, district, zone), trimmed, code), ...(mixed ? { project: name } : {}), item: { source, at, id, date, amount, area, rooms,
+  const key = keyFor(portalDistrict(code, district, zone), site?.name || trimmed, code);
+  return { key, ...(site ? { site } : {}), ...(mixed ? { project: name } : {}), item: { source, at, id, date, amount, area, rooms,
     ...(raw.gPage ? { gPage: true } : {}) } };
 }
 
@@ -673,7 +682,7 @@ const disputedSales = new Map([
   ["8_1024642210", { key: "南山|招商海琴花园", issue: "saleName", at: "2027-01-01" }],
 ]);
 
-function collectOffers({ code, offerNames = new Map(), checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], njBoard = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
+function collectOffers({ code, offerNames = new Map(), checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], njBoard = [], nbBoard = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -744,7 +753,7 @@ function collectOffers({ code, offerNames = new Map(), checks, uses, guides, sal
       const quote = parse(raw, code);
       if (!quote) continue;
       const { key, item } = quote;
-      rememberProject(offerNames, key, raw.name);
+      if (!quote.site) rememberProject(offerNames, key, raw.name);
       if (quote.project) {
         const sale = saleGuides?.get(key), rent = guides?.get(key);
         if (sale?.name !== quote.project || rent?.street !== sale.guide.street + "街道" ||
@@ -769,19 +778,24 @@ function collectOffers({ code, offerNames = new Map(), checks, uses, guides, sal
     if (!asks.has(key)) asks.set(key, []);
     asks.get(key).push(item);
   }
-  // 南京市监管平台这两类公示页只列挂牌。核过列表和详情后，
-  // 让原有的面积、日期、价格离散和跨来源去重规则处理同一房源。
-  for (const row of njBoard) {
-    const item = njQuote(row, code);
-    assert.ok(item, "南京挂牌的来源、用途、价格或日期不符");
-    reserve("njBoard/" + row.kind + "/" + item.id);
-    const key = keyFor(row.district, row.name, code);
-    rememberProject(offerNames, key, row.name);
-    if (excluded.has(key) || uses?.has(key)) continue;
-    const bucket = row.kind === "rent" ? rentals : asks;
-    if (!bucket.has(key)) bucket.set(key, []);
-    bucket.get(key).push(item);
+  // 两地公示的房源按挂牌处理。只接收逐页核对过的记录，
+  // 与平台报价一起做跨来源去重、日期、面积和离散程度检查。
+  function addBoard(rows, parse, city) {
+    for (const row of rows) {
+      const item = parse(row, code);
+      assert.ok(item, city + "挂牌的来源、用途、价格或日期不符");
+      const rental = row.kind === "rent";
+      reserve(item.source + (rental ? "/rent/" : "/sale/") + item.id);
+      const key = keyFor(row.district, row.name, code);
+      rememberProject(offerNames, key, row.name);
+      if (excluded.has(key) || uses?.has(key)) continue;
+      const bucket = rental ? rentals : asks;
+      if (!bucket.has(key)) bucket.set(key, []);
+      bucket.get(key).push(item);
+    }
   }
+  addBoard(njBoard, njQuote, "南京");
+  addBoard(nbBoard, nbQuote, "宁波");
   addKfangSales(kfang, code, excluded, reserve, asks);
   const fangGroups = new Map(), uncertain = new Set(excluded), detached = new Set();
   const fangProjects = new Map(), mismatched = new Set();

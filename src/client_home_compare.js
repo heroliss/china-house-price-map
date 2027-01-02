@@ -250,11 +250,15 @@ function comparedHomeRows() {
       }]);
     }
     const offerInfo = x => x ? [quote(x.amount) + "/月",
-      x.rooms + " 室 " + (x.area ? x.area + "㎡" : "面积未标") + " · " + leaseBrand(x) + " · " +
+      x.rooms + " 室 " + offerArea(x) + " · " + leaseBrand(x) + " · " +
       (x.date ? x.date + " " + HomeMarket.dateBasis(x) : "日期不详")] : ["—"];
     rows.push(["整租原报价举例", h => offerInfo(comparedLease(h)?.example), "example"]);
-    if (userIntent === "rent" && homes.some(h => comparedLayout(h)?.low)) {
-      rows.push(["本组较低挂牌", h => offerInfo(comparedLayout(h)?.low), "low"]);
+    if (userIntent === "rent") {
+      for (const [field, text] of [["low", "本组较低挂牌"], ["high", "本组最高挂牌"]]) {
+        if (homes.some(h => comparedLayout(h)?.[field])) {
+          rows.push([text, h => offerInfo(comparedLayout(h)?.[field]), field]);
+        }
+      }
     }
   }
   if (homes.some(h => h.askingRent)) {
@@ -310,12 +314,12 @@ function exportHomeComparison() {
       const group = comparedLease(h);
       return group ? leaseSources(group) + " " + leaseLink(h, group.example) : "";
     })],
-    ...(userIntent === "rent" && records.some(h => comparedLayout(h)?.low) ? [
-      ["本组较低挂牌来源", ...records.map(h => {
-        const x = comparedLayout(h)?.low;
+    ...(userIntent === "rent" ? [["low", "本组较低挂牌来源"], ["high", "本组最高挂牌来源"]]
+      .filter(([field]) => records.some(h => comparedLayout(h)?.[field]))
+      .map(([field, text]) => [text, ...records.map(h => {
+        const x = comparedLayout(h)?.[field];
         return x ? leaseLink(h, x) : "";
-      })],
-    ] : []),
+      })]) : []),
     ["距离来源", "© OpenStreetMap 贡献者 · https://www.openstreetmap.org/copyright"],
     ["说明", homeComparisonNote()]);
   downloadCsv(rows, "小区对比");
@@ -336,7 +340,8 @@ function renderHomeComparison() {
   const body = comparedHomeRows().map(([label, read, type]) => {
     const cells = homes.map(home => {
       const [a, b] = read(home);
-      const ex = type === "room" ? home.shared?.example : type === "example" ? comparedLease(home)?.example : type === "low" ? comparedLayout(home)?.low : null;
+      const ex = type === "room" ? home.shared?.example : type === "example" ? comparedLease(home)?.example :
+        type === "low" || type === "high" ? comparedLayout(home)?.[type] : null;
       const url = ex ? leaseLink(home, ex) : type === "usage" ? home.usage?.url : type === "program" ? home.program?.url :
         type === "saleGuide" ? resaleGuideUrl(home) : type === "guide" ? rentalGuide(home)?.url : type === "partSales" && home.partSales ? openSalesLink : type === "village" && home.village ? villageLink : "";
       const value = url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(a)} ↗</a>` : escapeHtml(a);

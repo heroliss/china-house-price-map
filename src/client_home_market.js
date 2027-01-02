@@ -180,7 +180,7 @@ const rentCaption = market => roomMap() ? "合租单间挂牌" : (market ? month
 function singleLeaseBasis(group) {
   const x = group?.count === 1 && group.example;
   if (!x || !(x.rooms > 0 && x.area > 0 && x.amount > 0)) return "";
-  return `原挂牌 · ${x.rooms} 室 ${x.area}㎡ · ¥${fmt(x.amount)}/月`;
+  return `原挂牌 · ${x.rooms} 室 ${offerArea(x)} · ¥${fmt(x.amount)}/月`;
 }
 function heldRentalArea(market) {
   if (!market?.rent || !rentMap() || roomMap() || activeSampleScope() !== "auto" || rentalOffer(market)) return null;
@@ -440,8 +440,8 @@ function paintSampleBreakdown(c, view, items) {
     "仅统计明确为合租、有日期的单间月租。主卧、次卧等合并取中位数，房间大小和费用可能不同。" +
     (raw ? "不含估算。" : "无单间报价时按租售比和 23㎡ 等效面积估算，标“≈”。") :
     rent ? raw ? rentalBandText() ?
-    `只比较${layout}、${rentalBandText()}的整套挂牌。含起始面积，不含上限。未标面积的报价已排除。` :
-    `只比较${layout}整套月租。可按实标面积筛选，未标面积的报价只在“面积不限”显示。` :
+    `只比较${layout}、${rentalBandText()}的整套挂牌。含起始面积，不含上限。缺少可靠面积的报价已排除。` :
+    `只比较${layout}整套月租。可按房源所列面积筛选，缺少可靠面积的报价只在“面积不限”显示。` :
     activeSampleScope() === "auto" ?
       `优先选有日期的报价，再优先用${layout}整套月租。其余按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算，标“≈”。若目标面积超过样本最大面积的两倍或不到最小面积的一半，保留原报价，暂不折算。` :
       `整租单价按 ${RENT_LAYOUTS[rentLayout].eqSqm}㎡ 折算。包含面积相差较大的样本。选“同室数”可看整套原报价。` :

@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { refreshFang, refreshRentals } = require("../scripts/lib/offer-refresh");
+const { refreshFang, refreshRentals, refreshBoard } = require("../scripts/lib/offer-refresh");
 const { collectOffers } = require("../scripts/lib/home-samples");
 
 const previous = Object.freeze({ code: "sz", district: "南山", zone: "蛇口", kind: "esf",
@@ -84,4 +84,30 @@ test("合租复核保留房间类型，不得替换整租或另一种卧室", ()
   assert.throws(() => refreshRentals("sz", "colease", [room], [{ ...review, room: "次卧" }]));
   assert.throws(() => refreshRentals("sz", "colease", [room], [lease]));
   assert.throws(() => refreshRentals("sz", "anjuke", [lease], [review]));
+});
+
+test("两地公示房源可逐套增量复核，未更新的记录保留日期，出售与租赁编号不冲突", () => {
+  const a = { name: "示例花园", rooms: 2, area: 80, at: "2027-01-01", date: "2026-12-30", verified: true };
+  for (const [code, section, row] of [
+    ["nb", "ningbo-board", { ...a, id: "b-11111111-1234-4000-8000-000000000001", district: "海曙", listArea: 80 }],
+    ["nanjing", "nanjing-board", { ...a, id: "1234567", district: "鼓楼", listAt: "2027-01-01", use: "住宅" }],
+  ]) {
+    const sale = { ...row, quote: 160, ...(code === "nb" ? { kind: "sale", unit: 20000, listUnit: 20000 } :
+      { kind: "stock", tenure: "私有房产" }) };
+    const rent = { ...row, quote: 3000, kind: "rent", ...(code === "nb" ? { whole: true } : { tenure: "整租", finish: "精装" }) };
+    const added = { ...rent, id: row.id.slice(0, -1) + "8", at: "2027-01-02" };
+    const newer = { ...rent, at: "2027-01-02", date: "2027-01-01", quote: 3100 };
+    const before = Object.freeze([Object.freeze(sale), Object.freeze(rent)]);
+    const merge = rows => refreshBoard(code, section, before, rows);
+    assert.deepEqual(merge([newer, added]), [sale, newer, added]);
+    assert.deepEqual(merge([]), before);
+    assert.throws(() => merge([added, added]), /重复/);
+    assert.throws(() => merge([rent]), /递增/);
+    assert.throws(() => merge([{ ...newer, date: rent.date }]), /不同报价/);
+    assert.throws(() => merge([{ ...newer, date: "2026-12-29" }]), /倒退/);
+    assert.throws(() => merge([{ ...newer, rooms: 1 }]), /变化/);
+    assert.throws(() => merge([{ ...newer, name: "示例花园二期" }]), /变化/);
+    assert.throws(() => merge([{ ...newer, verified: false }]), /未通过/);
+    assert.throws(() => refreshBoard("sz", section, [], [added]));
+  }
 });

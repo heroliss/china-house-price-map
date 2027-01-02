@@ -1,5 +1,22 @@
 #scoutTools:not([hidden]) { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; margin: 1px 0 9px; }
 #scoutTools #scoutKind { margin: 0; min-width: 0; }
+.poiDisplay {
+  display: grid; grid-template-columns: auto minmax(42px, 1fr) 37px auto; align-items: center;
+  gap: 7px; color: var(--ink-secondary); font-size: 12px; white-space: nowrap;
+}
+#scoutTools .poiDisplay { grid-column: 1 / -1; }
+.labelPanel .poiDisplay { padding-block-start: 6px; border-block-start: 1px solid var(--line); }
+.poiDisplay input[type="range"] { margin: 0; min-width: 0; width: 100%; cursor: pointer; }
+.poiDisplay output { text-align: right; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.poiDisplay button {
+  font-size: inherit; min-height: 30px; border-radius: 7px; font-weight: 600;
+  background: var(--bg-panel); color: var(--ink-secondary); padding: 3px 8px; border: 1px solid var(--line);
+}
+.poiDisplay button:hover { color: var(--brand-ink); background: var(--bg-hover); }
+.poiDisplay button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); }
+@media (pointer: coarse) {
+  .poiDisplay button { min-height: 36px; }
+}
 #scoutMixOpen, .mixPresets button, #scoutMixList button {
   display: flex; align-items: center; justify-content: center; gap: 5px;
   color: var(--ink); background: var(--bg-panel); border-radius: 8px; border: 1px solid var(--line);

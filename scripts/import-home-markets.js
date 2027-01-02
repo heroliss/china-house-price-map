@@ -15,7 +15,7 @@ const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
 const { districtKey, collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
 const { lookupRows, linkedToken } = require("./lib/home-lookup");
-const { refreshFang, refreshRentals } = require("./lib/offer-refresh");
+const { refreshFang, refreshRentals, refreshBoard } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
 const { contractBlocks } = require("./lib/portal-contracts");
@@ -180,20 +180,19 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   // https://m.fang.com/zf/sz/3_512225279.html
   // https://m.fang.com/xiaoqu/strategy/sz/2810171295.html
   const fang = code === "sz" ? refreshed.filter(t => t.kind !== "zf" || t.id !== "3_512225279") : refreshed;
-  const njBoard = path.join(folder, "nanjing-board", code + ".json");
   const kfang = path.join(folder, "kfang-sales", code + ".json");
-  function rentals(section) {
+  function reviewedUnits(section, refresh = refreshRentals) {
     const original = path.join(folder, section, code + ".json");
     const patch = path.join(folder, "review", section, code + ".json");
     const rows = fs.existsSync(original) ? readJson(original) : [];
-    return fs.existsSync(patch) ? refreshRentals(code, section, rows, readJson(patch)) : rows;
+    return fs.existsSync(patch) ? refresh(code, section, rows, readJson(patch)) : rows;
   }
-  const whole = rentals("anjuke");
+  const whole = reviewedUnits("anjuke");
   const priorPath = path.join(folder, "previous-leases", code + ".json");
   const previous = fs.existsSync(priorPath) ?
     previousLeases(readJson(priorPath), code, city, osm, { anjuke: whole, fang }) : new Map();
   const checks = new Map();
-  const { anjuke, shared } = separateTenure(code, whole, rentals("colease"), checks);
+  const { anjuke, shared } = separateTenure(code, whole, reviewedUnits("colease"), checks);
   const sharedRooms = collectRooms(code, shared, nearbyRooms, { excluded, anjuke, previous });
   const salePages = path.join(folder, "agency-sales", code + ".json");
   const rentalPages = path.join(folder, "agency-rentals", code + ".json");
@@ -207,10 +206,11 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   for (const [key, info] of saleGuides) register.add(key.split("|")[0] + "|" + info.name);
   const offerNames = new Map();
   const offers = collectOffers({ code, offerNames, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
-    njBoard: fs.existsSync(njBoard) ? readJson(njBoard) : [],
+    njBoard: reviewedUnits("nanjing-board", refreshBoard),
+    nbBoard: reviewedUnits("ningbo-board", refreshBoard),
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
     kfangRentals: fs.existsSync(kfangRentals) ? readJson(kfangRentals) : [],
-    anjuke, previous, stationRows, stationSales: nearbySales, wuba: rentals("wuba"),
+    anjuke, previous, stationRows, stationSales: nearbySales, wuba: reviewedUnits("wuba"),
     agencySales, agencyRentals,
     apartments: files(path.join(folder, "stay", code + "-facts")) });
   const boardPath = path.join(folder, "fang", code + "-boards.json");

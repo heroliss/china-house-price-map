@@ -81,7 +81,10 @@ async function loadBook(code, retry = false) {
   if (shared && book.failed && book.selectedKey !== shared.key) focusBook(-1, false);
   if (shared && !book.failed) {
     book.shared = null;
-    if (!shared.expired && book.hits.some(t => t.record.key === shared.key)) {
+    // 仅接受唯一且有逐套归属依据的原名。总名仍有单独记录时，不替用户挑分期。
+    const located = book.hits.length === 1 && book.hits[0].originKey === shared.key &&
+      !book.items.some(t => t.key === shared.key);
+    if (!shared.expired && (located || book.hits.some(t => t.record.key === shared.key))) {
       if (bookCompact()) focusBook(book.focus, true);
       else lookup("List").querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
     } else {

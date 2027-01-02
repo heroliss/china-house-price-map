@@ -177,11 +177,37 @@ test("保障配租原名按公告和对象核对，不能虚构地图轮廓、�
   await expect(p.locator(".noticeCard")).toContainText("23.1 元/㎡·月");
   await expect(p.locator(".noticeCard")).not.toContainText("47.4 元/㎡·月");
   await expect(p.locator(".bookLocate")).toHaveAttribute("href", /osm=497373354/);
-  await p.fill("#lookupQuery", "创智云城");
+  await p.fill("#lookupQuery", "创智云城4栋AB座");
   await expect(p.locator(".noticeCard")).toContainText("非居住用途改建");
+  await expect(p.locator(".noticeCard")).toContainText("48.6 元/㎡·月");
   await expect(p.locator(".bookLocate")).toHaveCount(0);
   await p.click("#lookupInfo");
   await waitForBook(p);
   await expect(p.locator("#lookupTitle")).toHaveText("小区查价");
   await expect(p.locator(".bookRow")).toHaveCount(0);
+});
+
+test("同名项目的整租不可套用特定楼栋的配租标准，详情和导出保留核查依据", async ({ app: p }) => {
+  const original = require("../../data/home-lookup/sz.json");
+  const sample = { amount: 6240, area: null, rooms: 1, source: "istay",
+    id: "5a6e7785-ce7f-4fd9-8b78-5130d4109550", date: "2026-07-17" };
+  const home = { sk: "深圳|南山", name: "创智云城", layouts: { one: {
+    value: 6240, min: 6240, max: 6240, count: 1, istay: 1, first: sample.date, last: sample.date,
+    at: "2027-01-02", example: sample } } };
+  await p.route("**/data/home-lookup/sz.json*", route => route.fulfill({ json: { ...original, homes: [home] } }));
+  await p.goto("/?lookup=sz&district=南山&kind=rent&rooms=1&project=创智云城");
+  await waitForBook(p);
+  await expect(p.locator(".bookHeading h3")).toHaveText("创智云城");
+  await expect(p.locator(".bookReview")).toContainText("创智云城4栋AB座");
+  await expect(p.locator(".bookReview")).toContainText("不能套用公告租金");
+  await expect(p.locator(".bookReview a")).toHaveAttribute("href", /szns\.gov\.cn\/.+13070856/);
+  await expect(p.locator(".bookLocate, .noticeCard")).toHaveCount(0);
+  await expect(p.locator(".bookCard").first()).toContainText("整租");
+  await expect(p.locator("#lookupDetail")).not.toContainText("48.6 元");
+  const [download] = await Promise.all([p.waitForEvent("download"), p.locator("#lookupExport").click()]);
+  const csv = fs.readFileSync(await download.path(), "utf8");
+  expect(csv).toContain("不能套用公告租金");
+  expect(csv).toContain("13070856.html");
+  expect(csv).toContain("仅有名称");
+  expect(csv).not.toContain("48.6 元");
 });

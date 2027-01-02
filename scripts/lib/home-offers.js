@@ -239,6 +239,7 @@ function anjukeOffer(html, row, city) {
   const [, total, bedrooms, halls, sqm] = rent[0];
   const amount = Number(total), area = Number(sqm), rooms = Number(bedrooms);
   const fields = card.slice(info[0].index);
+  if (!UnitSites.leasePageMatches(code, id, title, fields)) return null;
   const usage = /类型：\s*(\S+)/.exec(fields);
   // A personal listing may omit property type. Require its complete
   // detail card instead; a search snippet or a title can never supply it.

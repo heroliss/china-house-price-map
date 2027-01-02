@@ -401,14 +401,14 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
       const n = offer.count;
       const type = roomMap() ? "单间" : monthlyQuote(m) ? layout.short + rentalBandSuffix() + "整租" : offer.largeOnly ? "仅五室及以上" : "整租";
       const exact = monthlyQuote(m);
-      const size = exact && !roomMap() && n === 1 && offer.example?.area ? offer.example.area + "㎡ " : "";
+      const size = exact && !roomMap() && n === 1 && offer.example?.area ? offerArea(offer.example) + " " : "";
       const basis = exact ? (n > 1 ? "月租中位数" : roomMap() ? offer.example.room + "报价" : size + "整套报价") : "按 " + layout.eqSqm + "㎡ 折算";
       if (!exact) original = singleLeaseBasis(offer);
       const remote = !exact && HomeMarket.remoteLeaseArea(offer, layout.eqSqm);
       note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
       if (exact && !roomMap()) {
         const known = HomeMarket.layoutAreas(offer)?.count || 0;
-        if (known < n) note += known ? ` · ${n - known} 条未标面积` : " · 面积未标";
+        if (known < n) note += " · " + groupAreaMissing(offer, known);
       }
       if (remote) note += " · 面积差大，样本 " + areaRangeText(remote);
     } else if (homeRentEstimate(m)) {

@@ -15,14 +15,36 @@ function offerLink(h) {
 }
 const njChannel = "南京市租赁监管平台";
 const njNotice = "南京市房屋租赁服务监管平台的核验标记只涉及房屋权属。价格由挂牌方提供，成交价和当前状态请另行核实。";
+const nbChannel = "宁波市房产交易信息服务网";
+const nbNotice = "宁波公示价由挂牌方提供，面积为约数。整租卡片与详情面积不一致时，只按室数列月租。";
+function hasNingboOffer(h) {
+  return !!(h?.ask?.nbBoard || h?.rent?.nbBoard || Object.values(h?.layouts || {}).some(g => g.nbBoard));
+}
+function offerArea(sample, source = sample.source) {
+  const approximate = source === "nbBoard";
+  if (!sample.area) return approximate ? "面积待核" : "面积未标";
+  return (approximate ? "约" : "") + sample.area + "㎡";
+}
+function groupAreaMissing(group, known) {
+  if (!known) return group.nbBoard ? "面积待核" : "面积未标";
+  return (group.count - known) + (group.nbBoard ? " 条缺可靠面积" : " 条未标面积");
+}
+function relatedCase(group) {
+  if (group?.source !== "nbBoard") return "";
+  const ref = group.example?.comparable;
+  if (!ref) return "";
+  return `挂牌页近 6 个月同类成交示例 · 约${ref.area}㎡ · ${ref.total} 万元 · ${fmt(ref.unit)} 元/㎡。未列成交日，不计入统计。`;
+}
 function offerNote(h, group) {
-  return [h.offerName, group.njBoard && njNotice].filter(Boolean).join(" · ");
+  const proof = UnitSites.leaseExample(h, group.example);
+  return [proof && UnitSites.describeLease(proof), h.offerName, group.njBoard && njNotice, group.nbBoard && nbNotice, relatedCase(group)].filter(Boolean).join(" · ");
 }
 function askSources(q, xfl = "幸福里") {
   if (!q) return "";
-  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家", q.njBoard && njChannel].filter(Boolean).join("、");
+  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家", q.njBoard && njChannel, q.nbBoard && nbChannel].filter(Boolean).join("、");
 }
 function askExampleLabel(q) {
+  if (q?.source === "nbBoard") return nbChannel;
   if (q?.source === "njBoard") return njChannel;
   if (q?.source === "agency") return "我爱我家";
   return q?.source === "fang" ? "房天下" : q?.source === "kfang" ? "看房网" : "幸福里";
@@ -35,6 +57,7 @@ function askDetailLink(h) {
   return HomeMarket.kfangSaleLink(h?.code, h?.ask, true);
 }
 function askLink(h) {
+  if (h?.ask?.source === "nbBoard") return HomeMarket.nbBoardLink(h.code, h.ask);
   if (h?.ask?.source === "njBoard") return HomeMarket.njBoardLink(h.code, h.ask);
   if (h?.ask?.source === "agency") return HomeMarket.agencySaleLink(h.code, h.ask);
   if (h?.ask?.source === "kfang") return HomeMarket.kfangSaleLink(h.code, h.ask);
@@ -43,7 +66,7 @@ function askLink(h) {
 }
 function unphasedText(q) {
   const e = q.example;
-  return `${e.rooms}室 ${e.area}㎡ · ${fmt(e.amount)} 元/㎡ · ${askExampleLabel(q)}${askDateBasis(q)} ${e.date} · ${q.at} 核对`;
+  return `${e.rooms}室 ${offerArea(e, q.source)} · ${fmt(e.amount)} 元/㎡ · ${askExampleLabel(q)}${askDateBasis(q)} ${e.date} · ${q.at} 核对`;
 }
 function unphasedCsv(h) {
   return h?.unphased?.map(q => unphasedText(q) + " " + askLink({ code: h.code, ask: q })).join(" / ") || "";
@@ -65,6 +88,7 @@ function salePeriod(ask) {
 }
 function leaseLink(h, x = h?.rent?.example) {
   if (!x) return "";
+  if (x.source === "nbBoard") return HomeMarket.nbBoardLink(h.code, x, true);
   if (x.source === "njBoard") return HomeMarket.njBoardLink(h.code, x, true);
   if (x.source === "agency") return HomeMarket.agencyRentalLink(h.code, x);
   if (x.source === "kfang") return HomeMarket.kfangRentLink(h.code, x);
@@ -78,7 +102,7 @@ function leaseLink(h, x = h?.rent?.example) {
 function leaseSources(rent) {
   if (!rent) return "";
   if (rent.kfang) return "看房网";
-  return [!HomeMarket.hasDates(rent) && "幸福里", rent.fang && "房天下", rent.anjuke && "安居客", rent.wuba && "58 同城", rent.njBoard && njChannel, rent.agency && "我爱我家", rent.istay && "iStay", rent.celine && "Celine 深圳租房"].filter(Boolean).join("、");
+  return [!HomeMarket.hasDates(rent) && "幸福里", rent.fang && "房天下", rent.anjuke && "安居客", rent.wuba && "58 同城", rent.njBoard && njChannel, rent.nbBoard && nbChannel, rent.agency && "我爱我家", rent.istay && "iStay", rent.celine && "Celine 深圳租房"].filter(Boolean).join("、");
 }
 function leaseDateLabel(q) {
   if (!HomeMarket.hasDates(q)) return "未标发布日期";
@@ -87,7 +111,12 @@ function leaseDateLabel(q) {
   const updates = HomeMarket.updatedCount(q);
   return (updates === q.count ? "更新于 " : updates ? "发布或更新于 " : "发布于 ") + salePeriod(q);
 }
+function leaseDestination(x) {
+  if (x.source !== "agency") return "";
+  return x.id.startsWith("subway/") ? "地铁周边出租页" : "小区出租页";
+}
 function leaseBrand(x) {
+  if (x.source === "nbBoard") return nbChannel;
   if (x.source === "njBoard") return njChannel;
   if (x.source === "kfang") return "看房网";
   if (x.source === "agency") return "我爱我家";
@@ -146,12 +175,12 @@ function observedPriceNote(c) {
 
 function leaseAreaSummary(group) {
   const a = HomeMarket.layoutAreas(group);
-  if (!a) return "面积未标";
+  if (!a) return groupAreaMissing(group, 0);
   const num = n => Number(n.toFixed(2));
-  const span = areaRangeText(a);
+  const span = (group.nbBoard ? "约" : "") + areaRangeText(a);
   const missing = group.count - a.count;
   return span + (a.count > 2 && a.min !== a.max ? ` · 中位 ${num(a.median)}㎡` : "") +
-    (missing ? ` · ${missing} 条未标面积` : "");
+    (missing ? " · " + groupAreaMissing(group, a.count) : "");
 }
 
 function partSalesText(rows) {
@@ -199,12 +228,15 @@ function askUnitCard(home, group, links) {
   const h = { code: home.code, ask: group };
   const detail = askDetailLink(h);
   const total = unit.total ? `<b>${unit.total} 万</b>` : "";
-  const caption = askExampleLabel(group) + (group.source !== "agency" ? "挂牌示例" :
+  const caption = group.source === "nbBoard" ? (group.id.startsWith("p-") ? "宁波个人挂牌" : "宁波经纪挂牌") :
+    askExampleLabel(group) + (group.source !== "agency" ? "挂牌示例" :
     group.id.startsWith("station/") ? "地铁周边在售列表" : "小区在售列表");
+  const related = relatedCase(group);
   return `<div class="askUnit">
     <div>${links(askLink(h), caption)}<span>${unit.date} ${askDateBasis(group)}</span></div>
-    <div><strong>${unit.rooms} 室 · ${unit.area}㎡</strong><span>${total}${fmt(unit.amount)} 元/㎡</span></div>
+    <div><strong>${unit.rooms} 室 · ${offerArea(unit, group.source)}</strong><span>${total}${fmt(unit.amount)} 元/㎡</span></div>
     ${detail ? links(detail, "核对挂牌日与用途") : ""}
+    ${related ? `<aside class="relatedCase">${escapeHtml(related)}</aside>` : ""}
   </div>`;
 }
 
@@ -288,8 +320,11 @@ function otherHomeNames(h) {
     const q = new URLSearchParams({ lookup: h.code, district: h.sk.split("|")[1], project });
     return `<a aria-haspopup="dialog" data-other-home href="?${escapeHtml(q.toString())}">${escapeHtml(project)}<span aria-hidden="true"> ›</span></a>`;
   }).join("");
+  const partial = Object.values(h.layouts || {}).some(g =>
+    UnitSites.leaseOrigins(h, g).some(proof => h.otherNames.includes(proof.parent)));
+  const note = partial ? "仅采纳已确认分期的房源。点名称查看总名下其余记录。" : "点名称查原记录。分期或范围未确认，未计入此地块。";
   return `<aside class="otherHomeNames" aria-label="同区相近名称"><b>同区相近名称</b>${links}
-    <p>点名称查原记录。分期或范围未确认，未计入此地块。</p></aside>`;
+    <p>${note}</p></aside>`;
 }
 
 function homeEvidence(c) {
@@ -304,6 +339,7 @@ function homeEvidence(c) {
     `<div class="offerRow"><span>${prefix}${label}</span><b>${value}</b></div>`;
   const countText = (n, unit = "条") => `<small class="${n < 3 ? "limited" : ""}">${n} ${unit}</small>`;
   const quotes = [], notes = [];
+  if (hasNingboOffer(h)) notes.push(nbNotice);
   if (ask?.njBoard || rent?.njBoard || Object.values(layouts || {}).some(g => g.njBoard)) notes.push(njNotice);
   if (h.code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke) {
     notes.push("安居客把该套标为普通住宅。项目内可能有其他用途，请逐套核实登记用途和水电计费方式。");
@@ -393,7 +429,7 @@ function homeEvidence(c) {
       notes.push(`我爱我家 · ${origin}。日期按页面标注，未确认首次上架时间。列表会更新，示例可能已撤下。` +
         (nearby ? "周边页已核对住宅原名、商圈、行政区和距检索站的直线距离。请按面积和总价查找。" : ""));
     }
-    notes.push(`${sources}${ref} · ${period}，${rentObservation(ask)} 核对，面积中位数 ${ask.medianArea}㎡${ask.min === ask.max ? "" : "，范围 " + fmt(ask.min) + "–" + fmt(ask.max) + " 元/㎡"}。`);
+    notes.push(`${sources}${ref} · ${period}，${rentObservation(ask)} 核对，面积中位数 ${ask.nbBoard ? "约" : ""}${ask.medianArea}㎡${ask.min === ask.max ? "" : "，范围 " + fmt(ask.min) + "–" + fmt(ask.max) + " 元/㎡"}。`);
   }
   let gap = "";
   const spread = HomeMarket.wideSpread(h, c.fangQuote?.p ?? c.fangQuote?.price);
@@ -401,7 +437,7 @@ function homeEvidence(c) {
     const { high, low, multiple } = spread;
     const areas = [deal && `成交平均 ${deal.meanArea}㎡`, contract && `签约平均 ${contract.meanArea}㎡`,
       centanet && `中原平均 ${centanet.meanArea}㎡`, ijSale && `我爱我家平均 ${ijSale.meanArea}㎡`,
-      ask && `挂牌面积中位数 ${ask.medianArea}㎡`].filter(Boolean);
+      ask && `挂牌面积中位数 ${ask.nbBoard ? "约" : ""}${ask.medianArea}㎡`].filter(Boolean);
     gap = `<p class="marketGap">${high}${spread.kind ? "" : "单价"}约为${low}的 ${Number(multiple.toFixed(2))} 倍。${areas.length ? areas.join("，") + "。" : ""}楼栋、用途或日期可能不同，价差不代表议价空间。</p>`;
   }
   if (c.fangQuote?.p && !c.matchedItem) {
@@ -439,18 +475,28 @@ function homeEvidence(c) {
       const unit = primary ? "元/月" : "元/㎡·月";
       quotes.push(`<p class="marketGap">${spreadHint(variation)}。本组范围 ${variation.min}–${variation.max} ${unit}。</p>`);
     }
-    const showOffer = (x, caption) => {
-      const area = x.area ? x.area + "㎡" : "面积未标";
+    const showOffer = (x, caption = "") => {
+      const destination = leaseDestination(x);
+      const ordinal = destination && caption ? caption + " · " : "";
+      const area = offerArea(x);
       const date = x.date ? x.date + " " + HomeMarket.dateBasis(x) :
         x.source === "kfang" ? "整租详情已核对，未标上架日" :
         x.detailAt ? x.detailAt + " 核对房源页，未标上架日" : "未标日期，可能是旧挂牌";
       return `<div class="leaseExample">
-        ${row(links(leaseLink(h, x), caption) + " · " + x.rooms + "室 " + area, "¥" + fmt(x.amount) + "/月")}
-        <div class="leaseWhen">${leaseBrand(x)} · ${date}</div></div>`;
+        ${row(links(leaseLink(h, x), destination || caption || "原房源") + " · " + x.rooms + "室 " + area, "¥" + fmt(x.amount) + "/月")}
+        <div class="leaseWhen">${ordinal}${leaseBrand(x)} · ${date}</div></div>`;
     };
-    const listingLabel = x => x.source !== "agency" ? "原房源" :
-      x.id.startsWith("subway/") ? "地铁周边出租页" : "小区出租页";
-    const examples = g => showOffer(g.example, listingLabel(g.example)) + (g.low ? showOffer(g.low, "本组最低") : "");
+    const examples = g => {
+      const pair = g.count === 2 && g.high;
+      const primary = showOffer(g.example, pair ? "第一套" : "");
+      const rest = (g.low ? showOffer(g.low, "本组最低") : "") +
+        (g.high ? showOffer(g.high, pair ? "第二套" : "本组最高") : "");
+      const origins = UnitSites.leaseOrigins(h, g).map(proof =>
+        `<p class="leaseOrigin">${escapeHtml(UnitSites.describeLease(proof))} ${links(proof.url, proof.label)}</p>`).join("");
+      if (!pair) return primary + rest + origins;
+      const note = g.min === g.max ? "两套月租相同" : `两套中位数 · ¥${fmt(g.value)}/月`;
+      return `<div class="leasePair"><div class="leaseWhen">${note}</div>${primary}${rest}</div>${origins}`;
+    };
     const sizes = g => {
       if (!g?.bands || activeRentalBand() >= 0) return "";
       const entries = g.bands.map(b => row(HomeMarket.saleAreas[b.band] + " " + countText(b.count),
@@ -485,8 +531,11 @@ function homeEvidence(c) {
     const method = primary ? `${RENT_LAYOUTS[primary].short}${rentalBandSuffix()}取整套挂牌月租中位数${range(group)}。${rentalBandText() ? "含起始面积，不含上限。" : "面积可能不同。"}` :
       "整租单价取每条报价的月租除以面积后再取中位数。按面积折算时不限定户型。";
     notes.push(`${sources} · ${rentObservation(group)} 核对挂牌。${note}${method}${datedFilter() ? "只用" : "同一指标优先用"}核对前 ${datedFilter() && leaseDays || 183} 天内有日期的报价，缺面积的报价只比较相同室数的月租。`);
-    if (Object.values(layouts || {}).some(g => leaseGroupInView(g)?.low)) {
-      notes.push("“本组最低”是本次纳入的同室数挂牌里租金最低的一套，不能据此判断目前的最低可租价格。");
+    if (Object.values(layouts || {}).some(g => {
+      const q = leaseGroupInView(g);
+      return q?.low || q?.high && q.count > 2;
+    })) {
+      notes.push("本组最低、最高仅指本次纳入的同室数整租挂牌。请另行核实房源是否仍可租。");
     }
   }
   if (roomMap()) {
@@ -587,7 +636,7 @@ function homeEvidence(c) {
   if (indexed.length) notes.push(indexed.join("、") + "的逐套报价来自公开网页检索记录。链接可能失效或返回列表，核对日不代表当天仍在售或在租。");
   if (groups.some(t => t?.agency)) {
     const byStation = groups.some(g => g?.byStation || (g?.agency && g.byStation === undefined &&
-      [g, ...g.bands || []].some(b => [b.example, b.low].some(x => x?.source === "agency" && x.id.startsWith("subway/")))));
+      [g, ...g.bands || []].some(b => [b.example, b.low, b.high].some(x => x?.source === "agency" && x.id.startsWith("subway/")))));
     notes.push("我爱我家整租取挂牌发布日。链接内容随平台更新，房源可能已撤下。" +
       (byStation ? "地铁周边出租页会列出多个小区，已按小区原名、站名和距离核对。请按示例中的室数、面积和月租查找。" +
         (h.code === "bj" ? "北京未标到站距离的房源还须核对商圈和行政区，且小区代表点距检索站不超过 1.2 公里。" : "") : ""));

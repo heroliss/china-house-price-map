@@ -17,6 +17,8 @@ const recover = (old, anjuke = [], fang = []) => previousLeases(old, code, city,
 
 test("整租旧快照只恢复有编号的逐套示例，不按汇总笔数补齐，不刷新核对日", () => {
   const page = snapshot([unit, { ...unit, amount: 3952, id: "4871636839670793" }]);
+  // 旧版记录总数和上限，第二条没有独立房源明细。
+  delete page.snapshot.homes[0].layouts.two.high;
   const previous = recover(page);
   const group = previous.get(key);
   assert.equal(group.rows.length, 1);
@@ -28,6 +30,18 @@ test("整租旧快照只恢复有编号的逐套示例，不按汇总笔数补�
   assert.equal(layouts.two.value, unit.amount);
   assert.equal(collectOffers({ ...input, excluded: new Set([key]) }).size, 0);
   assert.equal(collectOffers({ ...input, aliases: new Map([[key, { key: "其他" }]]) }).size, 0);
+});
+
+test("原快照另有一套完整的高价房源时按编号恢复，单个更新不覆盖另一套", () => {
+  const other = { ...unit, amount: 3952, id: "4871636839670793" };
+  const page = snapshot([unit, other]);
+  assert.deepEqual(recover(page).get(key).rows, [unit, other]);
+  assert.deepEqual(recover(page, [other]).get(key).rows, [unit]);
+  assert.deepEqual(recover({ ...page, omit: ["anjuke/" + unit.id] }).get(key).rows, [other]);
+  const view = collectOffers({ code, previous: recover(page), listings: [], apartments: [] }).get(key);
+  assert.equal(view.rent.count, 2);
+  assert.equal(view.layouts.two.value, 3876);
+  assert.equal(view.layouts.two.high.id, other.id);
 });
 
 test("已更新、排除、跨观察期或跨地块版的整租记录不能回填", () => {

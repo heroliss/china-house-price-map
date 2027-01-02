@@ -10,7 +10,7 @@ const age = (a, b) => (Date.parse(a) - Date.parse(b)) / 86400000;
 function* examples(home) {
   function* group(g) {
     if (g && !g.since) {
-      for (const x of [g.example, g.low]) {
+      for (const x of [g.example, g.low, g.high]) {
         if (x?.source === "anjuke" || x?.source === "fang") yield { ...x, at: g.at };
       }
     }

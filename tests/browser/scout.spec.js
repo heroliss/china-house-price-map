@@ -263,6 +263,57 @@ test("公交密集时分别列出最近的地铁站与出入口，手机可直�
   expect(await p.evaluate(() => distanceRules.size)).toBe(0);
 });
 
+test("图标大小与只看图标在两处同步，保留周边距离、地铁口和房价标签", async ({ app: p }) => {
+  await p.goto(base + "&nearby=mix.subway.bus.exit.park&near=market.1200");
+  await ready(p);
+  // 网络空闲时可能还在处理小区行情。两次比较都要用完成重绘的同一版地块。
+  const settled = () => p.waitForFunction(() => marketCache.has("sz") && !marketBusy() &&
+    lastMicroPolySig === parcelDataVersion() && directoryItems.length && distanceRules.size === 1 &&
+    directoryItems.every(i => i.nearby.length === 1));
+  await settled();
+  const sig = () => p.evaluate(() => [rulesForLink(), directoryItems.map(i => i.name)]);
+  const initial = await sig();
+  const bus = p.locator('.microPoiNode[data-kind="bus"] rect').first();
+  const before = Number(await bus.getAttribute("height"));
+  const slider = p.locator("#scoutPoiSize");
+  const toggle = p.locator("#scoutTools [data-only-symbols]");
+  await p.locator("#scoutToggle").click();
+  const rows = await p.locator("#scoutList").innerText();
+  await slider.press("End");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(slider).toHaveAttribute("aria-valuetext", "160%");
+  await expect(p.locator("#scoutList")).toHaveText(rows, { useInnerText: true });
+  await p.locator("#scoutClose").click();
+  await expect(p.locator(".microPoiTxt,.metroStNode")).toHaveCount(0);
+  await expect.poll(async () => Number(await bus.getAttribute("height")) / before).toBeCloseTo(1.6, 3);
+  await expect(p.locator('.microPoiNode[data-kind="subway"]').first()).toHaveAttribute("aria-label", /地铁/);
+  await expect(p.locator('.microPoiNode[data-kind="exit"]').first()).toBeVisible();
+  await expect(p.locator(".compLabelNode").first()).toBeVisible();
+  await settled();
+  expect(await sig()).toEqual(initial);
+  await p.reload();
+  await ready(p);
+  await expect(p.locator(".microPoiTxt,.metroStNode")).toHaveCount(0);
+  await p.locator("#toggleLabelPanel").click();
+  const labelToggle = p.locator("#labelPopover [data-only-symbols]");
+  await expect(labelToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator("#labelPoiSize")).toHaveValue("160");
+  await p.locator("#labelPoiSize").press("Home");
+  await expect(slider).toHaveValue("80");
+  await p.locator("#resetLabelCfg").click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(slider).toHaveValue("100");
+  await expect(p.locator(".microPoiTxt").first()).toBeVisible();
+  await p.locator("#toggleLabelPanel").click();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await ready(p);
+  await expect(p.locator(".compLabelNode").first()).toBeVisible();
+  await p.locator("#scoutToggle").click();
+  await expect(slider).toBeVisible();
+  expect(await p.locator("#scoutTools").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("周边图例能分享具体类别，恢复时不覆盖本机标注设置，分类和筛选独立", async ({ app: p }) => {
   await p.goto(base + "&nearby=transit&near=market.1200&owner=private");
   await ready(p);

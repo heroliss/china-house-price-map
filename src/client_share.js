@@ -306,6 +306,7 @@ function exportParcelCsv() {
     "我爱我家租赁签约中位数（未区分整租与合租）", "租赁签约核对日", "租赁签约列表",
     "在售挂牌中位数(元/㎡)", "在售挂牌条数", "其中我爱我家地铁周边挂牌", "在售核对日", "在售挂牌来源", "挂牌日期范围", "示例挂牌链接", "示例挂牌日期核对页",
     "示例挂牌平台", "示例挂牌日期", "示例挂牌日期类型", "示例挂牌室数", "示例挂牌面积(㎡)", "示例挂牌单价(元/㎡)", "示例挂牌总价(万)", "挂牌面积中位数(㎡)", "在售最低单价(元/㎡)", "在售最高单价(元/㎡)", "成交和挂牌单价高低比≥1.5",
+    "宁波公示房源口径", "示例挂牌页另附同类成交(仅供核对)",
     "房天下小区参考价(元/㎡)", "房天下参考日期", "房天下页面",
     "住宅榜单参考价(元/㎡)", "榜单更新日", "榜单核对日", "榜单名次", "榜单来源", "榜单链接",
     "58 二手月均(元/㎡)", "参考月份", "月均核对日", "平台小区名", "月均参考来源", "逐月单价(元/㎡)",
@@ -314,7 +315,7 @@ function exportParcelCsv() {
     "整租中位单价(元/㎡·月)", "整租最低单价(元/㎡·月)", "整租最高单价(元/㎡·月)", "整租挂牌条数", "单价样本最小面积(㎡)", "单价样本面积中位数(㎡)", "单价样本最大面积(㎡)", "其中我爱我家地铁周边整租", "整租核对日", "整租来源", "整租房源日期范围", "示例来源", "示例卧室数", "示例面积(㎡)", "示例原始月租(元)", "示例房源链接", "示例房源日期", "示例日期类型", "月租计算依据",
     "附近整租样本小区数", "其中可比租售小区数", "最近整租小区约距(米)", "其中未标日期的整租小区数", "估租采用的区级月报单价(元/㎡·月)",
     "整套挂牌月租面积档", ...HomeMarket.layoutKeys.flatMap(key =>
-      ["整租月租中位数(元)", "整租条数", "其中我爱我家地铁周边整租", "最低月租(元)", "最高月租(元)", "标注面积条数", "最小面积(㎡)", "面积中位数(㎡)", "最大面积(㎡)", "挂牌来源", "核对日期", "房源日期范围", "示例链接", "示例房源日期", "示例日期类型", "最低月租房源", "最低月租面积(㎡)", "最低月租示例日期", "最低月租日期类型"].map(label => RENT_LAYOUTS[key].short + label)),
+      ["整租月租中位数(元)", "整租条数", "其中我爱我家地铁周边整租", "最低月租(元)", "最高月租(元)", "标注面积条数", "最小面积(㎡)", "面积中位数(㎡)", "最大面积(㎡)", "挂牌来源", "核对日期", "房源日期范围", "示例链接", "示例房源日期", "示例日期类型", "最低月租房源", "最低月租面积(㎡)", "最低月租示例日期", "最低月租日期类型", "最高月租房源", "最高月租面积(㎡)", "最高月租示例日期", "最高月租日期类型"].map(label => RENT_LAYOUTS[key].short + label)),
     "合租单间月租中位数(元)", "合租单间条数", "单间最低月租(元)", "单间最高月租(元)", "单间挂牌来源", "单间核对日期", "单间房源日期范围",
     "其中主卧", "其中次卧", "其中未标主次卧", "单间示例链接", "单间示例房间", "单间示例套内室数", "单间示例标注面积(㎡)", "单间示例月租(元)", "单间示例日期", "单间示例日期类型",
     "2021年深圳二手住房参考价(元/㎡)", "二手住房参考街道", "二手住房参考序号", "二手住房参考页码", "二手住房参考原表",
@@ -367,6 +368,7 @@ function exportParcelCsv() {
       ask?.value, ask?.count, ask?.byStation, rentObservation(ask), askSources(ask), salePeriod(ask), askLink(h), askDetailLink(h),
       ask ? askExampleLabel(ask) : "", ask?.example?.date, ask?.example ? askDateBasis(ask) : "", ask?.example?.rooms,
       ask?.example?.area, ask?.example?.amount, ask?.example?.total, ask?.medianArea, ask?.min, ask?.max, ask && (deal || contract || centanet || ijSale) ? (HomeMarket.priceGap(h) ? "是" : "否") : "",
+      hasNingboOffer(h) ? nbNotice : "", relatedCase(ask),
       fang?.p ?? fang?.price, publicSampleDate(fang), fang ? boardUrl(publicSampleRecord(fang)?.slug) : "",
       h?.board?.value, h?.board?.date, h?.board?.at, h?.board?.rank, rankName(h?.board), rankLink(h),
       h?.trend?.value, h?.trend?.month, h?.trend?.at, h?.trend?.name, HomeMarket.trendUrl(h?.trend, h?.code),
@@ -381,9 +383,11 @@ function exportParcelCsv() {
         const g = leaseGroupInView(h?.layouts?.[key]);
         const a = HomeMarket.layoutAreas(g);
         const low = g?.low || (g && g.min === g.example.amount ? g.example : null);
+        const high = g?.high || (g && g.max === g.example.amount ? g.example : null);
         return [g?.value, g?.count, g?.byStation, g?.min, g?.max, g ? a?.count || 0 : "", a?.min,
           a ? Number(a.median.toFixed(2)) : "", a?.max, leaseSources(g), rentObservation(g), g ? (salePeriod(g) || "未标日期") : "", g ? leaseLink(h, g.example) : "", g ? g.example.date || "未标日期" : "", dateKind(g?.example),
-          low ? leaseLink(h, low) : "", low?.area, low ? low.date || "未标日期" : "", dateKind(low)];
+          low ? leaseLink(h, low) : "", low?.area, low ? low.date || "未标日期" : "", dateKind(low),
+          high ? leaseLink(h, high) : "", high?.area, high ? high.date || "未标日期" : "", dateKind(high)];
       }),
       single?.value, single?.count, single?.min, single?.max, leaseSources(single), rentObservation(single), salePeriod(single),
       single?.main, single?.secondary, single?.agency, room ? leaseLink(h, room) : "", room?.room, room?.rooms, room?.area, room?.amount, room?.date, dateKind(room),

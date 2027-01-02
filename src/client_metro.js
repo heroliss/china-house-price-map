@@ -266,7 +266,7 @@ function prepareMetroNetwork(placedBoxes) {
       let radius = 0;
       if (hub || state.scale >= 170 || (state.scale >= 85 && isTransfer)) {
         const showBadge = badgeMode && (!compact || hub || state.scale >= 1450);
-        const rOut = showBadge ? (hub ? 10.8 : isTransfer ? 10 : 8.9) :
+        const rOut = showBadge ? (hub ? 10.8 : isTransfer ? 10 : 8.9) * labelCfg.poiIcon :
           (hub ? 5.2 : isTransfer ? 4.4 : 3.1);
         radius = (rOut + (isTransfer ? 1.05 : .85)) * dotScale * state.scale;
         const x = state.x + pt.x * state.scale, y = state.y + pt.y * state.scale;
@@ -279,6 +279,10 @@ function prepareMetroNetwork(placedBoxes) {
       }
 
       if (!showMetroLabels) continue;
+      // 只有周边可见的街区视野才省略站名。关闭周边、打开覆盖图、
+      // 拉远查线路时，仍按独立的地铁标注设置显示名称。
+      if (labelCfg.poiSymbolsOnly && state.scale >= 400 && isLabelCatVisible("poi") &&
+          scoutGroup !== "none" && !coverageOn()) continue;
 
       if (state.scale < (hub ? 65 : isTransfer ? 130 : 220)) continue;
 

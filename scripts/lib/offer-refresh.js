@@ -4,6 +4,8 @@
 const assert = require("node:assert/strict");
 const { fangListing, anjukeListing, wubaListing, observedDate } = require("./home-samples");
 const { portalRoom } = require("./shared-rooms");
+const { njQuote } = require("./nanjing-board");
+const { nbQuote } = require("./ningbo-board");
 
 function refreshFang(code, base, reviews) {
   assert.ok(Array.isArray(base) && Array.isArray(reviews), "挂牌复核输入不是记录列表");
@@ -68,4 +70,35 @@ function refreshRentals(code, section, base, reviews) {
   return [...units.values()];
 }
 
-module.exports = { refreshFang, refreshRentals };
+// 公示房源分出售和租赁两个编号空间。列表和详情必须同时核实。
+// 只把补充批次中的完整记录放到新视图，未复核的仍带原来的核对日。
+const boards = new Map([["nanjing-board", njQuote], ["ningbo-board", nbQuote]]);
+const boardIdentity = ["kind", "name", "district", "rooms", "area", "listArea", "use", "tenure", "finish"];
+function refreshBoard(code, section, base, reviews) {
+  const read = boards.get(section);
+  assert.ok(read && Array.isArray(base) && Array.isArray(reviews), "公示房源需注明平台和记录列表");
+  const units = new Map();
+  for (const rows of [base, reviews]) {
+    const seen = new Set();
+    for (const row of rows) {
+      const q = read(row, code);
+      assert.ok(q, "公示房源核对未通过");
+      const rent = row.kind === "rent";
+      const key = (rent ? "rent/" : "sale/") + row.id;
+      assert.ok(!seen.has(key), "同批次的公示房源编号重复 " + key);
+      seen.add(key);
+      const old = units.get(key);
+      if (old) {
+        assert.ok(boardIdentity.every(k => old[k] === row[k]), "公示房源的小区、户型、面积或用途变化 " + key);
+        assert.ok(row.at > old.at && row.date >= old.date && (!old.listAt || row.listAt >= old.listAt),
+          "公示房源核对日须递增，列表观察和房源日期不能倒退 " + key);
+        assert.ok(row.date !== old.date || row.quote === old.quote && row.unit === old.unit,
+          "同一公示日期存在不同报价 " + key);
+      }
+      units.set(key, row);
+    }
+  }
+  return [...units.values()];
+}
+
+module.exports = { refreshFang, refreshRentals, refreshBoard };

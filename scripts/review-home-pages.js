@@ -16,6 +16,7 @@ const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, ap
 const { wubaOffer } = require("./lib/wuba-rentals");
 const { wubaTrend } = require("./lib/wuba-trend");
 const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
+const { nbPair, nbQuote, listingId } = require("./lib/ningbo-board");
 const { njCards, njDetail } = require("./lib/nanjing-board");
 const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
 const { kfangRentProject, kfangRentCards, kfangRentDetail } = require("./lib/kfang-rentals");
@@ -102,6 +103,19 @@ function reviewPages(rows, readPage, prices) {
       continue;
     }
     assert.ok(field(name) && field(district), "行政区或小区名称无效");
+    if (/^https:\/\/(?:esf|zl)\.cnnbfdc\.com\//.test(url)) {
+      const { kind, listAt } = row;
+      const id = listingId(url, kind);
+      assert.ok(code === "nb" && id && row.date === undefined && observedDate(listAt) === observedDate(at) &&
+        Date.parse(listAt) <= Date.parse(at), "宁波房源链接、类型或核对时间不符");
+      const base = `nb-${kind}-${id}`;
+      const unit = nbPair(readPage(base + "-list.txt"), readPage(base + ".txt"), url, kind, observedDate(at));
+      assert.ok(nbQuote(unit, code) && unit.name === name && unit.district === district, "宁波住宅卡片、详情、日期或报价不符");
+      const file = "ningbo-board/nb.json";
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(unit);
+      continue;
+    }
     if (url.startsWith("https://njzl.njfcj.gov.cn/")) {
       const { page, listAt } = row;
       const source = /^https:\/\/njzl\.njfcj\.gov\.cn\/(stock|rent)\/show\/([1-9]\d{5,8})$/.exec(url);

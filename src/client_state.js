@@ -211,6 +211,8 @@ const LABEL_CFG_DEFAULTS = {
   comm: 1.0,
   metro: 1.0,
   poi: 1.0,
+  poiIcon: 1.0,
+  poiSymbolsOnly: false,
   visRegion: true,
   visStreet: true,
   visComm: true,

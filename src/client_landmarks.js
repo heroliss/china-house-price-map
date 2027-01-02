@@ -138,9 +138,10 @@ function renderScoutMarkers(vb, placed, factor, placePrices) {
   const sets = new Map();
   const scale = state.scale;
   const parts = [], captions = [];
-  // On narrow maps, label the first few stations before prices and
-  // defer less important captions. A search for a single kind keeps priority.
-  const compact = placePrices && !scoutKind && scale >= 700 && viewMetrics().rect.width <= 700;
+  // 手机同时看多类设施时，先让各类图标各找一个位置，再排价格和名称。
+  // 横屏可用高度更小，优先放一个图标后就给地块留位置。
+  const rect = viewMetrics().rect;
+  const compact = placePrices && !scoutKind && scale >= 700 && (rect.width <= 700 || rect.height < 360);
   const cap = Math.max(8, Math.round((focused ? 74 : scale >= 600 ? 24 : scale >= 270 ? 17 : 12) * factor));
   for (const p of points) {
     if (!scoutIncludes(p.kind) || (!focused && scale < p.st.min)) continue;
@@ -160,7 +161,7 @@ function renderScoutMarkers(vb, placed, factor, placePrices) {
   function caption({ p, i, st, s, x, y, r, box, blocks }) {
     const name = p.anonymous || (p.kind === "exit" && p.name === st.label) ? "" :
       formatSmartBadgeName(focused ? facilityName(p) : p.name, focused ? 26 : 18);
-    const w = name ? Math.ceil(measureSvgTextPx(name, 10.4, 700)) + 5 : 0;
+    const w = name && !labelCfg.poiSymbolsOnly ? Math.ceil(measureSvgTextPx(name, 10.4, 700)) + 5 : 0;
     let side = 0;
     // Keep both directions of a bus stop on the map without duplicating
     // a long caption a few pixels away. The accessible name stays intact.
@@ -188,12 +189,12 @@ function renderScoutMarkers(vb, placed, factor, placePrices) {
     const left = -r - (side < 0 ? w : 0);
     parts.push(`<g class="microPoiNode" aria-label="${escapeHtml(st.label + (name ? " · " + name : ""))}" role="img" data-kind="${p.kind}" data-poikey="${escapeHtml(p.key)}" transform="translate(${p.pt.x.toFixed(5)} ${p.pt.y.toFixed(5)}) scale(${(s / scale).toFixed(7)})"><rect class="microPoiBg" x="${left}" y="${-r}" width="${r*2+(side ? w : 0)}" height="${r*2}" rx="${r}"/>${symbol}${label}</g>`);
   }
-  // Close exits often collide with station dots. Check a few candidates
-  // per turn on wide maps without giving up nearby stations or captions.
+  // 最近的一批公交站和出入口可能都落在站点旁。紧凑视野首轮多看几个
+  // 候选位置，避免同类图标挤掉其他种类。各轮均受 cap 和 max 限制。
   const next = queues.map(() => 0);
   let progress = true, turn = 0;
   while (progress && parts.length + captions.length < cap) {
-    if (compact && placePrices && (turn >= 4 || parts.length + captions.length >= cap * .55)) {
+    if (compact && placePrices && turn) {
       placePrices();
       placePrices = null;
     }
@@ -201,7 +202,12 @@ function renderScoutMarkers(vb, placed, factor, placePrices) {
     progress = false;
     for (const [index, queue] of queues.entries()) {
       if (parts.length + captions.length >= cap) break;
-      const batch = focused && queue[0].kind === "exit" && !scoutKind && window.innerWidth > 700 ? 9 : 1;
+      if (compact && placePrices && rect.height < 300 && captions.length) {
+        placePrices();
+        placePrices = null;
+      }
+      const exit = focused && !scoutKind && queue[0].kind === "exit";
+      const batch = compact && turn === 1 ? 50 : exit && window.innerWidth > 700 ? 9 : 1;
       const stopAt = Math.min(queue.length, max, next[index] + batch);
       while (next[index] < stopAt) {
         progress = true;
@@ -210,21 +216,23 @@ function renderScoutMarkers(vb, placed, factor, placePrices) {
         const st = p.st;
         const s = getLabelSMul("poi", { kind: p.kind }) * (focused ? 1.06 : 1);
         const x = state.x + p.pt.x * scale, y = state.y + p.pt.y * scale;
-        const r = (focused ? 9.6 : 8.5) + (p.kind === "subway" ? 1.6 : p.kind === "exit" ? -.6 : 0);
+        // 调整图标只改变半径。名称保持字号，碰撞区域与点击区域跟着图标走。
+        const base = (focused ? 9.6 : 8.5) + (p.kind === "subway" ? 1.6 : p.kind === "exit" ? -.6 : 0);
+        const r = base * labelCfg.poiIcon;
         const box = { minX: x - r * s - pad, maxX: x + r * s + pad, minY: y - r * s - pad, maxY: y + r * s + pad };
-        // The selected kind takes precedence at its actual location. When an
-        // exit is within a few pixels of a station, hide the covered dot for
-        // this frame only. Never let optional text hide a second station.
+        // 单独筛选或手机首个地铁口可以暂时盖住一个线路圆点，
+        // 但不可盖住已排好的 M 站标。名称永远不能挤掉其他站点。
         const blocks = b => !b.metroDot || b.metroDot !== p.mKey;
-        if (placed.some(b => !(scoutKind && b.metroDot) && blocks(b) && intersects(b, box))) continue;
-        if (scoutKind || p.mKey) {
+        const preferMarker = scoutKind || compact && turn === 1 && exit;
+        if (placed.some(b => !(preferMarker && b.metroDot) && blocks(b) && intersects(b, box))) continue;
+        if (preferMarker || p.mKey) {
           for (const b of placed) {
             if (b.metroDot && intersects(b, box)) b.covered = true;
           }
         }
         placed.push(box);
         const entry = { p, i, st, s, x, y, r, box, blocks };
-        if (compact && !["subway", "rail", "busHub", "airport"].includes(p.kind)) captions.push(entry);
+        if (compact) captions.push(entry);
         else caption(entry);
         renderedPoisByKey.set(p.key, p);
         break;

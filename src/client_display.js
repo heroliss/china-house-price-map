@@ -113,8 +113,8 @@ function loadLabelCfg() {
   try {
     const raw = JSON.parse(localStorage.getItem(LABEL_CFG_KEY) || "null");
     if (!raw || typeof raw !== "object") return;
-    for (const key of ["master", "density", ...Object.keys(labelVisibility)]) {
-      const [lo, hi] = key === "density" ? [0.55, 1.6] : [0.5, 2];
+    for (const key of ["master", "density", "poiIcon", ...Object.keys(labelVisibility)]) {
+      const [lo, hi] = key === "density" ? [0.55, 1.6] : key === "poiIcon" ? [0.8, 1.6] : [0.5, 2];
       const value = raw[key];
       labelCfg[key] = Number.isFinite(value) ? Math.min(hi, Math.max(lo, Math.round(value * 20) / 20)) : 1;
     }
@@ -122,6 +122,7 @@ function loadLabelCfg() {
     if (["smart", "strong", "fixed"].includes(raw.autoMode)) labelCfg.autoMode = raw.autoMode;
     if (["both", "names", "values"].includes(raw.content)) labelCfg.content = raw.content;
     if (["auto", "on", "off"].includes(raw.origin)) labelCfg.origin = raw.origin;
+    labelCfg.poiSymbolsOnly = raw.poiSymbolsOnly === true;
     labelsVisible = raw.visible !== false;
   } catch (_) {}
 }
@@ -254,6 +255,10 @@ function syncLabelPanelDOM() {
   }
   syncSlider(labelScaleInput, labelScaleValue, labelCfg.master);
   syncSlider(labelDensityInput, labelDensityValue, labelCfg.density);
+  for (const group of document.querySelectorAll(".poiDisplay")) {
+    syncSlider(group.querySelector("input"), group.querySelector("output"), labelCfg.poiIcon);
+    pressed(group.querySelector("[data-only-symbols]"), labelCfg.poiSymbolsOnly);
+  }
   pressed(toggleLabelsButton, labelsVisible);
   toggleLabelsButton.textContent = labelsVisible ? "已开启" : "已关闭";
   toggleLabelsButton.setAttribute("aria-label", "地图标注" + toggleLabelsButton.textContent);
@@ -291,7 +296,13 @@ function initLabelControls() {
     }
     changeLabels();
   };
-  for (const input of labelPopover.querySelectorAll('input[type="range"]')) {
+  for (const btn of document.querySelectorAll("[data-only-symbols]")) {
+    btn.onclick = () => {
+      labelCfg.poiSymbolsOnly = !labelCfg.poiSymbolsOnly;
+      changeLabels();
+    };
+  }
+  for (const input of document.querySelectorAll('#labelPopover input[type="range"], #scoutPoiSize')) {
     const key = input.dataset.lcat || (input === labelScaleInput ? "master" : "density");
     input.oninput = () => {
       labelCfg[key] = Number(input.value) / 100;

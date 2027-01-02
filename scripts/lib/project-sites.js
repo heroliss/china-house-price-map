@@ -67,7 +67,7 @@ function fangLocalName(code, raw) {
   return raw.name === `${name}(${district})` || raw.name === `${name}（${district}）` ? name : raw.name;
 }
 
-const byUnit = new Map(UnitSites.rows.map(p => ["sz|" + p.district + "|" + normalizeCommName(p.name), p]));
+const byUnit = new Map([...UnitSites.rows, ...UnitSites.rentals].map(p => ["sz|" + p.district + "|" + normalizeCommName(p.name), p]));
 const bySite = new Map(projects.map(p => [p.code + "|" + p.district + "|" + p.name, p]));
 
 function confirmedProject(code, key, source, raw) {

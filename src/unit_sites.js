@@ -59,7 +59,74 @@ const UnitSites = (() => {
     return r;
   }
   const describe = r => "房天下小区栏为「" + r.parent + "」。" + r.note;
-  return { rows, resolve, example, describe, titleMatches };
+  // 同一小区栏下可能有多期或不同住宅类型。只关联完整核对过的整租，
+  // 目录里的其他房源仍用原名。楼层数仅用于区分多层与别墅，不能反推分期。
+  const apartment = (id, area, amount, date) => ({
+    id, area, amount, date, rooms: 2, district: "南山", zone: "蛇口", floors: 6,
+    parent: "蛇口碧涛苑", name: "碧涛苑公寓", osm: 1169319902,
+    url: "https://mfang.58.com/sz/xinfang/xq100476752/xiangqing/",
+    label: "58 同城 · 多层住宅",
+    note: "详情标明普通住宅、全楼 6 层。按多层住宅地块核对，未并入旁边的别墅。",
+  });
+  const rentals = [
+    apartment("4872387493945347", 72, 6500, "2026-12-09"),
+    apartment("4883710761085953", 69, 7300, "2026-12-17"),
+    {
+      id: "4883978318949381", area: 81.41, amount: 8500, date: "2026-12-17", rooms: 2,
+      district: "南山", zone: "南山中心区", floors: 22, headline: "海印长城一期",
+      parent: "海印长城", name: "海印长城一期", osm: 489130774,
+      url: "https://wjw.sz.gov.cn/attachment/1/1709/1709416/12756246.pdf#page=34",
+      label: "市卫健委 · 一期地址",
+      note: "标题标明一期，对应海德一道 200 号地块。未标分期的房源仍按总名查。",
+    },
+  ];
+  const byRent = new Map(rentals.map(r => [r.id, r]));
+  const sameRent = (r, item) => ["date", "amount", "area", "rooms"].every(k => item?.[k] === r[k]);
+  function leasePageMatches(code, id, title, fields) {
+    const r = code === "sz" && byRent.get(id);
+    if (!r) return true;
+    const floors = /楼层：\s*(?:低|中|高)层\(共(\d+)层\)/u.exec(fields);
+    return Number(floors?.[1]) === r.floors && /类型：\s*普通住宅(?: |$)/u.test(fields) &&
+      !/别墅|独栋|合租|多户型|海德三道|二期|三期/u.test(title + " " + fields) &&
+      (!r.headline || title.startsWith(r.parent + "，" + r.zone + "租房，" + r.headline + " "));
+  }
+  function resolveLease(code, raw) {
+    const r = code === "sz" && byRent.get(raw.id);
+    if (!r) return;
+    if (raw.code !== code || raw.name !== r.parent || raw.district !== r.district || raw.zone !== r.zone ||
+        raw.whole !== true || raw.detail !== true || raw.shared || raw.gPage ||
+        (raw.housingUse !== undefined && raw.housingUse !== "普通住宅") || !sameRent(r, raw)) return null;
+    return r;
+  }
+  function leaseExample(h, x) {
+    const r = x?.source === "anjuke" && byRent.get(x.id);
+    if (!r) return;
+    if (x.gPage || !sameRent(r, x) || h.sk !== "深圳|" + r.district) return null;
+    // 旧快照仍可在原名目录读回，用来比较增减。它不能作为已定位的例子。
+    if (!h.ids && h.name === r.parent) return;
+    if (h.name !== r.name || h.ids?.length !== 1 || h.ids[0] !== r.osm) return null;
+    return r;
+  }
+  function leaseOrigins(h, g) {
+    if (!g?.anjuke) return [];
+    const sources = new Map();
+    for (const x of [g.example, g.low, g.high]) {
+      const r = leaseExample(h, x);
+      if (r) sources.set(r.url, r);
+    }
+    return [...sources.values()];
+  }
+  function validLeases(h, groups) {
+    const valid = g => g && leaseExample(h, g.example) !== null && leaseExample(h, g.low) !== null && leaseExample(h, g.high) !== null;
+    const validGroup = g => !g.anjuke || valid(g) && (g.bands === undefined || Array.isArray(g.bands) && g.bands.every(valid));
+    if (!groups.every(validGroup)) return false;
+    return !h.recent || Object.values(h.recent).every(window =>
+      Object.entries(window).every(([key, g]) => key === "ask" || validGroup(g)));
+  }
+  const describeLease = r => "安居客小区栏为「" + r.parent + "」。" + r.note;
+
+  return { rows, resolve, example, describe, titleMatches,
+    rentals, leasePageMatches, resolveLease, leaseExample, leaseOrigins, validLeases, describeLease };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = UnitSites;
