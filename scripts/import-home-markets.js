@@ -51,7 +51,7 @@ function collisions(pages, code) {
   return excluded;
 }
 
-function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms = [], saleHomes = [], shanghai = [] } = {}) {
+function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms = [], saleHomes = [], shanghai = [], suzhou = [] } = {}) {
   const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
   const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
   if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
@@ -210,6 +210,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const offers = collectOffers({ code, offerNames, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
     njBoard: reviewedUnits("nanjing-board", refreshBoard),
     nbBoard: reviewedUnits("ningbo-board", refreshBoard),
+    suBoard: refreshBoard(code, "suzhou-board", reviewedUnits("suzhou-board", refreshBoard), suzhou),
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
     kfangRentals: fs.existsSync(kfangRentals) ? readJson(kfangRentals) : [],
     anjuke, previous, stationRows, stationSales: nearbySales, wuba: reviewedUnits("wuba"),
@@ -244,7 +245,9 @@ function locateCities(cities, projection, lookupReview) {
   for (const [city, data] of cities) {
     const districts = new Map();
     regions.set(city, districts);
-    if (lookupReview) lookupReview.set(city, { names: new Set(), districts: new Set(), footprints: new Set() });
+    // 工业园区可以是房源目录中的区域，不生成行政边界，不参与地块归属。
+    const lookupAreas = city === "苏州" ? ["工业园区"] : [];
+    if (lookupReview) lookupReview.set(city, { names: new Set(), districts: new Set(lookupAreas), footprints: new Set() });
     if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
     for (const group of [data.records, data.lookup, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.entrusted, data.sharedRooms, data.guides, data.saleGuides, data.villages,
       data.programs, data.uses, data.aliases, data.boards, data.trends, data.pastTrends, data.spellings]) {
@@ -299,7 +302,8 @@ function locateCities(cities, projection, lookupReview) {
   for (const [city, groups] of homes) homes.set(city, groups.filter(belongs));
   for (const index of lookupReview?.values() || []) {
     index.groups = index.groups.filter(belongs);
-    for (const [key, group] of index.sites) if (!group || !belongs(group)) index.sites.delete(key);
+    // 有争议的编号仍然占位，跨区核对时不能把它当成没有地块。
+    for (const [key, group] of index.sites) if (group && !belongs(group)) index.sites.set(key, null);
   }
   return homes;
 }
@@ -372,7 +376,7 @@ function guardReplacement(old, doc) {
   }
 }
 
-function importMarkets(folder, output, codes, { shanghai } = {}) {
+function importMarkets(folder, output, codes, { shanghai, suzhou } = {}) {
   const date = readJson(path.join(ROOT, "data/osm/index.json")).timestamp.slice(0, 10);
   const byCity = new Map();
   for (const code of codes) {
@@ -385,7 +389,8 @@ function importMarkets(folder, output, codes, { shanghai } = {}) {
   const cities = new Map();
   for (const [city, code] of byCity) {
     const existing = evidence.get(city);
-    cities.set(city, inputs(folder, code, city, date, code === "sh" && shanghai ? { ...existing, shanghai } : existing));
+    const recent = code === "sh" && shanghai ? { shanghai } : code === "suzhou" && suzhou ? { suzhou } : {};
+    cities.set(city, inputs(folder, code, city, date, { ...existing, ...recent }));
   }
   const lookupReview = new Map();
   const located = locateCities(cities, projection, lookupReview);

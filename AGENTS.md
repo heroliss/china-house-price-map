@@ -18,6 +18,7 @@
 | 周边、距离、车站和自选点 | `src/client_scout.js`、`client_scout_mix.js`、`client_distance_filters.js`、`client_facility_areas.js`、`client_rail_stops.js`、`client_site_picker.js`、`client_home_compare.js` |
 | 行情、官方统计与快照 | `scripts/update-weekly-data.js`、`scripts/update-*.py`、`scripts/lib/price-view.js`、`src/client_official.js`、`client_estates.js`、`client_local_reports.js`、`client_rent_guides.js` |
 | 小区原始报价、成交与分期 | [小区数据维护](docs/HOME_DATA.md)、`scripts/import-home-markets.js`、`scripts/lib/home-samples.js`、`src/market_math.js`、`client_home_market.js`、`client_home_evidence.js` |
+| 小区查价、逐套示例与地块核对 | `src/client_home_lookup.js`、`src/client_lookup_details.js`、`src/market_math.js`、`scripts/lib/home-lookup.js`、`scripts/lib/numbered-homes.js`、`src/suzhou_park.js`、[小区数据](docs/HOME_DATA.md) |
 | 地图边界与海报 | `src/topo_simplify.js`、`src/town_boundaries.js`、`generate_gba_house_price_map.js` |
 | 发布清单 | `scripts/lib/site-files.js`、`.github/workflows/pages.yml` |
 

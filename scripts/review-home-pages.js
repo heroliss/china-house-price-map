@@ -16,6 +16,7 @@ const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, ap
 const { wubaOffer } = require("./lib/wuba-rentals");
 const { wubaTrend } = require("./lib/wuba-trend");
 const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
+const { suId, suPair } = require("./lib/suzhou-board");
 const { shCard, shId, shPair, shQuote } = require("./lib/shanghai-board");
 const { nbPair, nbQuote, listingId } = require("./lib/ningbo-board");
 const { njCards, njDetail } = require("./lib/nanjing-board");
@@ -104,6 +105,18 @@ function reviewPages(rows, readPage, prices) {
       continue;
     }
     assert.ok(field(name) && field(district), "行政区或小区名称无效");
+    if (url.startsWith("https://szfang.szfcweb.cn/")) {
+      const id = suId(url);
+      assert.ok(code === "suzhou" && id && row.date === undefined && observedDate(row.listAt) === observedDate(at) &&
+        Date.parse(row.listAt) <= Date.parse(at), "苏州挂牌地址或核对日不符");
+      const base = `su-sale-${id}`;
+      const unit = suPair(readPage(base + "-list.txt"), readPage(base + ".txt"), url, observedDate(at));
+      assert.ok(unit && unit.name === name && unit.district === district, "苏州住宅挂牌信息、用途或其它机构报价不符");
+      const file = "suzhou-board/suzhou.json";
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(unit);
+      continue;
+    }
     if (url.startsWith("https://zfzl.fgj.sh.gov.cn/")) {
       const id = shId(url);
       assert.ok(code === "sh" && id && row.date === undefined && Date.parse(row.listAt) <= Date.parse(at),

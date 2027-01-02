@@ -2,6 +2,7 @@
 // The same transaction may appear under several unrelated boards. Never
 // relocate a price. Keep it only on a matching page with independent support.
 const assert = require("node:assert/strict");
+const { tradeDistrict } = require("../../src/suzhou_park");
 const { agencyArea, agencyPlaceLink, agencySoldLink, agencyRentalZone, day } = require("../../src/market_math");
 const { normalizeCommName } = require("../../src/community_math");
 const { observedDate } = require("./home-samples");
@@ -85,7 +86,7 @@ function saleLocations(pages, code, context = {}) {
       const [name, date, , area, total] = row;
       const norm = normalizeCommName(name);
       const key = join(norm, date, area, total);
-      add(routes, key, page.district);
+      add(routes, key, tradeDistrict(code, page, name));
       if (local) add(boards, key, page.slug);
     }
   }
@@ -104,7 +105,7 @@ function saleLocations(pages, code, context = {}) {
     // from another part of Hangzhou. Verify its zone on every card.
     const board = agencyArea(code, page.district, page.slug);
     if (!mixed && !(code === "hz" && (multiple || board))) return {};
-    if (!locations?.has(page.district)) return null;
+    if (!locations?.has(tradeDistrict(code, page, name))) return null;
     const place = verify(page, row, multiple);
     return place ? { place } : null;
   };
@@ -128,14 +129,14 @@ function leaseLocations(pages, code, context = {}) {
       if (local) add(boards, norm, p.slug);
       add(parents, norm, local?.parent || p.slug);
       if (p.rent && local) continue;
-      add(districts, norm, p.district);
+      add(districts, norm, tradeDistrict(code, p, name));
       if (p.rent) districtRows.add(join(norm, date, area, total));
     }
   }
   return (page, [name, date, , area, total]) => {
     const norm = normalizeCommName(name);
     const known = districts.get(norm);
-    return known?.size === 1 && known.has(page.district) && parents.get(norm)?.size === 1 &&
+    return known?.size === 1 && known.has(tradeDistrict(code, page, name)) && parents.get(norm)?.size === 1 &&
       boards.get(norm)?.size === 1 && !districtRows.has(join(norm, date, area, total));
   };
 }

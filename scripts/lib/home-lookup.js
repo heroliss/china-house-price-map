@@ -1,8 +1,10 @@
 // Name-only records are an independent reading aid. Never create markers,
 // price a polygon or infer a district from a missing location.
 const { createHash } = require("node:crypto");
-const { normalizeCommName } = require("../../src/community_math");
+const { normalizeCommName, numberedName } = require("../../src/community_math");
 const Market = require("../../src/market_math");
+const park = require("../../src/suzhou_park");
+const { numberedSite } = require("./numbered-homes");
 const { includeShanghai } = require("./shanghai-board");
 
 function rememberProject(index, key, name) {
@@ -43,8 +45,24 @@ function cosmeticOfferName(base, label, norm) {
   return eligibleName(label) && normalizeCommName(label) === norm && stem(base) === stem(label);
 }
 
-function lookupRows(city, data, { districts, footprints }) {
-  const blocked = new Set(footprints);
+// 仅允许两个明确核对过的园区项目保留独立的原名签约记录。必须有街道
+// 依据和唯一的异区地块，不能转成地图报价，不能绕过其他名称或用途冲突。
+function parkReview(index, key, record) {
+  if (!record || !index.sites) return false;
+  const items = [record.ijSale, ...record.ijRents || []].filter(Boolean);
+  const name = items[0]?.name;
+  const id = park.conflict(name);
+  if (!id || key !== "虎丘|" + normalizeCommName(name) || park.district(name) !== "虎丘" ||
+      !items.every(t => park.trade("suzhou", t.slug) && t.name === name)) return false;
+  const number = numberedName(normalizeCommName(name));
+  const target = numberedSite(index, "苏州|吴中", name);
+  return target?.row[3] === id && normalizeCommName(target.row[2]) === normalizeCommName(name) &&
+    [...index.districts].every(d => d === "吴中" || !index.sites.has("苏州|" + d + "|" + number));
+}
+
+function lookupRows(city, data, index) {
+  const { districts, footprints } = index;
+  const blocked = new Set();
   const exclude = k => blocked.add(k.split("|")[1]);
   const { aliases, addresses, contracts, centanet, agency, offers, offerNames, quarter, records } = data;
   for (const group of [aliases, addresses, data.programs, data.uses, data.villages, data.excluded]) {
@@ -108,6 +126,8 @@ function lookupRows(city, data, { districts, footprints }) {
     const registry = city === "上海" && !held?.rent && data.entrusted?.get(key);
     if (registry && !labels.size) labels.add(registry.name);
     const [name] = labels;
+    if (footprints.has(norm) && (city !== "苏州" || !parkReview(index, key, channels) ||
+        channels.contract || channels.centanet || channels.deal || channels.qDeal || Object.keys(extras).length || registry)) continue;
     if (labels.size !== 1 || normalizeCommName(name) !== norm || !eligibleName(name)) continue;
     // Some titles contain free text. A broker aggregate can also repeat a
     // transcription error across several updates. Require the exact name
@@ -138,4 +158,4 @@ function linkedToken({ code, city, osm, period, qPeriod, homes }) {
   return createHash("sha256").update(data).digest("hex").slice(0, 24);
 }
 
-module.exports = { rememberProject, lookupRows, linkedToken, eligibleName };
+module.exports = { parkReview, rememberProject, lookupRows, linkedToken, eligibleName };

@@ -3,6 +3,7 @@
 // A signed rent does not say whether it covered the whole dwelling.
 const assert = require("node:assert/strict");
 const { noteSpread } = require("./price-notices");
+const { tradeDistrict } = require("../../src/suzhou_park");
 const { saleLocations, leaseLocations } = require("./agency-locations");
 const { withSaleBands } = require("./sale-bands");
 const { day, noEstimate, agencyArea, agencyRoute, validAgency } = require("../../src/market_math");
@@ -92,14 +93,15 @@ function agencyRecords(pages, code, excluded = new Set(), checks, areaReview = f
           "我爱我家成交单价与面积、总价不符");
         if (total < 15 || unit < 3500 || unit > 290000) continue;
       }
-      const key = keyFor(district, name, code);
+      const target = tradeDistrict(code, page, name);
+      const key = keyFor(target, name, code);
       if (excluded.has(key)) continue;
       const position = rent || areaReview ? {} : location(page, row);
       if (!position) {
         if (Date.parse(at) - Date.parse(date) <= 365 * 86400000) noteSpread(checks, key, "ijPlace", at);
         continue;
       }
-      if (!groups.has(key)) groups.set(key, { district, parent, board: "", records: new Map() });
+      if (!groups.has(key)) groups.set(key, { district: target, parent, board: "", records: new Map() });
       const home = groups.get(key);
       if (parent !== home.parent || (local && home.board && home.board !== slug)) rejected.add(key);
       if (local) home.board = slug;

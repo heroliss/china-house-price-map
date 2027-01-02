@@ -41,8 +41,9 @@ function bookRecord(h, undated = false, separate = false, mandate = false) {
   const names = mandate ? [h.name] : [...new Set([h.name, h.numberName, h.offerName, h.deal?.name, h.qDeal?.name, h.contract?.name,
     h.centanet?.name, h.ijSale?.name, ...signed.map(t => t.name)].filter(Boolean))];
   const district = h.sk.split("|")[1];
+  const park = SuzhouPark.place(h);
   const terms = names.map(n => normalizeCommName(n));
-  return { h, source, district, rent, layouts, undated, mandate, signed, names, terms, key: bookKey(h),
+  return { h, source, district, park, rent, layouts, undated, mandate, signed, names, terms, key: bookKey(h),
     building: bookBuildingNotice(h), review: separate ? bookReview(h) : null };
 }
 
@@ -54,9 +55,14 @@ function bookMatch(record, filter) {
   } else if (record.info || (record.review?.scope || "") !== bookScope(location) || record.review && kind === "both") return null;
   if (!!filter.mandate !== !!record.mandate || filter.mandate && (kind !== "rent" || days || filter.undated)) return null;
   if (!!filter.undated !== record.undated || filter.undated && (kind !== "rent" || days)) return null;
-  if (area && area !== district || location === "map" && !record.h.ids || location === "extra" && record.h.ids) return null;
-  const qualified = [district + "区", district + "县", district + "镇", district + "街道"]
-    .find(prefix => term.startsWith(prefix));
+  if (area && area !== district && (area !== SuzhouPark.area || !record.park)) return null;
+  if (location === "map" && !record.h.ids || location === "extra" && record.h.ids) return null;
+  const areas = [district + "区", district + "县", district + "镇", district + "街道"];
+  if (record.park) {
+    areas.push(SuzhouPark.area, "园区");
+    if (record.park.street) areas.push(record.park.street + "街道");
+  }
+  const qualified = areas.find(prefix => term.startsWith(prefix));
   const target = terms.includes(filter.fullTerm) ? filter.fullTerm : terms.includes(term) ? term :
     qualified ? term.slice(qualified.length) : term;
   const exact = target && terms.includes(target);
@@ -193,7 +199,7 @@ function bookLinks(row) {
   const url = new URL(location.pathname, location.origin);
   const q = url.searchParams;
   q.set("lookup", h.code);
-  q.set("district", row.record.district);
+  q.set("district", row.record.park && row.filter.area === SuzhouPark.area ? SuzhouPark.area : row.record.district);
   q.set("project", h.name);
   if (row.filter.kind !== "all") q.set("kind", row.filter.kind);
   if (row.filter.restricted) q.set("quarter", HomeMarket.saleQuarter.key);
@@ -255,13 +261,14 @@ function bookEvidence(row, full = true) {
         (h.qDeal && h.qPeriod || HomeMarket.saleChannels.some(k => h[k]?.quarter))) sales(HomeMarket.forSaleQuarter(h), true);
   }
   if (include("ask") && h.ask) {
-    const g = h.ask, x = g.example, proof = UnitSites.example(h);
-    const sample = x && (x.rooms + " 室 · " + offerArea(x, g.source) + " · " + fmt(x.amount) + " 元/㎡" +
-      (x.total ? " · " + fmt(x.total) + " 万元" : "") + " · " + x.date + " " + askDateBasis(g));
+    const g = h.ask, proof = UnitSites.example(h);
+    const edges = askEdgeRows(h, g);
+    const notes = [proof && UnitSites.describe(proof), offerNote(h, g)].filter(Boolean);
+    const more = [proof?.url, askDetailLink(h), ...edges.map(e => e.proof)];
     items.push({ key: "ask", group: g, caption: "出售挂牌", unit: "元/㎡", count: "套",
       channel: askSources(g), when: salePeriod(g), first: g.first, last: g.last, url: askLink(h),
-      example: sample, exampleName: askExampleLabel(g), note: proof ? UnitSites.describe(proof) : offerNote(h, g),
-      more: proof ? [proof.url] : g.source === "kfang" ? [askDetailLink(h)] : [] });
+      example: askSampleText(g), exampleName: askExampleLabel(g), note: notes.join(" · "),
+      edges, more: [...new Set(more.filter(Boolean))] });
   }
   if (include("rent")) {
     const group = record.rent, layouts = record.layouts;
@@ -299,6 +306,19 @@ function bookHold(h) {
   return "因同组价差过大，暂不展示" + labels.join("、") + "。其余样本按各自来源列出。";
 }
 
+// 同一天核对的单日记录只写一次日期。区间和公示委托期沿用各自的口径。
+function bookQuoteDate(t) {
+  const g = t.group;
+  if (!g.at) return t.when;
+  if (!g.since && g.first === g.at && g.last === g.at) return t.when + " · 当日核对";
+  return t.when + " · " + rentObservation(g) + " 核对";
+}
+function bookQuoteFacts(text) {
+  const parts = text.split(" · ").map((fact, i) =>
+    "<span>" + (i ? "<i> · </i>" : "") + escapeHtml(fact) + "</span>");
+  return '<p class="bookQuoteFacts">' + parts.join("") + "</p>";
+}
+
 function bookSheet(row) {
   if (row.record.info) return noticeSheet(row);
   const esc = escapeHtml;
@@ -311,7 +331,7 @@ function bookSheet(row) {
   const divider = relevant ? groups.findIndex(t => !relevant.has(t.group)) : -1;
   const hints = groups.some(t => t.group.count <= 2) ?
     "虚线标记表示只有一两条，适合核对个案。" : "";
-  const { review, building } = row.record;
+  const { review, building, park } = row.record;
   const warning = row.record.mandate && h.entrusted && h.ids ? "地图保留该小区的平台报价，两组价格分列。" :
     review ? "" : h.ids ? (map ? "" : "该小区有轮廓，但没有可直接跳转的唯一位置。") :
     "尚未核定地图位置。按来源原名列出，不用于填色、距离或周边估算。";
@@ -327,6 +347,7 @@ function bookSheet(row) {
   return `<div class="bookHeading">
     <div><span>${esc(h.sk.replace("|", " · "))}</span><span class="bookPill ${h.ids ? "located" : ""}">${bookLocation(h)}</span></div>
     <h3 tabindex="-1">${esc(h.name)}</h3>
+    ${park ? `<p>${esc(SuzhouPark.describe(park))} ${link(park.url, park.osm ? "核对地块" : "核对街道")} ${link(SuzhouPark.codes, "区划依据")}</p>` : ""}
     ${building ? `<div class="bookReview"><b>楼栋待核</b><p>${esc(building.note)}</p>
       ${link(building.url, building.date + " · 配租公告")}</div>` : ""}
     ${h.held ? `<div class="bookReview"><b>部分价格待核</b><p>${esc(bookHold(h))}</p></div>` : ""}
@@ -339,7 +360,7 @@ function bookSheet(row) {
     </div>
     <div class="bookCards">${groups.map((t, i) => {
       const g = t.group, chosen = g === row.group;
-      const pair = t.key === "rent" && g.count === 2 && g.high;
+      const pair = (t.key === "rent" || t.key === "ask") && g.count === 2 && g.high;
       const sampleLabel = pair ? "第一套" : "示例";
       const sample = t.example ? sampleLabel + " · " + t.exampleName : t.channel;
       const links = [link(t.url, sample), ...(t.more || []).map((s, i) => link(s, t.key === "ask" ? "补充信息" : t.key === "rent" ? "归属依据" : "签约页 " + (i + 2))),
@@ -349,16 +370,16 @@ function bookSheet(row) {
         <div><b>${t.caption}</b><span class="bookAmount${g.count <= 2 ? " thin" : ""}">${g.count} ${t.count}</span></div>
         <strong>${fmt(g.value)} <small>${t.unit}</small></strong>
         ${t.range ? '<p class="bookRange">报价范围 · ' + esc(t.range) + '</p>' : ""}
-        <p>${esc(t.when)}${g.at ? " · " + esc(rentObservation(g)) + " 核对" : ""}</p>
+        <p>${esc(bookQuoteDate(t))}</p>
         ${t.note ? "<p>" + esc(t.note) + "</p>" : ""}
         ${t.example && t.channel !== t.exampleName ? "<p>来源 · " + esc(t.channel) + "</p>" : ""}
         <div class="bookSources">${links.join("")}</div>
-        ${t.example ? "<p>" + (pair ? "" : "示例房源 · ") + esc(t.example) + "</p>" : ""}
+        ${t.example ? bookQuoteFacts((pair ? "" : "示例房源 · ") + t.example) : ""}
         ${(t.edges || []).map(e => `<div class="bookQuoteEdge">
           <div class="bookSources">${link(e.url, e.caption + " · " + e.source)}</div>
-          <p>${esc(e.sample)}</p>${e.note && !t.note?.includes(e.note) ? "<p>" + esc(e.note) + "</p>" : ""}
+          ${bookQuoteFacts(e.sample)}${e.note && !t.note?.includes(e.note) ? "<p>" + esc(e.note) + "</p>" : ""}
         </div>`).join("")}
-        ${pair && g.min !== g.max ? "<p>整套月租中位数按两套报价取平均。</p>" : ""}
+        ${pair && g.min !== g.max ? "<p>" + (t.key === "ask" ? "挂牌单价" : "整套月租") + "中位数按两套报价取平均。</p>" : ""}
       </article>`;
     }).join("")}</div>
     <p class="bookNote">各组分别取中位数。${hints}季度与长时段、不同来源和室数可能有重合，数量不能相加。挂牌示例不代表当前仍在售或在租。</p>`;
@@ -371,11 +392,11 @@ function exportBook(rows, city) {
   const separate = !!rows[0]?.record.review;
   if (separate) data[0].push("单列项目", "项目提示", "核对依据", "项目来源", "地址核对");
   for (const row of rows) {
-    const { h, district, review, building } = row.record;
+    const { h, district, review, building, park } = row.record;
     for (const t of bookEvidence(row, false)) data.push([city, district, h.name, bookLocation(h), t.caption,
       t.group.value, t.unit, t.group.count, t.count, t.range, t.when, rentObservation(t.group), t.channel, t.exampleName,
-      t.example, t.url, [t.scope, ...t.more || [], ...(t.edges || []).map(e => e.url), building?.url].filter(Boolean).join(" "),
-      [t.note, h.numberName && "同一编号的来源原名 " + h.numberName, ...(t.edges || []).map(e => [e.caption, e.source, e.sample,
+      t.example, t.url, [t.scope, ...t.more || [], ...(t.edges || []).map(e => e.url), building?.url, park?.url, park && SuzhouPark.codes].filter(Boolean).join(" "),
+      [t.note, park && SuzhouPark.describe(park), h.numberName && "同一编号的来源原名 " + h.numberName, ...(t.edges || []).map(e => [e.caption, e.source, e.sample,
         e.note && !t.note?.includes(e.note) && e.note].filter(Boolean).join(" · ")), building?.note, bookHold(h)].filter(Boolean).join(" "), row.filter.days || "", row.filter.minimum || 1, bookLinks(row),
       HomeMarket.saleAreas[row.filter.band] || "",
       ...(review ? [review.kind, review.note, review.source, review.url, review.location] : [])]);

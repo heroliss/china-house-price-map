@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { fangListing, anjukeListing, wubaListing, observedDate } = require("./home-samples");
 const { portalRoom } = require("./shared-rooms");
 const { njQuote } = require("./nanjing-board");
+const { suQuote } = require("./suzhou-board");
 const { nbQuote } = require("./ningbo-board");
 
 function refreshFang(code, base, reviews) {
@@ -21,8 +22,14 @@ function refreshFang(code, base, reviews) {
     assert.ok(old && !changed.has(key), "找不到唯一的原挂牌 " + key);
     fangListing(old, code);
     assert.ok(fangListing(next, code), "复核挂牌不在有效范围内 " + key);
-    assert.ok(["name", "sourceName", "district", "rooms", "area", "desktop", "use", "dateBasis"]
-      .every(field => old[field] === next[field]) && (!old.zone || old.zone === next.zone) &&
+    // 部分旧版移动页只留有连写区位（龙华 + 区龙华）。重新打开同一房源，
+    // 要有明确的区与板块分隔、项目编号，且原价、完整区位与房屋字段不变。
+    const resplit = !old.desktop && old.kind === "esf" && next.estateId && next.zone &&
+      old.district + "区" === next.district && old.zone === "区" + next.zone &&
+      old.amount === next.amount && old.total === next.total;
+    const located = old.district === next.district && (!old.zone || old.zone === next.zone);
+    assert.ok(["name", "sourceName", "rooms", "area", "desktop", "use", "dateBasis"]
+      .every(field => old[field] === next[field]) && (located || resplit) &&
       (!old.estateId || old.estateId === next.estateId), "房源标识、用途或区位变化 " + key);
     assert.ok(Date.parse(next.observed) > Date.parse(old.observed) &&
       (old.kind === "esf" ? next.date === old.date : next.date >= old.date),
@@ -72,7 +79,7 @@ function refreshRentals(code, section, base, reviews) {
 
 // 公示房源分出售和租赁两个编号空间。列表和详情必须同时核实。
 // 只把补充批次中的完整记录放到新视图，未复核的仍带原来的核对日。
-const boards = new Map([["nanjing-board", njQuote], ["ningbo-board", nbQuote]]);
+const boards = new Map([["nanjing-board", njQuote], ["ningbo-board", nbQuote], ["suzhou-board", suQuote]]);
 const boardIdentity = ["kind", "name", "district", "rooms", "area", "listArea", "use", "tenure", "finish"];
 function refreshBoard(code, section, base, reviews) {
   const read = boards.get(section);

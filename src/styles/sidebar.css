@@ -688,6 +688,10 @@ button[aria-controls="unpricedPanel"][aria-expanded=true] { background: var(--br
   border-block-start: 1px dashed var(--line); padding-block-start: 5px;
   font-size: 11.5px; line-height: 1.55; color: var(--ink-secondary); font-variant-numeric: tabular-nums;
 }
+.homeEvidence details.askRange { margin: 1px 0 6px; padding: 0 6px; border: 0; background: var(--brand-soft); border-radius: 6px; }
+.homeEvidence .askRange summary { padding: 6px 2px; font-variant-numeric: tabular-nums; }
+.homeEvidence .askRange .askUnit { margin: 3px 0; background: var(--bg-panel); }
+.homeEvidence .askRange p { padding-bottom: 6px; }
 .askBand { margin-top: 5px; padding-top: 3px; border-top: 1px solid var(--line); }
 .askBand .askUnit { margin: 1px 5px; border-inline-start-width: 1px; }
 .quarterInfo { border-block: 1px solid var(--line); padding-block: 6px; margin-block: 6px; }

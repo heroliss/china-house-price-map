@@ -4,7 +4,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { isDeepStrictEqual } = require("node:util");
 const Market = require("../src/market_math");
+const park = require("../src/suzhou_park");
 const { lookupDirectory } = require("./lib/market-files");
 const { linkedToken } = require("./lib/home-lookup");
 
@@ -29,10 +31,29 @@ function index(homes) {
   return entries;
 }
 
+// 旧版把平台「园区」归入吴中。只认无轮廓、园区交易路径齐全、除区名外
+// 所有字段逐项一致的迁移。交易更新、名称冲突、地块或样本变动仍需复核。
+function parkMove(h, before, after) {
+  if (h.ids || h.sk !== "苏州|吴中") return;
+  const trades = [...(h.ijRents || []), ...(h.ijSale ? [h.ijSale] : [])];
+  if (!trades.length || !trades.every(t => park.trade("suzhou", t.slug) && t.name === h.name)) return;
+  const sk = "苏州|" + park.district(h.name);
+  const key = JSON.stringify([sk, h.name, null]);
+  if (sk === h.sk || before.has(key) || !isDeepStrictEqual({ ...h, sk }, after.get(key))) return;
+  return { name: h.name, from: h.sk, to: sk };
+}
+
 function compareCity(previous, next) {
   assert.ok(previous.code === next.code && previous.city === next.city, "前后分片的城市不一致");
   const before = index(previous.homes), after = index(next.homes);
-  const totals = [], alerts = [], missing = [];
+  const totals = [], alerts = [], missing = [], moved = new Map();
+  if (next.code === "suzhou" && next.city === "苏州") {
+    for (const [key, h] of before) {
+      if (after.has(key)) continue;
+      const move = parkMove(h, before, after);
+      if (move) moved.set(key, move);
+    }
+  }
   for (const [kind, has] of Object.entries(checks)) {
     const total = { kind, before: 0, after: 0, lost: 0, added: 0 };
     const areas = new Map();
@@ -43,7 +64,7 @@ function compareCity(previous, next) {
       areas.set(sk, area);
       area.before++;
       total.before++;
-      if (after.has(key) && has(after.get(key))) continue;
+      if (moved.has(key) || after.has(key) && has(after.get(key))) continue;
       total.lost++;
       area.lost++;
       missing.push({ kind, sk, name: h.name, ids: h.ids });
@@ -56,7 +77,7 @@ function compareCity(previous, next) {
       if (area.lost >= 5 && area.lost >= area.before * .25) alerts.push(area);
     }
   }
-  return { code: next.code, city: next.city, totals, alerts, missing };
+  return { code: next.code, city: next.city, totals, alerts, missing, moved: [...moved.values()] };
 }
 
 function guardCoverage(previous, next) {
@@ -108,9 +129,10 @@ if (require.main === module) {
     throw Error("用法 node scripts/compare-home-markets.js 原分片目录 新分片目录 [城市代码…]");
   }
   let failed = false;
-  function print({ city, totals, missing, alerts }, label = "") {
+  function print({ city, totals, missing, alerts, moved }, label = "") {
     console.log(city + label + "  " + totals.map(t =>
       t.kind + " " + t.before + "→" + t.after + "（+" + t.added + " / -" + t.lost + "）").join("  "));
+    for (const t of moved) console.log("  园区归属调整，原样保留", t.from, "→", t.to, t.name);
     for (const t of missing) console.log("  待复核", t.kind, t.sk, t.name, t.ids?.join(",") || "仅名称");
     if (alerts.length) {
       failed = true;

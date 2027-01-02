@@ -15,6 +15,7 @@ const CLIENT_FILES = [
   "atlas_math.js",
   "community_math.js",
   "agency_submarkets.js",
+  "suzhou_park.js",
   "unit_sites.js",
   "market_math.js",
   "estate_math.js",

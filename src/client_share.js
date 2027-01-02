@@ -293,6 +293,7 @@ function exportParcelCsv() {
   const label = timelineActive ? tlMonths[tlIndex] + " 走势折算" :
     listedRent() ? rentCaption() : metricMode === "estRent" ? RENT_LAYOUTS[rentLayout].label + " 月租参考" :
       metricMode === "newPrice" ? "按区域比例推算新房价" : cfg.short;
+  const includePark = directoryItems.some(row => SuzhouPark.place(row.market));
   const data = [["省份", "城市", "区域", "小区", "板块参考", label + "(" + cfg.unit + ")", "当前数值是否估算",
     "二手参考(元/㎡)", "二手价格依据", "平台原始单价(元/㎡)", "小区样本快照日", "所属区域采集日",
     "地块来源", "开放地图许可", "本次范围", "平台样本来源", "2公里内同区参考样本数", "最近样本约距(米)", "2公里内板块参考点数", "售价估算依据", "另按周边挂牌估算(元/㎡)", "另按周边挂牌估算的小区数",
@@ -306,7 +307,7 @@ function exportParcelCsv() {
     "我爱我家租赁签约中位数（未区分整租与合租）", "租赁签约核对日", "租赁签约列表",
     "在售挂牌中位数(元/㎡)", "在售挂牌条数", "其中我爱我家地铁周边挂牌", "在售核对日", "在售挂牌来源", "挂牌日期范围", "示例挂牌链接", "示例挂牌日期核对页",
     "示例挂牌平台", "示例挂牌日期", "示例挂牌日期类型", "示例挂牌室数", "示例挂牌面积(㎡)", "示例挂牌单价(元/㎡)", "示例挂牌总价(万)", "挂牌面积中位数(㎡)", "在售最低单价(元/㎡)", "在售最高单价(元/㎡)", "成交和挂牌单价高低比≥1.5",
-    "宁波公示房源口径", "示例挂牌页另附同类成交(仅供核对)",
+    "公示房源口径", "示例挂牌页另附同类成交(仅供核对)", "其他挂牌示例及原页(按单价)",
     "房天下小区参考价(元/㎡)", "房天下参考日期", "房天下页面",
     "住宅榜单参考价(元/㎡)", "榜单更新日", "榜单核对日", "榜单名次", "榜单来源", "榜单链接",
     "58 二手月均(元/㎡)", "参考月份", "月均核对日", "平台小区名", "月均参考来源", "逐月单价(元/㎡)",
@@ -324,6 +325,7 @@ function exportParcelCsv() {
     "专项住房报告季度", "专项住房均价口径", "专项住房均价（元/㎡·月）",
     "项目用途提示", "项目适用范围", "用途资料来源", "用途资料链接", "项目地址核对链接", "相关分期的成交中位数（不合并）", "分期统计期间", "分期成交来源", "待核分期挂牌明细（不计价）",
     "暂未采纳的价格记录", ...reportColumns,
+    ...(includePark ? ["园区归属", "区位核对", "区划说明"] : []),
     ...[...distanceRules].map(([k, m]) => m < 0 ? ruleText(k, m) + "（不排除漏标）" : ruleLabel(k) + "最近直线距离(米)")]];
   const dateKind = x => x?.mandate ? leaseMandate(x) + " · 未标挂牌日" : HomeMarket.dateBasis(x);
   for (const row of directoryItems) {
@@ -333,6 +335,7 @@ function exportParcelCsv() {
     const basis = row.pin ? "带坐标样本" : rec?.matchedItem ?
       (rec.matchDistrict ? "同区同名样本" : "同城同名样本") : parcelBasis(rec);
     const h = row.market, { rent, ask, deal, contract, centanet, ijSale, ijRents } = h || {};
+    const park = SuzhouPark.place(h);
     const fang = sample || rec?.fangQuote;
     const history = rentalGuide(h);
     const spread = HomeMarket.spread(h, fang?.p ?? fang?.price);
@@ -368,7 +371,7 @@ function exportParcelCsv() {
       ask?.value, ask?.count, ask?.byStation, rentObservation(ask), askSources(ask), salePeriod(ask), askLink(h), askDetailLink(h),
       ask ? askExampleLabel(ask) : "", ask?.example?.date, ask?.example ? askDateBasis(ask) : "", ask?.example?.rooms,
       ask?.example?.area, ask?.example?.amount, ask?.example?.total, ask?.medianArea, ask?.min, ask?.max, ask && (deal || contract || centanet || ijSale) ? (HomeMarket.priceGap(h) ? "是" : "否") : "",
-      hasNingboOffer(h) ? nbNotice : "", relatedCase(ask),
+      hasNingboOffer(h) ? nbNotice : ask?.suBoard ? suNotice : "", relatedCase(ask), askEdgeCsv(h),
       fang?.p ?? fang?.price, publicSampleDate(fang), fang ? boardUrl(publicSampleRecord(fang)?.slug) : "",
       h?.board?.value, h?.board?.date, h?.board?.at, h?.board?.rank, rankName(h?.board), rankLink(h),
       h?.trend?.value, h?.trend?.month, h?.trend?.at, h?.trend?.name, HomeMarket.trendUrl(h?.trend, h?.code),
@@ -400,6 +403,7 @@ function exportParcelCsv() {
       h?.usage?.kind, h?.usage?.note, h?.usage?.source, h?.usage?.url, h?.usage?.location,
       partSalesText(h?.partSales), h?.partSales ? h.period.start + " 至 " + h.period.last : "", h?.partSales ? openSalesLink : "", unphasedCsv(h),
       priceCheckNotes(rec).join("。"), ...rentReportFields(region),
+      ...(includePark ? [park && SuzhouPark.describe(park), park?.url, park && SuzhouPark.codes] : []),
       ...row.nearby.map(m => m == null ? "范围内未见标记" : m),
     ]);
   }

@@ -748,3 +748,87 @@ test("编号旧链接只恢复已经核对的原名，报价可追溯且保留�
     await expect(detail).toBeEmpty();
   }
 });
+
+test("苏州拟售价按真实面积折算，未标室数不补零，原页与每个面积段单独核对", async ({ page: p }) => {
+  const { collectOffers } = require("../../scripts/lib/home-samples");
+  const id = "6a0020000123456789012000", code = "suzhou";
+  const base = { kind: "sale", name: "示范园一期", district: "高新区", area: 85, quote: 170, id,
+    at: "2027-01-02", date: "2026-12-31", use: "住宅" };
+  const large = { ...base, area: 100, quote: 240, date: "2026-10-21", id: id.slice(0, -1) + "8" };
+  const offers = collectOffers({ code, listings: [], apartments: [], suBoard: [base, large] });
+  const h = { name: base.name, sk: "苏州|虎丘", ...[...offers.values()][0] };
+  const directory = require("../../data/home-lookup/suzhou.json");
+  await p.route("**/data/home-lookup/suzhou.json*", route => route.fulfill({ json: { ...directory, homes: [h] } }));
+  await p.setViewportSize({ width: 320, height: 640 });
+  const q = "lookup=suzhou&district=虎丘&kind=ask&project=示范园一期";
+  const link = "https://szfang.szfcweb.cn/resourcesDetail?uniqueName=";
+  await results(p, q + "&days=30");
+  const box = p.locator("#lookupDetail");
+  await expect(box).toContainText("苏找房");
+  await expect(box).toContainText("拟售总价");
+  await expect(box).toContainText("室数未标 · 85㎡ · 20,000 元/㎡ · 170 万元");
+  await expect(box.locator('a[href*="resourcesDetail"]').first()).toHaveAttribute("href", link + id);
+  await p.locator("#lookupBack").click();
+  const lines = await csvRows(p);
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toContain(link + id);
+  expect(lines[1]).not.toContain(link + large.id);
+  expect(lines[1]).not.toMatch(/undefined|null|0 室/);
+  await results(p, q);
+  const card = box.locator(".bookCard.chosen");
+  await expect(card).toContainText("22,000 元/㎡");
+  await expect(card).toContainText("挂牌单价中位数按两套报价取平均");
+  const extra = card.locator(".bookQuoteEdge");
+  await expect(extra).toContainText("第二套");
+  await expect(extra).toContainText("100㎡ · 24,000 元/㎡ · 240 万元");
+  await expect(extra.locator("a")).toHaveAttribute("href", link + large.id);
+  await p.locator("#lookupBack").click();
+  const whole = await csvRows(p);
+  expect(whole[1]).toContain(link + large.id);
+  expect(whole[1]).toContain("240 万元");
+  await results(p, q + "&band=2");
+  await expect(box).toContainText("100㎡ · 24,000 元/㎡ · 240 万元");
+  await expect(box.locator('a[href*="resourcesDetail"]').first()).toHaveAttribute("href", link + large.id);
+  await expect(box).not.toContainText("幸福里");
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await results(p, q + "&band=2&days=30");
+  await expect(p.locator(".lookupWarn")).toContainText("已变动");
+  await expect(box).toBeEmpty();
+});
+
+test("园区可跨区检索并保留分区依据，待核的同名地块不能跳地图或恢复到另一行政区", async ({ page: p }) => {
+  const base = require("../../data/home-lookup/suzhou.json");
+  const { agencyRecords } = require("../../scripts/lib/agency-records");
+  const { keyFor } = require("../../scripts/lib/home-samples");
+  const park = require("../../src/suzhou_park");
+  const code = base.code;
+  const conflict = "淞泽家园（七区）", unknown = "示范园一期";
+  const names = [conflict, unknown, "城邦花园", "泾园二村"];
+  const rows = names.map(name => [name, "2026-12-24", 2, 80, 160, 20000]);
+  const page = { code, at: "2027-01-02", rows, district: "吴中", slug: "yuanqu", rent: false, option: "" };
+  const records = agencyRecords([page], code);
+  const homes = names.slice(0, 2).map(name => {
+    const d = park.district(name);
+    return { sk: "苏州|" + d, name, ...records.get(keyFor(d, name, code)) };
+  });
+  await p.route("**/data/home-lookup/suzhou.json*", route => route.fulfill({ json: { ...base, homes } }));
+  const q = "lookup=suzhou&district=工业园区&project=";
+  const box = p.locator("#lookupDetail");
+  await results(p, q + conflict);
+  await expect(box).toContainText("斜塘街道");
+  await expect(box).toContainText("分区待核");
+  await expect(box.locator(".bookLocate")).toHaveCount(0);
+  expect(await p.evaluate(() => bookMapUrl(book.hits[book.focus]))).toBeFalsy();
+  const shared = await p.evaluate(() => bookLinks(book.hits[book.focus]));
+  expect(new URL(shared).searchParams.get("district")).toBe("工业园区");
+  const lines = await csvRows(p);
+  const line = lines.find(t => t.includes(conflict));
+  expect(line).toContain(park.codes);
+  expect(line).toContain(park.ref(conflict).url);
+  await results(p, q + unknown);
+  await expect(box).toContainText("具体区县待核");
+  await expect(box.locator(".bookLocate")).toHaveCount(0);
+  await results(p, (q + conflict).replace("工业园区", "吴中"));
+  await expect(p.locator(".lookupWarn")).toContainText("已变动");
+  await expect(box).toBeEmpty();
+});

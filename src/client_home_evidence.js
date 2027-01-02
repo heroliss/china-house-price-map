@@ -15,6 +15,8 @@ function offerLink(h) {
 }
 const njChannel = "南京市租赁监管平台";
 const njNotice = "南京市房屋租赁服务监管平台的核验标记只涉及房屋权属。价格由挂牌方提供，成交价和当前状态请另行核实。";
+const suChannel = "苏找房";
+const suNotice = "苏州市区房产交易网上服务平台公示的是拟售总价。按建筑面积计算单价，未标室数。同房源多家机构报价不一致时暂缓采用。";
 const nbChannel = "宁波市房产交易信息服务网";
 const nbNotice = "宁波公示价由挂牌方提供，面积为约数。整租卡片与详情面积不一致时，只按室数列月租。";
 function hasNingboOffer(h) {
@@ -51,13 +53,14 @@ function mandateAction(h) {
 function offerNote(h, group) {
   if (group.shBoard) return shLeaseNotice;
   const proof = UnitSites.leaseExample(h, group.example);
-  return [proof && UnitSites.describeLease(proof), h.offerName, group.njBoard && njNotice, group.nbBoard && nbNotice, relatedCase(group)].filter(Boolean).join(" · ");
+  return [proof && UnitSites.describeLease(proof), h.offerName, group.njBoard && njNotice, group.nbBoard && nbNotice, group.suBoard && suNotice, relatedCase(group)].filter(Boolean).join(" · ");
 }
 function askSources(q, xfl = "幸福里") {
   if (!q) return "";
-  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家", q.njBoard && njChannel, q.nbBoard && nbChannel].filter(Boolean).join("、");
+  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家", q.njBoard && njChannel, q.nbBoard && nbChannel, q.suBoard && suChannel].filter(Boolean).join("、");
 }
 function askExampleLabel(q) {
+  if (q?.source === "suBoard") return suChannel;
   if (q?.source === "nbBoard") return nbChannel;
   if (q?.source === "njBoard") return njChannel;
   if (q?.source === "agency") return "我爱我家";
@@ -71,6 +74,7 @@ function askDetailLink(h) {
   return HomeMarket.kfangSaleLink(h?.code, h?.ask, true);
 }
 function askLink(h) {
+  if (h?.ask?.source === "suBoard") return HomeMarket.suBoardLink(h.code, h.ask);
   if (h?.ask?.source === "nbBoard") return HomeMarket.nbBoardLink(h.code, h.ask);
   if (h?.ask?.source === "njBoard") return HomeMarket.njBoardLink(h.code, h.ask);
   if (h?.ask?.source === "agency") return HomeMarket.agencySaleLink(h.code, h.ask);
@@ -240,7 +244,51 @@ function signedRentText(g) {
   return g.rooms + " 室 · " + fmt(g.value) + " 元/月 · " + g.count + " 笔 · 平均 " + g.meanArea + "㎡ · " + salePeriod(g);
 }
 
-function askUnitCard(home, group, links) {
+const saleRooms = unit => unit.rooms ? unit.rooms + " 室" : "室数未标";
+
+function askSampleText(q) {
+  const x = q?.example;
+  if (!x) return "";
+  return saleRooms(x) + " · " + offerArea(x, q.source) + " · " + fmt(x.amount) + " 元/㎡" +
+    (x.total ? " · " + fmt(x.total) + " 万元" : "") + " · " + x.date + " " + askDateBasis(q);
+}
+
+function askEdgeRows(home, g) {
+  if (!g?.low && !g?.high) return [];
+  const rows = [];
+  for (const [unit, caption] of [[g.low, "最低单价"], [g.high, g.count === 2 ? "第二套" : "最高单价"]]) {
+    if (!unit) continue;
+    const h = { code: home.code, ask: unit }, proof = UnitSites.example(home, unit);
+    rows.push({ unit, caption, source: askExampleLabel(unit), sample: askSampleText(unit),
+      url: askLink(h), proof: proof?.url || askDetailLink(h),
+      note: [proof && UnitSites.describe(proof), relatedCase(unit)].filter(Boolean).join(" · ") });
+  }
+  return rows;
+}
+
+function askEdgeCsv(home) {
+  return askEdgeRows(home, home?.ask).map(e =>
+    [e.caption, e.source, e.sample, e.note, e.url, e.proof].filter(Boolean).join(" ")).join(" / ");
+}
+
+function askSampleCards(home, group, links) {
+  const first = askUnitCard(home, group, links);
+  const edges = askEdgeRows(home, group);
+  if (!edges.length) return first;
+  const pair = group.count === 2;
+  const label = pair ? "第二套 · " + fmt(group.max) + " 元/㎡" :
+    "按单价核对 · " + edges.map(e => e.caption).join("、");
+  const help = pair ? "两套挂牌单价的平均值为本组中位数。" : "按单价排序，总价高低可能不同。";
+  const cards = edges.map(e => {
+    const proof = UnitSites.example(home, e.unit);
+    const basis = proof ? `<p>${escapeHtml(UnitSites.describe(proof))} ${links(proof.url, proof.label)}</p>` : "";
+    return askUnitCard(home, e.unit, links, e.caption + " · ") + basis;
+  });
+  return first + `<details class="askRange" data-market-panel="ask-range-${group.band ?? "all"}">
+    <summary>${label}</summary>${cards.join("")}<p>${help}</p></details>`;
+}
+
+function askUnitCard(home, group, links, label = "") {
   const unit = group?.example;
   if (!unit) return "";
   const h = { code: home.code, ask: group };
@@ -251,8 +299,8 @@ function askUnitCard(home, group, links) {
     group.id.startsWith("station/") ? "地铁周边在售列表" : "小区在售列表");
   const related = relatedCase(group);
   return `<div class="askUnit">
-    <div>${links(askLink(h), caption)}<span>${unit.date} ${askDateBasis(group)}</span></div>
-    <div><strong>${unit.rooms} 室 · ${offerArea(unit, group.source)}</strong><span>${total}${fmt(unit.amount)} 元/㎡</span></div>
+    <div>${links(askLink(h), label + caption)}<span>${unit.date} ${askDateBasis(group)}</span></div>
+    <div><strong>${saleRooms(unit)} · ${offerArea(unit, group.source)}</strong><span>${total}${fmt(unit.amount)} 元/㎡</span></div>
     ${detail ? links(detail, "核对挂牌日与用途") : ""}
     ${related ? `<aside class="relatedCase">${escapeHtml(related)}</aside>` : ""}
   </div>`;
@@ -357,6 +405,10 @@ function homeEvidence(c) {
     `<div class="offerRow"><span>${prefix}${label}</span><b>${value}</b></div>`;
   const countText = (n, unit = "条") => `<small class="${n < 3 ? "limited" : ""}">${n} ${unit}</small>`;
   const quotes = [], notes = [];
+  const park = SuzhouPark.place(h);
+  if (park) quotes.push(`<p class="offerWindow">${escapeHtml(SuzhouPark.describe(park))}
+    ${links(park.url, park.osm ? "核对地块" : "核对街道")} · ${links(SuzhouPark.codes, "区划依据")}</p>`);
+  if (ask?.suBoard) notes.push(suNotice + (!park && h.sk === "苏州|虎丘" ? "平台的高新区对应地图虎丘区。" : ""));
   if (hasNingboOffer(h)) notes.push(nbNotice);
   if (ask?.njBoard || rent?.njBoard || Object.values(layouts || {}).some(g => g.njBoard)) notes.push(njNotice);
   if (h.code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke) {
@@ -425,16 +477,16 @@ function homeEvidence(c) {
     if (rentMap() || c.priceSource !== "ask") quotes.push(row(`在售挂牌 ${countText(ask.count)}`, fmt(ask.value) + " 元/㎡"));
     const sources = askSources(ask, links(offerLink(h), "幸福里"));
     if (ask.example) {
-      quotes.push(askUnitCard(h, ask, links));
+      quotes.push(askSampleCards(h, ask, links));
       if (ask.bands?.length) {
         const entries = ask.bands.map(group => {
           const label = HomeMarket.saleAreas[group.band] + " · " + countText(group.count);
           const heading = row(label, fmt(group.value) + " 元/㎡");
-          return `<div class="askBand">${heading}${askUnitCard(h, group, links)}</div>`;
+          return `<div class="askBand">${heading}${askSampleCards(h, group, links)}</div>`;
         });
         quotes.push(`<details class="saleBands askBands" data-market-panel="asks">
           <summary>按面积看出售挂牌 · ${ask.bands.length} 档</summary>
-          <p>每档显示挂牌单价中位数和一套房源示例。示例是实际报价，可能与中位数不同。</p>
+          <p>每档显示挂牌单价中位数和真实报价示例，两者可能不同。</p>
           ${entries.join("")}</details>`);
       }
     }

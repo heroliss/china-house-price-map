@@ -67,7 +67,10 @@ async function loadBook(code, retry = false) {
   noticeOptions(!retry);
   const areas = [...new Set([...book.items, ...book.undated, ...book.entrusted, ...book.info].map(item => item.district))].sort((a, b) => a.localeCompare(b, "zh-CN"));
   const select = lookup("District");
-  select.replaceChildren(new Option("全部区县", ""), ...areas.map(d => new Option(d, d)));
+  const hasPark = code === "suzhou" && [...book.items, ...book.undated].some(r => r.park);
+  if (hasPark && !areas.includes(SuzhouPark.area)) areas.push(SuzhouPark.area);
+  select.replaceChildren(new Option(hasPark ? "全部区域" : "全部区县", ""),
+    ...areas.map(d => new Option(hasPark && d === SuzhouPark.area ? d + "（跨区）" : d, d)));
   select.disabled = !areas.length;
   if (areas.includes(book.area)) select.value = book.area;
   else if (!book.failed || !book.shared) book.area = "";
@@ -86,6 +89,11 @@ async function loadBook(code, retry = false) {
   if (shared && !book.failed && !shared.expired && !book.items.some(t => t.key === keep)) {
     const matches = book.items.filter(t => t.h.numberName && t.h.sk + "|" + t.h.numberName === keep);
     if (matches.length === 1) keep = matches[0].key;
+    else if (code === "suzhou" && book.area === SuzhouPark.area) {
+      // 园区跨两个区。只接受带园区依据的精确原名，不能从已失效的其他区跳转过来。
+      const projects = book.items.filter(t => t.park && city + "|" + SuzhouPark.area + "|" + t.h.name === keep);
+      if (projects.length === 1) keep = projects[0].key;
+    }
   }
   renderBook(keep);
   if (shared && book.failed && book.selectedKey !== shared.key) focusBook(-1, false);

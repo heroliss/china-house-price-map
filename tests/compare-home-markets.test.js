@@ -67,3 +67,26 @@ test("季度样本单列，查价目录按城市、区县和原名检查，不�
   assert.deepEqual(entry.directory.missing, []);
   assert.ok(entry.directory.totals.some(t => t.after > 0));
 });
+
+test("苏州园区仅名称项调整行政区须核对来源、逐项内容及迁移唯一性", () => {
+  const name = "新华苑", sk = "苏州|吴中";
+  const trade = { name, slug: "yuanqu", value: 4567, last: "2026-11-18", count: 1 };
+  const entry = { sk, name, ijRents: [trade] };
+  const changed = { ...entry, sk: "苏州|虎丘" };
+  const city = homes => ({ city: "苏州", code: "suzhou", homes });
+  const diff = (prev, after) => compareCity(city([prev]), city([after]));
+  const moved = diff(entry, changed);
+  assert.deepEqual(moved.moved, [{ from: sk, to: changed.sk, name }]);
+  assert.deepEqual(moved.missing, []);
+  assert.deepEqual(moved.totals.find(x => x.kind === "租赁签约"),
+    { kind: "租赁签约", before: 1, after: 1, lost: 0, added: 0 });
+  for (const change of [{ sk: "苏州|工业园区" }, { name: name + "一期" }, { ids: [45] },
+    { ijRents: [{ ...trade, value: 4577 }] }, { ijRents: [{ ...trade, last: "2026-11-19" }] }]) {
+    assert.equal(diff(entry, { ...changed, ...change }).missing.length, 1);
+  }
+  for (const change of [{ ids: [99] }, { ijRents: [{ ...trade, slug: "wuzhong" }] },
+    { ijRents: [{ ...trade, name: name + "一期" }] }]) {
+    assert.equal(diff({ ...entry, ...change }, { ...changed, ...change }).missing.length, 1);
+  }
+  assert.equal(compareCity(city([entry, changed]), city([changed])).missing.length, 1);
+});

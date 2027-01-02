@@ -120,6 +120,10 @@
 .bookAmount { background: var(--bg-subtle); }
 .bookAmount.thin { border-style: dashed; }
 .bookSources { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-top: 7px; font-weight: 720; }
+/* 分隔点只在两项同行时可见。总价和单位一起换行，较长的委托期仍可自然断行。 */
+.bookQuoteFacts { display: flex; flex-wrap: wrap; column-gap: 1em; overflow: hidden; font-variant-numeric: tabular-nums; }
+.bookQuoteFacts span { position: relative; max-width: 100%; min-width: 0; }
+.bookQuoteFacts i { position: absolute; left: -1em; width: 1em; text-align: center; font-style: normal; }
 .bookQuoteEdge { margin-block: 8px 3px; border-top: 1px dashed var(--line); }
 .bookQuoteEdge .bookSources { margin-top: 3px; }
 .bookSources a { color: var(--brand-ink); padding-block: 4px; text-underline-offset: 3px; }

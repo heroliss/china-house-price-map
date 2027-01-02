@@ -58,8 +58,18 @@ const HomeMarket = (() => {
     const root = "https://m.kfang.com/" + city + "/ershoufang/";
     return root + (detail ? "info/" + ask.id : ask.id + ".html");
   }
-  const otherSaleSources = ["fang", "kfang", "agency", "njBoard", "nbBoard"];
+  const otherSaleSources = ["fang", "kfang", "agency", "njBoard", "nbBoard", "suBoard"];
   const xflSaleCount = q => q ? otherSaleSources.reduce((n, key) => n - (q[key] || 0), q.count) : 0;
+
+  const suBoardId = id => typeof id === "string" && /^[a-f0-9]{24}$/.test(id);
+  function suBoardLink(code, q) {
+    return code === "suzhou" && q?.source === "suBoard" && suBoardId(q.id) ?
+      "https://szfang.szfcweb.cn/resourcesDetail?uniqueName=" + q.id : "";
+  }
+  function suBoardPrice(id, area, total) {
+    return suBoardId(id) && within(area, 15, 600) && +area.toFixed(2) === area &&
+      within(total, 5, 99999) && +total.toFixed(4) === total && within(total * 10000 / area, 1500, 180000);
+  }
 
   const nbBoardId = (id, rental = false) => typeof id === "string" && (!rental || id.startsWith("b-")) && /^[bp]-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
   function nbBoardLink(code, q, rental = false) {
@@ -403,6 +413,7 @@ const HomeMarket = (() => {
     taiyuan: "小店xiaodian 迎泽yingze 万柏林区wanbailin 杏花岭xinghualing 尖草坪jiancaoping 晋源jinyuan",
     suzhou: "姑苏gusu 吴江wujiang 相城xiangcheng 吴中wuzhong 昆山kunshan 吴中yuan 虎丘xin",
   };
+  const park = typeof module !== "undefined" && module.exports ? module.require("./suzhou_park") : SuzhouPark;
   const agencyAreas = new Map(Object.entries(agencyDistricts).map(([code, list]) => [code, new Set(list.split(" "))]));
   const agencyRentalId = v => typeof v === "string" &&
     (/^[1-9]\d{2,17}(?:\/(?:[anopr][1-9]\d{0,2}){1,8})?$/.test(v) ||
@@ -411,6 +422,7 @@ const HomeMarket = (() => {
   // of a district transaction feed. Keep those two allowlists separate.
   const rentalDistricts = new Map([...agencyAreas].map(([code, routes]) =>
     [code, new Set([...routes].map(v => v.replace(/[a-z]+$/, "")))]));
+  rentalDistricts.get("suzhou").add(park.area);
   rentalDistricts.set("nc", new Set(["东湖", "西湖", "青山湖", "青云谱", "红谷滩", "新建", "南昌"]));
   const agencyRentalZone = (code, district) => rentalDistricts.get(code)?.has(district) || false;
 
@@ -512,6 +524,7 @@ const HomeMarket = (() => {
     [code + "/" + slug, { district, parent, zone, leases: extra === "leaseds" }]));
   function agencyArea(code, district, slug) {
     const row = saleAreasByRoute.get(code + "/" + slug);
+    if (code === "suzhou" && row?.parent === "yuanqu" && (district === "虎丘" || district === park.area)) return row;
     return row && row.district === district ? row : null;
   }
   function agencyRoute(code, district, slug, option, rent = false) {
@@ -521,6 +534,7 @@ const HomeMarket = (() => {
     // A sale board does not imply a signed-lease page exists there.
     if (rent && area && !area.leases) return false;
     const parent = area?.parent || slug;
+    if (code === "suzhou" && parent === "yuanqu") return ["吴中", "虎丘", park.area].includes(district);
     return agencyAreas.get(code)?.has(district + parent.replace(/qu$/, "")) || false;
   }
   function agencyLink(h, t) {
@@ -549,6 +563,7 @@ const HomeMarket = (() => {
       x.date <= t.last && x.date <= x.at;
   }
   function validAgency(t, code, district, rent = false) {
+    if (park.trade(code, t?.slug) && district !== "吴中" && park.district(t.name) !== district) return false;
     return positive(t?.count) && t.count <= 1000 && text(t.name) && agencyRoute(code, district, t.slug, t.option, rent) &&
       positive(t.value) && within(t.meanArea, 15, 500) && day(t.at) && dateRange(t, rent ? 183 : 365) &&
       (t.place === undefined || !rent && validAgencyPlace(t.place, code, district, t)) &&
@@ -824,7 +839,8 @@ const HomeMarket = (() => {
   }
 
   function validAskExample(q, sample) {
-    if (!sample || !positive(sample.rooms) || sample.rooms > 8 ||
+    // 苏找房未公开室数，仅此来源可缺该字段，禁止补写成零室或猜测户型。
+    if (!sample || (q.source === "suBoard" ? sample.rooms !== undefined : !positive(sample.rooms) || sample.rooms > 8) ||
         !positive(sample.amount) || !within(sample.amount, q.min, q.max) ||
         !within(sample.area, 15, 1000) || !day(sample.date) || sample.date < q.first || sample.date > q.last ||
         (q.count === 1 && Math.abs(sample.area - q.medianArea) > .051)) return false;
@@ -837,6 +853,9 @@ const HomeMarket = (() => {
       if (q.source !== "nbBoard" || !ref || !nbSaleAmount(ref.area, ref.total, ref.unit)) return false;
     }
     if (sample.total === undefined) return q.source === undefined;
+    if (q.source === "suBoard") return suBoardPrice(q.id, sample.area, sample.total) &&
+      Math.round(sample.total * 10000 / sample.area) === sample.amount &&
+      Date.parse(q.at) - Date.parse(sample.date) <= 90 * 86400000;
     if (q.source === "nbBoard") return nbBoardPrice(q.id, sample.rooms, sample.area, sample.amount, sample.total, false);
     if (!(sample.total > 0 && Number.isFinite(sample.total))) return false;
     const delta = Math.abs(sample.total * 10000 / sample.area - sample.amount);
@@ -851,6 +870,7 @@ const HomeMarket = (() => {
   function validAskSource(q) {
     switch (q.source) {
       case "fang": return !!q.fang && fangId(q.id);
+      case "suBoard": return !!q.suBoard && suBoardId(q.id);
       case "njBoard": return !!q.njBoard && njBoardId(q.id);
       case "nbBoard": return !!q.nbBoard && nbBoardId(q.id);
       case "kfang": return !!q.kfang && kfangId(q.id);
@@ -860,9 +880,70 @@ const HomeMarket = (() => {
     }
   }
 
+  // 逐套引用与所属组共用校验。禁止把整组示例的来源、时段或室数
+  // 套在另一套房上。地铁和小区列表可共用页面，其他平台一套一个编号。
+  function fitsAsk(q, x) {
+    if (!x || typeof x !== "object" || Array.isArray(x) ||
+        x.desktop !== undefined && (x.desktop !== true || x.source !== "fang")) return false;
+    const meta = { ...q, source: x.source, id: x.id };
+    return validAskSource(meta) && validAskExample(meta, x.example) &&
+      (x.source !== "agency" || (stationSaleId(x.id) ? q.byStation > 0 : q.agency > (q.byStation || 0)));
+  }
+
+  function validAskEdges(q) {
+    // 旧分片只保留一套示例。
+    if (q.low === undefined && q.high === undefined) return true;
+    if (!q.example || q.count < 2 || (q.low !== undefined) !== (q.example.amount > q.min) ||
+        (q.high !== undefined) !== (q.count === 2 || q.example.amount < q.max)) return false;
+    if (q.low !== undefined && (!fitsAsk(q, q.low) || q.low.example.amount !== q.min || q.count < 3)) return false;
+    if (q.high !== undefined && (!fitsAsk(q, q.high) || q.high.example.amount !== q.max)) return false;
+    const units = [q, q.low, q.high].filter(Boolean);
+    const refs = new Set();
+    let agency = 0, station = 0;
+    for (const x of units) {
+      const k = x.source;
+      if (k === "agency") {
+        if (stationSaleId(x.id)) station++;
+        else agency++;
+      } else {
+        const ref = k + "/" + x.id;
+        if (refs.has(ref)) return false;
+        refs.add(ref);
+        if (units.filter(t => t.source === k).length > (k ? q[k] : xflSaleCount(q))) return false;
+      }
+    }
+    if (station > (q.byStation || 0) || agency > (q.agency || 0) - (q.byStation || 0)) return false;
+    if (q.count === 2) {
+      const a = q.example, b = q.high.example;
+      return a.amount === q.min && q.value === Math.round((q.min + q.max) / 2) &&
+        Math.abs((a.area + b.area) / 2 - q.medianArea) <= .051 &&
+        [a.date, b.date].includes(q.first) && [a.date, b.date].includes(q.last) &&
+        (a.amount !== b.amount || a.area !== b.area || a.rooms !== b.rooms);
+    }
+    return true;
+  }
+
+  function validSaleSites(h) {
+    const detached = h.usage?.kind === "独栋住宅";
+    const valid = q => {
+      if (!q?.fang) return true;
+      return [q, q.low, q.high].every(x => {
+        if (!x) return true;
+        if (siteRules.example(h, x) === null) return false;
+        if (!detached) return true;
+        const t = x.example;
+        return x.source === "fang" && !x.desktop && t && t.rooms >= 3 && within(t.area, 120, 800) &&
+          Math.round(10000 * t.total / t.area) === t.amount;
+      });
+    };
+    const matching = q => !q || valid(q) && (!q.bands || q.bands.every(valid));
+    return matching(h.ask) && Object.values(h.recent || {}).every(g => matching(g.ask));
+  }
+
   function validAsk(q, code, nested = false) {
     if (!sale(q) || !range(q) || !observed(q) ||
         (q.fang !== undefined && (!isReviewedCity(code) || !positive(q.fang) || q.fang > q.count)) ||
+        (q.suBoard !== undefined && (code !== "suzhou" || !positive(q.suBoard))) ||
         (q.nbBoard !== undefined && (code !== "nb" || !positive(q.nbBoard))) ||
         (q.njBoard !== undefined && (code !== "nanjing" || !positive(q.njBoard))) ||
         (q.kfang !== undefined && (!kfangCities.has(code) || !positive(q.kfang))) ||
@@ -871,9 +952,9 @@ const HomeMarket = (() => {
         (stationSaleId(q.id) && !q.byStation) ||
         (q.agency && q.byStation === q.agency && q.source === "agency" && !stationSaleId(q.id)) ||
         (q.desktop !== undefined && (q.desktop !== true || q.source !== "fang")) ||
-        !validAskSource(q) ||
+        !validAskSource(q) || !validAskEdges(q) ||
         !dateRange(q, 365) || !within(q.medianArea, 15, 1000) ||
-        ((q.example !== undefined || q.kfang || q.agency || q.njBoard || q.nbBoard) && !validAskExample(q, q.example)) ||
+        ((q.example !== undefined || q.kfang || q.agency || q.njBoard || q.nbBoard || q.suBoard) && !validAskExample(q, q.example)) ||
         q.min < (code === "sz" ? 8000 : 1000) || q.max > (code === "sz" ? 300000 : 400000) ||
         !positive(q.min) || !positive(q.max) || (q.count === 1 && q.min !== q.max)) return false;
     if (nested) return q.bands === undefined && q.singleBand === undefined && bandFits(q.band, q.medianArea, .051);
@@ -883,10 +964,10 @@ const HomeMarket = (() => {
     if (!Array.isArray(groups) || groups.length < 2 || groups.length > saleAreas.length ||
         !groups.every((b, i) => validAsk(b, code, true) && (!i || b.band > groups[i - 1].band) &&
           b.at <= q.at && (b.since || b.at) >= (q.since || q.at))) return false;
-    if (q.example) {
-      const own = groups.find(b => b.band === areaBand(q.example.area));
-      if (!own || !validAskExample({ ...own, source: q.source, id: q.id }, q.example) ||
-          (q.source ? !own[q.source] : !xflSaleCount(own))) return false;
+    for (const x of [q, q.low, q.high]) {
+      if (!x?.example) continue;
+      const own = groups.find(b => b.band === areaBand(x.example.area));
+      if (!own || !fitsAsk(own, x)) return false;
     }
     const extremes = (key, sort) => groups.map(b => b[key]).sort(sort);
     const price = extremes("value", (a, b) => a - b);
@@ -1158,6 +1239,9 @@ const HomeMarket = (() => {
       if (!text(h?.name) || !text(h.sk) || !h.sk.startsWith(city + "|") || !h.sk.split("|")[1] ||
           (directory ? !validNameOnly(h, seen) : !Array.isArray(h.ids) || !h.ids.length || h.ids.length > 120) ||
           !(h.deal || h.qDeal || h.contract || h.centanet || h.ijSale || h.ijRents || h.ask || h.rent || h.layouts || h.shared || h.guide || h.saleGuide || h.board || h.trend || h.pastTrend || h.village || h.program || h.usage)) return false;
+      // 仅有园区标签、无地块依据的项目只能留在按名查询里。
+      if (h.sk === "苏州|" + park.area && (code !== "suzhou" || !directory || park.ref(h.name) ||
+          h.deal || h.centanet || h.qDeal || h.xfl || h.offerName)) return false;
       if (h.otherNames !== undefined && (directory || !validLinks(h.otherNames, h.name))) return false;
       for (const osm of h.ids || []) {
         if (!Number.isSafeInteger(osm) || !osm || seen.has(osm)) return false;
@@ -1205,17 +1289,14 @@ const HomeMarket = (() => {
           !eligibleLookupName(h.name) || !numericMatch(h.name, h.numberName))) return false;
       if (h.offerName !== undefined && (code !== "sz" || !text(h.offerName) || h.ids.length !== 1 ||
           !(h.ask || h.rent || h.layouts))) return false;
-      if (h.usage?.kind === "独栋住宅" && h.ask &&
-          (h.ask.fang !== h.ask.count || h.ask.desktop || h.ask.source !== "fang" || !h.ask.example ||
-            h.ask.example.area < 120 || h.ask.example.area > 800 || h.ask.example.rooms < 3 ||
-            Math.round(10000 * h.ask.example.total / h.ask.example.area) !== h.ask.example.amount)) return false;
-      if (!directory && (h.held !== undefined || code === "sz" && siteRules.example(h) === null)) return false;
+      if (h.usage?.kind === "独栋住宅" && h.ask && h.ask.fang !== h.ask.count) return false;
+      if (!directory && h.held !== undefined) return false;
       if (h.ask && (!validAsk(h.ask, code) || h.ask.agency && !agencyRentalZone(code, h.sk.split("|")[1]))) return false;
       if (h.shared !== undefined && (!validRoom(h.shared, code) || h.ids.length !== 1 || h.program || h.usage ||
           noEstimate(h.name) || (h.shared.agency && !agencyRentalZone(code, h.sk.split("|")[1])))) return false;
       if (h.rent && !validRent(h.rent)) return false;
       if (h.layouts && !validLayouts(h)) return false;
-      if (!validRecent(h, code)) return false;
+      if (!validRecent(h, code) || !directory && code === "sz" && !validSaleSites(h)) return false;
       const rentalGroups = [h.rent, ...Object.values(h.layouts || {})].filter(Boolean);
       if (!validPublicRental(h, code, rentalGroups)) return false;
       if (code === "sz" && !siteRules.validLeases(h, rentalGroups)) return false;
@@ -1722,6 +1803,6 @@ const HomeMarket = (() => {
       Math.round(rent.value * area / 10) * 10 : null;
   }
 
-  return { shDistrict, shBoardLink, entrustedGroup, nbBoardLink, nbBoardPrice, nbSaleAmount, codes: [...reviewedCities], holdCategories, priceHolds, roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, njBoardPrice, njBoardLink, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validPastTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, leaseSizes, layoutAreas, remoteLeaseArea, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
+  return { suBoardLink, suBoardPrice, shDistrict, shBoardLink, entrustedGroup, nbBoardLink, nbBoardPrice, nbSaleAmount, codes: [...reviewedCities], holdCategories, priceHolds, roomQuote, validRoom, isReviewedCity, layoutKeys, saleAreas, areaBand, forSaleBand, saleQuarter, quarterScope, forSaleQuarter, offerWindows, inWindow, leaseAnchor, forWindow, listingCode, njBoardPrice, njBoardLink, kfangSaleLink, kfangRentLink, xflSaleCount, agencySaleLink, agencySaleQuote, fangSaleLink, anjukeLink, wubaCity, wubaLink, wubaId, rentChannels, day, hasDates, updatedCount, dateBasis, anjukeId, gzRentPdf, zsRentPdf, jmRentPdf, rentPublication, guideYear, validGuide, saleEdition, validSaleGuide, trendCity, trendUrl, trendSeries, validTrend, validPastTrend, validBoard, validContract, centanetOption, validCentanet, agencyRentalZone, agencyRentalQuote, agencyRentalLink, agencyArea, agencyRoute, agencyLink, agencyPlaceLink, agencySoldLink, validAgency, operationText, valid, validLookup, eligibleLookupName, validAsync, noEstimate, villaName, villaHome, excludePeer, saleChannels, isDeal, dealKey, pairedScope, choose, leaseSizes, layoutAreas, remoteLeaseArea, layoutBand, spread, quoteSpread, wideSpread, priceGap, leaseFor, coverage, monthly, canLocate, needsCenter, nearHomes, nearHomeSeries, nearPriceRange, comparable, neighborhoodSample, salesWithEvidence, splitEvidence, estimateSale, estimateRent };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeMarket;

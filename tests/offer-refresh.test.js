@@ -34,6 +34,18 @@ test("重复、旧快照、房源编号复用、用途和单价变化不对平�
   assert.throws(() => refreshFang("sz", [previous, previous], []));
 });
 
+test("移动在售的区位连写只接受同价、同房源、有项目编号的逐套更正", () => {
+  const base = { ...previous, zone: "区蛇口" };
+  const row = { ...previous, district: "南山区", estateId: "2810218701", observed: recent.observed };
+  assert.equal(refreshFang("sz", [base], [row])[0], row);
+  for (const change of [{ zone: "另一区" }, { district: "福田区" }, { estateId: undefined },
+    { amount: recent.amount, total: recent.total }, { area: 80 }, { date: "2026-06-07" }]) {
+    assert.throws(() => refreshFang("sz", [base], [{ ...row, ...change }]));
+  }
+  assert.throws(() => refreshFang("sz", [{ ...base, estateId: "2810218711" }], [row]));
+  assert.throws(() => refreshFang("sz", [previous], [row]));
+});
+
 test("整租仅允许有效的同日或后续更新，房源日期不替换成核对日", () => {
   const base = { ...previous, kind: "zf", use: "住宅整租", dateBasis: "更新", date: "2026-11-04", amount: 6500 };
   delete base.total;

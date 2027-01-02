@@ -41,7 +41,7 @@ function listingPage(html, source, locationOnly = false) {
     /我爱我家([\u3400-\u9fff]{2,5})>\1租房>([\u3400-\u9fff0-9]{1,12})租房>([\u3400-\u9fffa-zA-Z0-9·.-]{1,19})租房>([\u3400-\u9fffa-zA-Z0-9()（）·.-]{3,36})租房/g;
   const trails = [...text.matchAll(trail)];
   const t = trails.at(-1);
-  const labels = { sh: { 浦东: "浦东新" }, suzhou: { 园区: "吴中", 新区: "虎丘" },
+  const labels = { sh: { 浦东: "浦东新" }, suzhou: { 园区: "工业园区", 新区: "虎丘" },
     taiyuan: { 万柏林: "万柏林区" }, tj: { 滨海新区: "滨海新" } };
   assert.ok(t && new Set(trails.map(t => t[0])).size === 1 && t[1] === city &&
     (labels[code]?.[t[2]] || t[2]) === district && t[3] === zone && t[4] === name,
