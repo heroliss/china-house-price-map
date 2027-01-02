@@ -180,6 +180,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   // https://m.fang.com/zf/sz/3_512225279.html
   // https://m.fang.com/xiaoqu/strategy/sz/2810171295.html
   const fang = code === "sz" ? refreshed.filter(t => t.kind !== "zf" || t.id !== "3_512225279") : refreshed;
+  const njBoard = path.join(folder, "nanjing-board", code + ".json");
   const kfang = path.join(folder, "kfang-sales", code + ".json");
   function rentals(section) {
     const original = path.join(folder, section, code + ".json");
@@ -206,6 +207,7 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   for (const [key, info] of saleGuides) register.add(key.split("|")[0] + "|" + info.name);
   const offerNames = new Map();
   const offers = collectOffers({ code, offerNames, checks, uses, guides, saleGuides, excluded, listings, proofs, leaseProofs, catalogue, aliases, combined, skipSales, skipRents, fang,
+    njBoard: fs.existsSync(njBoard) ? readJson(njBoard) : [],
     kfang: fs.existsSync(kfang) ? readJson(kfang) : [],
     kfangRentals: fs.existsSync(kfangRentals) ? readJson(kfangRentals) : [],
     anjuke, previous, stationRows, stationSales: nearbySales, wuba: rentals("wuba"),

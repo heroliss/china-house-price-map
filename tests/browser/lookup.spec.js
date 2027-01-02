@@ -72,6 +72,41 @@ test("没有直接行情的分区可查总盘，查价前后不借用总盘的�
   expect(await selection()).toEqual(initial);
 });
 
+test("南京权属核验房源的出售和整租都按挂牌日筛选，示例与 CSV 回到相应原页", async ({ page: p }) => {
+  const { collectOffers } = require("../../scripts/lib/home-samples");
+  const base = { name: "示例花园", district: "鼓楼", use: "住宅", verified: true,
+    rooms: 2, area: 80, at: "2027-01-02", listAt: "2027-01-02" };
+  const offers = collectOffers({ code: "nanjing", listings: [], apartments: [], njBoard: [
+    { ...base, kind: "stock", id: "1111111", tenure: "私有房产", quote: 208, date: "2026-12-29" },
+    { ...base, kind: "rent", id: "2222222", tenure: "整租", finish: "精装", quote: 4200, date: "2026-12-30" },
+  ] });
+  const home = { name: base.name, sk: "南京|鼓楼", ...[...offers.values()][0] };
+  const original = require("../../data/home-lookup/nanjing.json");
+  await p.route("**/data/home-lookup/nanjing.json*", route => route.fulfill({ json: { ...original, homes: [home] } }));
+  await p.setViewportSize({ width: 320, height: 640 });
+  for (const [kind, source, example] of [
+    ["ask", "stock/show/1111111", "208 万元 · 2026-12-29 挂牌"],
+    ["rent", "rent/show/2222222", "4,200 元/月 · 2026-12-30 挂牌"],
+  ]) {
+    await results(p, `lookup=nanjing&district=鼓楼&project=示例花园&kind=${kind}&days=30`);
+    await expect(p.locator(dialog)).toHaveClass(/reading/);
+    const link = "https://njzl.njfcj.gov.cn/" + source;
+    const card = p.locator(`#homeLookup a[href="${link}"]`).first();
+    await expect(card).toContainText("南京市租赁监管平台");
+    await expect(p.locator(dialog)).toContainText("核验标记只涉及房屋权属");
+    expect(await p.evaluate(() => {
+      const row = book.hits[book.focus];
+      return [row.filter.days, bookMapUrl(row), bookDialog.scrollWidth <= bookDialog.clientWidth];
+    })).toEqual([30, "", true]);
+    await p.keyboard.press("Escape");
+    const csv = await csvRows(p);
+    expect(csv[1]).toContain(link);
+    expect(csv[1]).toContain("南京市租赁监管平台");
+    expect(csv[1]).toContain(example);
+    expect(csv[1]).toContain("价格由挂牌方提供");
+  }
+});
+
 test("悦府小区跨分期查签约时，价格与定位始终归属原来的地块", async ({ page: p }) => {
   await p.goto("/?lng=113.946744&lat=22.519991&z=1420&region=深圳市%7C南山区&osm=663078275");
   const link = p.locator(".otherHomeNames a[data-other-home]").first();

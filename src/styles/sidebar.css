@@ -741,4 +741,35 @@ button[aria-controls="unpricedPanel"][aria-expanded=true] { background: var(--br
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
 }
+.leaseOptions { margin-top: 3px; display: grid; gap: 6px; }
+.leaseOptionHead {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+  color: var(--ink-muted); font-size: 11px;
+}
+.leaseChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.leaseChoices[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.leaseChoices[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.leaseOptionHead strong { color: var(--ink-secondary); font-size: 12px; }
+.leaseOptionHead .linkBtn { min-height: 27px; }
+.leaseChoices button {
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  align-self: stretch;
+  border: 1px solid var(--line-strong);
+  color: var(--brand-ink);
+  background: var(--bg-panel);
+  border-radius: 7px;
+  padding: 6px 2px;
+  cursor: pointer;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.leaseChoices button:hover, .leaseChoices [aria-pressed=true] { background: var(--brand-soft); border-color: var(--brand); }
+.leaseChoices [aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--brand); }
+.leaseChoices b { font-size: 13px; }
+.leaseChoices[data-count="3"] b { font-size: 12px; }
+.leaseChoices small { margin-left: 2px; font-size: 10.5px; font-weight: 500; }
 .rentCash b { font-variant-numeric: tabular-nums; }

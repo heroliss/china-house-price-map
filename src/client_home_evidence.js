@@ -13,11 +13,17 @@ function rankLink(h) {
 function offerLink(h) {
   return h?.xfl ? `https://m.xflapp.com/xiaoqu/${HomeMarket.listingCode(h.code)}-${h.xfl}.html` : "";
 }
+const njChannel = "南京市租赁监管平台";
+const njNotice = "南京市房屋租赁服务监管平台的核验标记只涉及房屋权属。价格由挂牌方提供，成交价和当前状态请另行核实。";
+function offerNote(h, group) {
+  return [h.offerName, group.njBoard && njNotice].filter(Boolean).join(" · ");
+}
 function askSources(q, xfl = "幸福里") {
   if (!q) return "";
-  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家"].filter(Boolean).join("、");
+  return [HomeMarket.xflSaleCount(q) && xfl, q.fang && "房天下", q.kfang && "看房网", q.agency && "我爱我家", q.njBoard && njChannel].filter(Boolean).join("、");
 }
 function askExampleLabel(q) {
+  if (q?.source === "njBoard") return njChannel;
   if (q?.source === "agency") return "我爱我家";
   return q?.source === "fang" ? "房天下" : q?.source === "kfang" ? "看房网" : "幸福里";
 }
@@ -29,6 +35,7 @@ function askDetailLink(h) {
   return HomeMarket.kfangSaleLink(h?.code, h?.ask, true);
 }
 function askLink(h) {
+  if (h?.ask?.source === "njBoard") return HomeMarket.njBoardLink(h.code, h.ask);
   if (h?.ask?.source === "agency") return HomeMarket.agencySaleLink(h.code, h.ask);
   if (h?.ask?.source === "kfang") return HomeMarket.kfangSaleLink(h.code, h.ask);
   if (h?.ask?.source === "fang") return HomeMarket.fangSaleLink(h.code, h.ask);
@@ -58,6 +65,7 @@ function salePeriod(ask) {
 }
 function leaseLink(h, x = h?.rent?.example) {
   if (!x) return "";
+  if (x.source === "njBoard") return HomeMarket.njBoardLink(h.code, x, true);
   if (x.source === "agency") return HomeMarket.agencyRentalLink(h.code, x);
   if (x.source === "kfang") return HomeMarket.kfangRentLink(h.code, x);
   if (x.source === "wuba") return HomeMarket.wubaLink(h.code, x);
@@ -70,15 +78,17 @@ function leaseLink(h, x = h?.rent?.example) {
 function leaseSources(rent) {
   if (!rent) return "";
   if (rent.kfang) return "看房网";
-  return [!HomeMarket.hasDates(rent) && "幸福里", rent.fang && "房天下", rent.anjuke && "安居客", rent.wuba && "58 同城", rent.agency && "我爱我家", rent.istay && "iStay", rent.celine && "Celine 深圳租房"].filter(Boolean).join("、");
+  return [!HomeMarket.hasDates(rent) && "幸福里", rent.fang && "房天下", rent.anjuke && "安居客", rent.wuba && "58 同城", rent.njBoard && njChannel, rent.agency && "我爱我家", rent.istay && "iStay", rent.celine && "Celine 深圳租房"].filter(Boolean).join("、");
 }
 function leaseDateLabel(q) {
   if (!HomeMarket.hasDates(q)) return "未标发布日期";
-  if (q.wuba) return "房源标注日期 " + salePeriod(q);
+  if (q.njBoard === q.count) return "挂牌于 " + salePeriod(q);
+  if (q.wuba || q.njBoard) return "房源标注日期 " + salePeriod(q);
   const updates = HomeMarket.updatedCount(q);
   return (updates === q.count ? "更新于 " : updates ? "发布或更新于 " : "发布于 ") + salePeriod(q);
 }
 function leaseBrand(x) {
+  if (x.source === "njBoard") return njChannel;
   if (x.source === "kfang") return "看房网";
   if (x.source === "agency") return "我爱我家";
   if (x.source === "wuba") return "58 同城";
@@ -294,6 +304,7 @@ function homeEvidence(c) {
     `<div class="offerRow"><span>${prefix}${label}</span><b>${value}</b></div>`;
   const countText = (n, unit = "条") => `<small class="${n < 3 ? "limited" : ""}">${n} ${unit}</small>`;
   const quotes = [], notes = [];
+  if (ask?.njBoard || rent?.njBoard || Object.values(layouts || {}).some(g => g.njBoard)) notes.push(njNotice);
   if (h.code === "sz" && h.name.endsWith("商住楼") && h.rent?.anjuke) {
     notes.push("安居客把该套标为普通住宅。项目内可能有其他用途，请逐套核实登记用途和水电计费方式。");
   }

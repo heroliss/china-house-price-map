@@ -1,4 +1,4 @@
-/* globals renderedCompoundsByKey, state, document, getComputedStyle, placeById, activeId, inspectCommunityItem, selectedCommunityDetail, selectedMicroCompound */
+/* globals visibleCommunityPins, visibleParcels, refreshAllMapLabelsOnly, cityShardCache, renderedCompoundsByKey, state, document, getComputedStyle, placeById, activeId, inspectCommunityItem, selectedCommunityDetail, selectedMicroCompound */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
 
@@ -101,6 +101,57 @@ test("站内名称检索支持地块直达，分享可恢复同一小区和位�
   await p.reload();
   await expect(p.locator("#focusedCommunity")).toContainText("测试花园11", { timeout: 15000 });
   expect(await p.evaluate(() => [selectedMicroCompound.osmId, state.scale])).toEqual([50111, 1550]);
+});
+
+test("窄屏点中地块后用引线显示名称和价格，切换内容和返回时同步清理", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.goto("/?lng=113.946744&lat=22.519991&z=1050&region=深圳市%7C南山区&osm=663078275");
+  const tag = p.locator('.compLabelNode.selected[data-compkey="osm:663078275"]');
+  await expect(tag.locator(".priceBadge")).toHaveText("挂牌", { timeout: 15000 });
+  await expect(tag.locator(".compLabelTxt")).toContainText("悦府一期");
+  const value = await tag.locator(".compLabelVal").textContent();
+  expect(value).toMatch(/万/);
+  await expect(tag.locator(".selectedAnchor")).toBeVisible();
+  expect(await tag.evaluate(el => {
+    const rect = el.querySelector(".compLabelBg").getBoundingClientRect();
+    const map = document.querySelector(".mapShell").getBoundingClientRect();
+    if (rect.left < map.left || rect.right > map.right || rect.top < map.top || rect.bottom > map.bottom) return true;
+    return [...document.querySelectorAll(".legend,.zoomTools,#scoutDock,.metroStDot,.microPoiBg,.compLabelBg")].some(other => {
+      const b = other.getBoundingClientRect();
+      return !el.contains(other) && Math.min(rect.right, b.right) - Math.max(rect.left, b.left) > 1 &&
+        Math.min(rect.bottom, b.bottom) - Math.max(rect.top, b.top) > 1;
+    });
+  })).toBe(false);
+  await tag.locator(".selectedCard").click();
+  await expect(p.locator("#focusedCommunity")).toContainText("悦府一期");
+  await p.locator("#toggleLabelPanel").click();
+  await p.locator("[data-label-content=names]").click();
+  await expect(tag.locator(".compLabelVal,.priceBadge")).toHaveCount(0);
+  await expect(tag.locator(".compLabelTxt")).toContainText("悦府一期");
+  await p.locator("[data-label-content=values]").click();
+  await expect(tag.locator(".compLabelVal")).toHaveText(value);
+  await expect(tag.locator(".compLabelTxt,.priceBadge")).toHaveCount(0);
+  await p.locator("#resetLabelCfg").click();
+  await p.keyboard.press("Escape");
+  await p.locator("#backToResults").click();
+  await expect(p.locator(".compLabelNode.selected,.resCompound.active")).toHaveCount(0);
+});
+
+test("平台坐标迟到时不能用同一小区的定位点覆盖住宅地块标签", async ({ app: p }) => {
+  await mockDistrict(p);
+  await p.goto(locationUrl + "&metric=estRent");
+  // 「matched」在月租模式下表示有整租样本，这组模拟数据只有平台售价。
+  await p.waitForFunction(() => renderedCompoundsByKey.get("osm:50100")?.matchedItem?.id === "301");
+  const result = await p.evaluate(() => {
+    const home = renderedCompoundsByKey.get("osm:50100");
+    const unit = { id: "301", c: "sz", name: home.name, lng: home.center[0], lat: home.center[1], price: 99200 };
+    const other = { ...unit, id: "991", name: "无轮廓花园", lng: home.center[0] + .009 };
+    cityShardCache.get("sz").details = { "301": unit, "991": other };
+    refreshAllMapLabelsOnly();
+    return { linked: visibleCommunityPins.has("sz:301"), extra: visibleCommunityPins.has("sz:991"),
+      compound: visibleParcels().compounds.some(c => c.osmId === 50100) };
+  });
+  expect(result).toMatchObject({ linked: false, extra: true, compound: true });
 });
 
 test("离开小区后，迟到的小区查询不得覆盖当前选择", async ({ app: p }) => {

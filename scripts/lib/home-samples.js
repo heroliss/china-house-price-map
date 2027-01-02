@@ -7,6 +7,7 @@ const { szRentalZones } = require("../../src/municipal_math");
 const { listingDistrict } = require("./market-areas");
 const { noteSpread } = require("./price-notices");
 const { celineProject } = require("./home-offers");
+const { njQuote } = require("./nanjing-board");
 const { validKfangRent } = require("./kfang-rentals");
 const { validKfangUnit } = require("./kfang-sales");
 const UnitSites = require("../../src/unit_sites");
@@ -203,7 +204,7 @@ function summaryOf(clean, rental, split = true) {
     Object.assign(result, datesOf(clean));
     result.medianArea = tenth(median(clean.map(t => t.area).sort((a, b) => a - b)));
     const example = clean[Math.floor((clean.length - 1) / 2)];
-    for (const key of ["fang", "kfang", "agency"]) {
+    for (const key of ["fang", "kfang", "agency", "njBoard"]) {
       const count = clean.filter(t => t.source === key).length;
       if (count) result[key] = count;
       if (example.source === key) result.source = key;
@@ -672,7 +673,7 @@ const disputedSales = new Map([
   ["8_1024642210", { key: "南山|招商海琴花园", issue: "saleName", at: "2027-01-01" }],
 ]);
 
-function collectOffers({ code, offerNames = new Map(), checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
+function collectOffers({ code, offerNames = new Map(), checks, uses, guides, saleGuides, listings, apartments, catalogue, fang = [], njBoard = [], kfang = [], kfangRentals = [], anjuke = [], wuba = [], agencySales = [], agencyRentals = [], stationRows = [], stationSales = [],
   proofs = new Map(), leaseProofs = new Map(), excluded = new Set(), previous = new Map(),
   aliases = new Map(), combined = new Map(), skipSales = new Set(), skipRents = new Set() }) {
   const xfl = new Map(), rentals = new Map(), asks = new Map();
@@ -767,6 +768,19 @@ function collectOffers({ code, offerNames = new Map(), checks, uses, guides, sal
   for (const { key, item } of agencyAsks(agencySales, code, excluded, agencyRentals, stationSales)) {
     if (!asks.has(key)) asks.set(key, []);
     asks.get(key).push(item);
+  }
+  // 南京市监管平台这两类公示页只列挂牌。核过列表和详情后，
+  // 让原有的面积、日期、价格离散和跨来源去重规则处理同一房源。
+  for (const row of njBoard) {
+    const item = njQuote(row, code);
+    assert.ok(item, "南京挂牌的来源、用途、价格或日期不符");
+    reserve("njBoard/" + row.kind + "/" + item.id);
+    const key = keyFor(row.district, row.name, code);
+    rememberProject(offerNames, key, row.name);
+    if (excluded.has(key) || uses?.has(key)) continue;
+    const bucket = row.kind === "rent" ? rentals : asks;
+    if (!bucket.has(key)) bucket.set(key, []);
+    bucket.get(key).push(item);
   }
   addKfangSales(kfang, code, excluded, reserve, asks);
   const fangGroups = new Map(), uncertain = new Set(excluded), detached = new Set();

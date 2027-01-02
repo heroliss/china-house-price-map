@@ -51,6 +51,13 @@ svg.dragging .compLabelNode, .mapShell.isMoving .compLabelNode { pointer-events:
 [data-theme="dark"] .compLabelTxt { fill: #f1f7fb; stroke: rgba(9, 20, 30, 0.94); }
 .compLabelVal { fill: #075985; font-weight: 850; }
 [data-theme="dark"] .compLabelVal { fill: #7dd3fc; }
+.compLabelNode.selected { --tag-bg: #103649; --tag-ink: #fff; --tag-value: #8dffe1; }
+[data-theme="dark"] .compLabelNode.selected { --tag-bg: #e9fffa; --tag-ink: #0c3143; --tag-value: #006550; }
+.compLabelNode.selected .compLabelBg { fill: var(--tag-bg); fill-opacity: 1; stroke: var(--tag-ink); stroke-width: 1.3; }
+.compLabelNode.selected .compLabelTxt { fill: var(--tag-ink); stroke: none; font-size: 10.5px; font-weight: 750; }
+.compLabelNode.selected .compLabelVal { fill: var(--tag-value); font-size: 11px; }
+.selectedStem { stroke: var(--tag-bg); stroke-width: 2.2; pointer-events: none; }
+.selectedAnchor { fill: var(--tag-bg); stroke: var(--tag-ink); stroke-width: 1.6; pointer-events: none; }
 
 .microPoiNode { cursor: pointer; }
 svg.dragging .microPoiNode, .mapShell.isMoving .microPoiNode { pointer-events: none; }

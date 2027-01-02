@@ -81,12 +81,12 @@ function assertPublicFields(doc) {
     only(h.recent, "30 90");
     for (const slice of Object.values(h.recent || {})) only(slice, "ask rent one two three four");
     for (const view of offerViews(h)) {
-      const ask = "value count min max at since first last id medianArea fang kfang agency byStation source desktop example";
+      const ask = "value count min max at since first last id medianArea fang kfang njBoard agency byStation source desktop example";
       only(view.ask, "singleBand bands " + ask);
       for (const b of view.ask?.bands || []) only(b, "band " + ask);
       for (const q of [view.ask, ...(view.ask?.bands || [])]) only(q?.example, "area rooms amount date total");
       for (const q of [view.rent, ...leaseGroups(view)]) {
-        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang example first last" + (q === view.rent ? " largeOnly areas" : " areas low band bands"));
+        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang njBoard example first last" + (q === view.rent ? " largeOnly areas" : " areas low band bands"));
         if (q?.agency) assert.ok(Number.isInteger(q.byStation), "缺少地铁周边整租的来源条数");
         only(q?.areas, "count min median max");
         for (const x of [q?.example, q?.low]) only(x, "amount area rooms source id date gPage detailAt");
@@ -115,7 +115,7 @@ function offerReferences(h, code, now) {
         // Station results can include several different communities.
         if (x.source === "agency" && x.id.startsWith("subway/")) continue;
         if (x.source === "agency") refs.add("agency-rentals/" + code + "/" + x.id.split("/")[0]);
-        else refs.add((["fang", "kfang"].includes(x.source) ? x.source + "-zf/" + code : x.source) + "/" + x.id);
+        else refs.add((["fang", "kfang", "njBoard"].includes(x.source) ? x.source + "-zf/" + code : x.source) + "/" + x.id);
       }
     }
   }

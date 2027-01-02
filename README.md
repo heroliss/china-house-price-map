@@ -28,11 +28,13 @@
 | [明确标为合租的单间](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=room&evidence=layout) | 按每间月租比较。先看主卧、次卧和总室数，再核实房间面积、公共空间及附加费用 |
 | [买租同看](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=paired) · [各至少 3 条](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=resale&evidence=paired3) | 同一小区的成交或逐套出售挂牌，以及实标面积和日期的整租挂牌。可按整租单价排序，两组记录可能来自不同房源 |
 
-放大后，小区价格旁的“成交”“挂牌”“参考”表示该数值的来源。列表沿用地图标签的颜色，只有 1–2 条记录的标签带虚线框。一至四居按整套月租比较，合租按间计，“折算”表示用整租单价换算，“无日期”表示房源未标日期。空间不够时默认省略角标，“标注 → 小区依据”可改为常显或隐藏。
+放大后，小区价格旁的“成交”“挂牌”“参考”表示该数值的来源。列表沿用地图标签的颜色，只有 1–2 条记录的标签带虚线框。一至四居按整套月租比较，合租按间计，“折算”表示用整租单价换算，“无日期”表示房源未标日期。选中小地块时，标签会尽量移到附近空位并用短线指回地块。空间不够时默认省略角标，“标注 → 小区依据”可改为常显或隐藏。
 
 **同区相近名称**　比如[海印长城一期](https://heroliss.github.io/china-house-price-map/?region=深圳市%7C南山区&lng=113.931331&lat=22.517429&z=1420&osm=489130774)的详情会列出[未注明分期的海印长城](https://heroliss.github.io/china-house-price-map/?lookup=sz&district=南山&project=海印长城)。可以单独查原记录。未确认范围的价格不计入当前地块。
 
-**只看原租金**　选[同室数整租](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=two&evidence=layout&dated=1)，可以按面积段缩小范围。综合视图会优先使用有日期的报价。需要折算时，如果目标面积超过整组最大面积的两倍，或不足最小面积的一半，就只保留原报价。点「待核对」可查看。切到「挂牌折算」仍能比较按相同面积换算的金额。
+**只看原租金**　选[同室数整租](https://heroliss.github.io/china-house-price-map/?lng=113.9238&lat=22.4937&z=1050&metric=estRent&layout=two&evidence=layout&dated=1)，可以按面积段缩小范围。点选地块后，在「按挂牌户型看地图」中切换有整套报价的户型，保留地块和已选时段、面积段及最低条数。综合视图优先使用有日期的报价。
+
+**看懂折算**　需要折算时，如果目标面积超过整组最大面积的两倍，或不足最小面积的一半，就只保留原报价。点「待核对」可查看。切到「挂牌折算」仍能比较按相同面积换算的金额。
 
 在深圳二手价地图可按小区或街道查「2021 年二手住房参考价」，点小区查看当年的街道、表格序号和原页。官方历史参考在独立目录中展示，不影响现价、筛选或估算。
 

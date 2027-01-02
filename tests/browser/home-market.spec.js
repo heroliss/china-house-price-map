@@ -1,6 +1,6 @@
 /* globals wgs84ToGcj02Coord, offerDays, listedRent, currentDirectory, directoryRecord, parcelShown, visibleContentBounds, HomeMarket, marketBusy, cityShardCache, homeCenters, lastMicroPolySig, parcelDataVersion, osmLoading,
    osmSearchHits, marketCache, marketPending, cityShardLoading, directoryItems, visibleParcels,
-   renderedCompoundsByKey, housingSummary, selectedMicroCompound, activeSampleScope, marketOffline, rentLayout, homeComparisons,
+   renderedCompoundsByKey, housingSummary, selectedMicroCompound, activeSampleScope, activeRentalBand, leaseDays, marketOffline, rentLayout, homeComparisons,
    exportMapPng, pngCoverageKey, setCommuteMode, setCommuteAnchorLonLat, XMLSerializer, CanvasRenderingContext2D, comparedHomeRows, rentalOffer, monthlyQuote, publicMapUrl, previewViewportLink, osmCatalog, scoutBadge, scoutKind, document, getComputedStyle */
 const fs = require("node:fs");
 const { test, expect } = require("./fixture");
@@ -2198,7 +2198,21 @@ test("整租折算显示原房源，切换真实同室数月租或多条样本�
   await expect(p.locator(".homePrice").first()).toContainText("面积 65㎡");
   await expect(p.locator(".rentCash")).toHaveCount(0);
   await expect(basis).toContainText(`¥${x.amount.toLocaleString("zh-CN")}/月`);
+  const one = p.locator("#focusedCommunity [data-quote-layout=one]");
+  await expect(one).toContainText(`¥${x.amount.toLocaleString("zh-CN")}/月`);
+  expect(await one.getAttribute("aria-label")).toContain(`${x.area}㎡`);
+  await one.press("Enter");
+  await expect(one).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".homePrice").first()).toContainText(`${x.area}㎡ 整套报价`);
+  await expect(one).toBeFocused();
+  await expect(basis).toHaveCount(0);
+  expect(await p.evaluate(() => [rentLayout, selectedMicroCompound.osmId, activeSampleScope()]))
+    .toEqual(["one", single.ids[0], "auto"]);
+  await p.locator("[data-return-layout=two]").click();
+  await expect(p.locator(".homePrice .parcelPrice").first()).toHaveText("暂不折算");
+  await expect(one).toBeFocused();
   await ready(p, view(single, "two", "direct"));
+  await expect(p.locator(".leaseOptions")).toHaveCount(0);
   await expect(p.locator(".homePrice").first()).toContainText("面积差大");
   await expect(basis).toContainText(`原挂牌 · 1 室 ${x.area}㎡ · ¥${x.amount.toLocaleString("zh-CN")}/月`);
   await expect(p.locator(".homePrice").first()).toContainText("按 65㎡ 折算");
@@ -2208,4 +2222,48 @@ test("整租折算显示原房源，切换真实同室数月租或多条样本�
   await ready(p, view(several, "two", "direct"));
   await expect(basis).toHaveCount(0);
   await expect(p.locator(".homePrice").first()).toContainText("按 65㎡ 折算");
+});
+
+test("按挂牌户型切换月租时保留天数、面积与条数，分享和地图仍用同一地块", async ({ page: p }) => {
+  const { homes } = require("../../data/home-markets/sz.json");
+  await ready(p);
+  const view = await p.evaluate(homes => {
+    for (const h of homes) {
+      const m = HomeMarket.forWindow(h, 90, "rent");
+      for (const band of [1, 2, 3, 0, 4]) {
+        const rows = HomeMarket.layoutKeys.map(key => [key, HomeMarket.leaseFor(m, key, "layout", band)])
+          .filter(([, t]) => HomeMarket.hasDates(t));
+        // Keep the shared parcel visible when the minimum rises to three.
+        if (rows.length < 2 || rows[0][1].count < 3 || !rows.some(([, q]) => q.count < 3)) continue;
+        const [lng, lat] = wgs84ToGcj02Coord(h.center[0] / 1e5, h.center[1] / 1e5);
+        return { lng, lat, band, id: h.ids[0], rows, district: h.sk.split("|")[1] };
+      }
+    }
+  }, homes.filter(h => h.center && h.ids.length === 1 && Object.keys(h.layouts || {}).length > 1));
+  expect(view).toBeTruthy();
+  await p.setViewportSize({ width: 320, height: 640 });
+  const { lng, lat, district, id, band, rows } = view;
+  const [from, [to, quote]] = rows;
+  const path = `/?lng=${lng}&lat=${lat}&z=1830&region=深圳市%7C${district}区&osm=${id}` +
+    `&metric=estRent&layout=${from[0]}&evidence=layout&rentBand=${band}&dated=1&days=90`;
+  await ready(p, path);
+  const button = p.locator(`#focusedCommunity [data-quote-layout="${to}"]`);
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await p.locator(".leaseChoices button").evaluateAll(items => items.map(t => t.dataset.quoteLayout)))
+    .toEqual(rows.map(([key]) => key));
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".homePrice .parcelPrice").first()).toHaveText(`¥${quote.value.toLocaleString("zh-CN")}/月`);
+  await expect(button).toBeFocused();
+  await p.locator("#dossierShareBtn").click();
+  await expect(p).toHaveURL(new RegExp("layout=" + to));
+  expect(Object.fromEntries(new URL(p.url()).searchParams)).toMatchObject({
+    osm: String(id), layout: to, dated: "1", days: "90", evidence: "layout", rentBand: String(band),
+  });
+  await ready(p, path.replace("evidence=layout", "evidence=layout3"));
+  expect(await p.evaluate(() => [activeSampleScope(), activeRentalBand(), leaseDays, rentLayout]))
+    .toEqual(["layout3", band, 90, from[0]]);
+  const choices = rows.filter(([, q]) => q.count >= 3).map(([key]) => key);
+  expect(await p.locator(".leaseChoices button").evaluateAll(items => items.map(t => t.dataset.quoteLayout)))
+    .toEqual(choices.some(key => key !== from[0]) ? choices : []);
 });

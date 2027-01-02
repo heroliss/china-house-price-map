@@ -216,7 +216,7 @@ function bookEvidence(row, full = true) {
       (x.total ? " · " + fmt(x.total) + " 万元" : "") + " · " + x.date + " " + askDateBasis(g));
     items.push({ key: "ask", group: g, caption: "出售挂牌", unit: "元/㎡", count: "套",
       channel: askSources(g), when: salePeriod(g), first: g.first, last: g.last, url: askLink(h),
-      example: sample, exampleName: askExampleLabel(g), note: proof ? UnitSites.describe(proof) : h.offerName || "",
+      example: sample, exampleName: askExampleLabel(g), note: proof ? UnitSites.describe(proof) : offerNote(h, g),
       more: proof ? [proof.url] : g.source === "kfang" ? [askDetailLink(h)] : [] });
   }
   if (include("rent")) {
@@ -230,7 +230,7 @@ function bookEvidence(row, full = true) {
         unit: g === group ? "元/㎡·月" : "元/月", count: "套", channel: leaseSources(g),
         when: leaseDateLabel(g), first: g.first, last: g.last, url: leaseLink(h, x), exampleName: leaseBrand(x),
         example: x.rooms + " 室" + (x.area ? " · " + x.area + "㎡" : "") + " · " + fmt(x.amount) + " 元/月" +
-          (x.date ? " · " + x.date + " " + HomeMarket.dateBasis(x) : ""), note: h.offerName || "" });
+          (x.date ? " · " + x.date + " " + HomeMarket.dateBasis(x) : ""), note: offerNote(h, g) });
     }
   }
   if (include("signed")) {

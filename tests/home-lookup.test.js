@@ -152,6 +152,49 @@ test("无日期整租和有日期整套月租分开，回溯时段复用逐套�
   assert.deepEqual(collect(data), []);
 });
 
+test("新增整租标题需独立原名印证，且不应遮掉已核实的签约或成交", () => {
+  const data = source();
+  data.register.clear();
+  data.offerNames.set(key, name);
+  const one = { value: 4900, count: 1, istay: 1, first: "2026-12-25", last: "2026-12-25", at: "2026-12-31" };
+  data.offers.set(key, { layouts: { one } });
+  assert.deepEqual(collect(data), []);
+  data.centanet.set(key, sale);
+  assert.deepEqual(collect(data), [{ ...home, centanet: sale, layouts: { one } }]);
+  data.centanet.clear();
+  data.records.clear();
+  const signed = [{ name }];
+  data.agency.set(key, { ijRents: signed });
+  assert.deepEqual(collect(data), [{ sk, name, ijRents: signed, layouts: { one } }]);
+  data.checks.set(key, { ijRent: "2027-01-01" });
+  assert.deepEqual(collect(data), []);
+  data.checks.clear();
+  data.agency.set(key, { ijRents: [{ name: "小河花园1期" }] });
+  assert.deepEqual(collect(data), []);
+  data.agency.set(key, { ijRents: signed });
+  data.offers.set("宝安|" + normalizeCommName(name), { layouts: { one } });
+  assert.deepEqual(collect(data), []);
+});
+
+test("新整租不遮掉已独立核实的同名整租，未标日期或暂缓的租金不能互证", () => {
+  const data = source();
+  data.register.clear();
+  data.records.clear();
+  data.offerNames.set(key, name);
+  const four = { value: 15000, count: 1, istay: 1, first: "2026-12-29", last: "2026-12-29", at: "2027-01-02" };
+  const rent = { value: 133.9, count: 3, istay: 1, anjuke: 2, first: "2026-12-12", last: four.last, at: four.at };
+  const offer = { rent, layouts: { four } };
+  data.offers.set(key, offer);
+  assert.deepEqual(collect(data), [{ sk, name, ...offer }]);
+  data.checks.set(key, { rent: "2027-01-02" });
+  assert.deepEqual(collect(data), []);
+  data.checks.clear();
+  data.offers.set(key, { ...offer, rent: { value: 90, count: 1, istay: 0 } });
+  assert.deepEqual(collect(data), []);
+  data.offers.set(key, { ...offer, rent: { ...rent, anjuke: 0, istay: 2, celine: 1 } });
+  assert.deepEqual(collect(data), []);
+});
+
 test("仅对明确的价格离散提示按类别暂缓，独立成交可留，跨区同名和地址争议仍整项排除", () => {
   const at = "2027-01-01";
   for (const reason of ["ask", "rent", "ijSale", "ijRent", "centanet", "contract"]) {

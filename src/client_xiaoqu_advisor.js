@@ -15,6 +15,7 @@ function refreshSelectedParcel() {
   // close the source the reader just opened or reopen one they closed.
   latest.openPanels = previous.openPanels;
   latest.signedLayout = previous.signedLayout;
+  latest.leaseSwitch = previous.leaseSwitch;
   selectedMicroCompound = latest;
   const matched = latest.matchedItem;
   if (previous.directoryHint === latest.directoryHint && previous.priceNotice === latest.priceNotice &&
@@ -55,10 +56,19 @@ function renderFocusedCommunity(r) {
   const quote = !detail?.isXf && r.rentGuide?.matches?.find(row =>
     row[1] === (comp?.name || detail?.name) && (!detail?.name || row[1] === detail.name));
   const living = livingPanelState(mount.querySelector(".livingBox"));
+  // 板块分片可能在切换户型后再重绘一次。只恢复本小区原本就
+  // 持有的键盘焦点，切换选择或离开卡片时不抢焦点。
+  const active = document.activeElement;
+  const refocus = comp && mount.contains(active) && active.closest(".leaseOptions")?.dataset.parcel === comp.key &&
+    (active.dataset.quoteLayout || active.dataset.returnLayout);
   const previous = mount.querySelector(".nearHomes");
   mount.innerHTML = (html && !loadingCommunityId ? homeCompareActions(r) : "") +
     html + provenance + rentReferenceHtml(quote) + source;
   if (comp) {
+    connectLeaseOptions(mount, comp);
+    if (refocus && HomeMarket.layoutKeys.includes(refocus)) {
+      mount.querySelector(`[data-quote-layout="${refocus}"],[data-return-layout="${refocus}"]`)?.focus({ preventScroll: true });
+    }
     const panels = comp.openPanels ??= new Map();
     for (const el of mount.querySelectorAll("details[data-market-panel]")) {
       const key = el.dataset.marketPanel;
@@ -130,6 +140,7 @@ function onTapResidentialCompound(compKey, { signed = false, history = false, si
     return;
   }
   comp.openPanels = new Map();
+  comp.leaseSwitch = null;
   comp.signedLayout = signedLayout;
   if (signed) comp.openPanels.set("signed", true);
   if (history) comp.openPanels.set(rentMap() ? "rent" : "resale", true);
@@ -317,6 +328,61 @@ document.querySelector(".sideScroll").addEventListener("click", event => {
   if (window.innerWidth <= 900) mapShell.scrollIntoView({ block: "start" });
 });
 
+// 只列当前筛选下会直接显示整套报价的户型。缺面积的报价可以看
+// 同室数月租，但不能进入面积段。用户明确选了折算时不改取价方式。
+function listedLayouts(comp) {
+  const market = comp?.market, scope = activeSampleScope();
+  if (!rentMap() || roomMap() || !market?.layouts ||
+      !["auto", "layout", "layout3"].includes(scope)) return [];
+  const list = [];
+  for (const key of HomeMarket.layoutKeys) {
+    const q = HomeMarket.leaseFor(market, key, scope, activeRentalBand());
+    if (!q || q === market.rent || (scope === "layout3" && q.count < 3) ||
+        (datedFilter() && !HomeMarket.hasDates(q))) continue;
+    list.push({ key, q });
+  }
+  return list;
+}
+
+function leaseOptions(comp) {
+  const list = listedLayouts(comp);
+  const previous = comp?.leaseSwitch?.to === rentLayout && comp.leaseSwitch.from;
+  const back = previous && !list.some(t => t.key === previous) && activeSampleScope() === "auto";
+  if (!list.length || (!back && !list.some(t => t.key !== rentLayout))) return "";
+  const title = back ? `<button type="button" class="linkBtn" data-return-layout="${previous}">返回${RENT_LAYOUTS[previous].short}</button>` :
+    `<span>${list.some(t => t.q.count > 1) ? "月租中位数" : "整套月租"}</span>`;
+  const buttons = list.map(({ key, q }) => {
+    const label = RENT_LAYOUTS[key].short;
+    const dated = HomeMarket.hasDates(q);
+    const price = "¥" + fmt(q.value);
+    const caption = `${label} · ${q.count} 条${dated ? "" : " · 无日期"}`;
+    const text = `切换地图到${label}整租，${q.count} 条，${q.count > 1 ? "月租中位数" : "月租"}${price}，${leaseAreaSummary(q)}，${leaseDateLabel(q)}`;
+    return `<button type="button" aria-pressed="${key === rentLayout}" data-quote-layout="${key}"
+      title="${escapeHtml(text)}" aria-label="${escapeHtml(text)}">
+      <span>${caption}</span><b>${price}<small>/月</small></b></button>`;
+  }).join("");
+  return `<div class="leaseOptions" data-parcel="${escapeHtml(comp.key)}"><div class="leaseOptionHead"><strong>按挂牌户型看地图</strong>${title}</div>
+    <div role="group" aria-label="切换整租户型" class="leaseChoices" data-count="${list.length}">${buttons}</div></div>`;
+}
+
+function connectLeaseOptions(mount, comp) {
+  const panel = mount.querySelector(".leaseOptions");
+  if (!panel) return;
+  panel.onclick = e => {
+    const btn = e.target.closest("[data-quote-layout],[data-return-layout]");
+    if (!btn || !panel.isConnected || selectedMicroCompound?.key !== comp.key) return;
+    const next = btn.dataset.quoteLayout || btn.dataset.returnLayout;
+    if (next === rentLayout) return;
+    if (btn.dataset.quoteLayout && !listedLayouts(comp).some(t => t.key === next)) return;
+    const from = comp.leaseSwitch?.to === rentLayout ? comp.leaseSwitch.from : rentLayout;
+    comp.leaseSwitch = next === from ? null : { from, to: next };
+    setRentLayout(next);
+    const active = document.querySelector("#focusedCommunity .leaseChoices [aria-pressed=true]");
+    const focus = active || document.querySelector("#focusedCommunity [data-quote-layout]");
+    if (focus && selectedMicroCompound?.key === comp.key) focus.focus({ preventScroll: true });
+  };
+}
+
 function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, report = "" }) {
   const m = comp?.market;
   const isLease = rentMap(), offer = isLease && rentalOffer(m);
@@ -340,6 +406,10 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
       if (!exact) original = singleLeaseBasis(offer);
       const remote = !exact && HomeMarket.remoteLeaseArea(offer, layout.eqSqm);
       note = `${type} ${n} 条 · ${basis} · ${leaseDateLabel(offer)}${n < 3 ? " · 样本少" : ""}`;
+      if (exact && !roomMap()) {
+        const known = HomeMarket.layoutAreas(offer)?.count || 0;
+        if (known < n) note += known ? ` · ${n - known} 条未标面积` : " · 面积未标";
+      }
       if (remote) note += " · 面积差大，样本 " + areaRangeText(remote);
     } else if (homeRentEstimate(m)) {
       note = `${layout.short} · ${layout.eqSqm}㎡ · 估算 · ${rentEstimateBasis(m.rentEstimate)}`;
@@ -359,6 +429,7 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
     <b class="parcelPrice">${display}</b>
     <div class="metricBasis">${escapeHtml(note || "").replace(/\b\d{4}-\d\d-\d\d\b/g, d => "<time>" + d + "</time>")}${!isLease && report || ""}</div>
     ${original ? `<div class="singleLeaseBasis">${escapeHtml(original)}</div>` : ""}
+    ${isLease && comp ? leaseOptions(comp) : ""}
     ${isLease && price && (!m?.[comp?.priceSource] || !comp) ?
       '<div class="metricBasis">二手 ' + (comp && !comp.isMatched ? "≈ " : "") + fmt(price) + " 元/㎡ · " + escapeHtml(label) + "</div>" : ""}
   </div>`;

@@ -214,7 +214,6 @@ function refreshAllMapLabelsOnly() {
   const sharedPlacedBoxes = reservedMapBoxes();
   const metro = prepareMetroNetwork(sharedPlacedBoxes);
   renderEstateMarkers(sharedPlacedBoxes);
-  if (typeof renderCommunityPins === "function") renderCommunityPins(sharedPlacedBoxes);
   renderContextView();
   renderLineView();
   renderMicroFootprintsAndPois(sharedPlacedBoxes);

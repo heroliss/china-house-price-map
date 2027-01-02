@@ -109,11 +109,19 @@ function lookupRows(city, data, { districts, footprints }) {
     // Some titles contain free text. A broker aggregate can also repeat a
     // transcription error across several updates. Require the exact name
     // independently in the project register, a dated offer or a signed page.
-    if (city === "深圳" && !channels.contract && !channels.centanet && !extras.ask &&
-        (!extras.rent || extras.rent.celine || extras.rent.istay) &&
-        !data.register.has(district + "|" + name)) continue;
-    if ([extras.rent, ...Object.values(extras.layouts || {})].some(g => g?.istay) && !extras.ask && !channels.ijSale && !channels.contract &&
-        !data.register.has(district + "|" + name)) continue;
+    // Only channels that survived the source, district, literal name and
+    // price checks above can corroborate a title. A new listing must not
+    // remove a pre-existing, independently named signed lease or sale.
+    // A separately verified rental on an independent portal may already
+    // be in the directory. Only consider retained, dated whole-home facts.
+    const lease = extras.rent;
+    const corroborated = extras.ask || channels.contract || channels.centanet ||
+      channels.ijSale || channels.ijRents?.length || data.register.has(district + "|" + name) ||
+      lease?.anjuke || lease?.agency || lease?.fang || lease?.wuba;
+    if (!corroborated) {
+      if (city === "深圳" && (!extras.rent || extras.rent.celine)) continue;
+      if ([extras.rent, ...Object.values(extras.layouts || {})].some(g => g?.istay)) continue;
+    }
     const verified = Object.fromEntries(Object.entries(channels).filter(([, value]) => value));
     homes.push({ sk: city + "|" + district, name, ...verified, ...extras, ...(held ? { held } : {}) });
   }

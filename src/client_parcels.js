@@ -103,6 +103,16 @@ function renderCommunityPins(sharedBoxes = null) {
     }
   }
 
+  // 平台定位点没有独立的租金依据。相同房源已有可见轮廓时让地块
+  // 统一决定读数和来源，避免打开详情后又换成用平台价推算的月租。
+  if (showPassivePins && candMap.size) {
+    for (const home of renderedCompoundsByKey.values()) {
+      const item = home.matchedItem || home.fangQuote;
+      const pt = home.cPt;
+      if (!item || !pt || pt.x < vb.minX || pt.x > vb.maxX || pt.y < vb.minY || pt.y > vb.maxY) continue;
+      candMap.delete(communityKey(item));
+    }
+  }
   const candidates = !scopeAllowsPins() ? [] : [...candMap.values()].sort((a, b) => b.priority - a.priority);
   for (const pin of candidates) {
     pin.dist = (pin.distId && placeById.get(pin.distId)) || containingRegion(pin.pt.x, pin.pt.y) || nearestRegionAtContentPt(pin.pt.x, pin.pt.y);
@@ -159,8 +169,62 @@ function renderCommunityPins(sharedBoxes = null) {
   communityPinLayer.innerHTML = htmlParts.join("");
 }
 
+// 留出选中地块的落点，优先保留周边站点。仅在完全无处放置时，
+// 本次绘制暂让最少的地铁圆点避开选中标签，保留线路、设施和距离判断。
+function selectedParcelTag(c, value, badge, placed, pad) {
+  const { title, amount } = value;
+  const s = getLabelSMul("commParcel", { spanPx: 54, isMatched: true });
+  const x = state.x + c.cPt.x * state.scale, y = state.y + c.cPt.y * state.scale;
+  const rect = (dx, dy, w, h, p = 0) => ({
+    minX: x + (dx - w / 2) * s - p, maxX: x + (dx + w / 2) * s + p,
+    minY: y + (dy - h / 2) * s - p, maxY: y + (dy + h / 2) * s + p,
+  });
+  const anchor = rect(0, 0, 8, 8);
+  if (placed.some(b => !b.metroDot && intersects(anchor, b))) return "";
+  const added = badge ? badge.width + 3 : 0;
+  const titleWidth = title ? Math.ceil(measureSvgTextPx(title, 10.5, 750)) : 0;
+  const priceWidth = amount ? Math.ceil(measureSvgTextPx(amount, 11, 850)) + added : 0;
+  const two = title && amount;
+  let best;
+  search: for (const stacked of two ? [true, false] : [false]) {
+    const w = 14 + (stacked ? Math.max(titleWidth, priceWidth) : titleWidth + priceWidth + (two ? 4 : 0));
+    const h = stacked ? 34 : 20;
+    const shift = Math.max(0, w / 2 - 9);
+    for (const gap of [12, 24, 36]) {
+      for (const [u, v] of [[0, -1], [0, 1], [1, 0], [-1, 0]]) {
+        const offsets = v ? [0, -shift * .55, shift * .55, -shift, shift] : [0, 8, -8];
+        const stem = rect(u * gap / 2, v * gap / 2, u ? gap : 4, v ? gap : 4);
+        for (const offset of offsets) {
+          const dx = u ? (gap + w / 2) * u : offset;
+          const dy = v ? (gap + h / 2) * v : offset;
+          const box = rect(dx, dy, w, h, pad);
+          const hits = placed.filter(b => intersects(b, box) || intersects(b, stem) || intersects(b, anchor));
+          if (hits.some(b => !b.metroDot) || (best && hits.length >= best.hits.length)) continue;
+          best = { w, h, dx, dy, tx: u * gap, ty: v * gap, stacked, hits, box, stem };
+          if (!hits.length) break search;
+        }
+      }
+    }
+  }
+  if (!best) return "";
+  const { w, h, dx, dy, tx, ty, stacked, hits, box, stem } = best;
+  for (const b of hits) b.covered = true;
+  placed.push(box, stem, anchor);
+  const line = stacked ? 7 : 0;
+  const labelX = stacked || !two ? 0 : -(priceWidth + 4) / 2;
+  const valueX = stacked || !two ? 0 : (titleWidth + 4) / 2;
+  const name = title ? `<text class="compLabelTxt" x="${labelX}" y="${3.6 - line}" text-anchor="middle">${escapeHtml(title)}</text>` : "";
+  const text = amount ? `<text x="${valueX + added / 2}" y="${3.6 + line}" text-anchor="middle" class="compLabelVal">${escapeHtml(amount)}</text>` : "";
+  return `<g class="compLabelNode selected" data-compkey="${escapeHtml(c.key)}" transform="translate(${c.cPt.x} ${c.cPt.y}) scale(${s / state.scale})">
+    <path class="selectedStem" d="M0 0L${tx} ${ty}"/><circle class="selectedAnchor" r="3.2"/>
+    <g class="selectedCard" transform="translate(${dx} ${dy})">
+      <rect class="compLabelBg" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="5.5"/>
+      ${name}${originMarkup(badge, valueX - priceWidth / 2, line)}${text}
+    </g></g>`;
+}
+
 // Render OSM Residential Compound Polygons (#microFootprintLayer), On-Parcel Labels (#compoundLabelLayer) & Living Amenities (#microPoiLayer)
-function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
+function renderCompoundParcelLabels(vb, placedBoxes, budgetFactor) {
   if (!compoundLabelLayer) return;
   const minLblScale = osmThreshold();
   if (!labelsVisible || !fineModeEnabled || state.scale < minLblScale || !renderedCompoundsByKey.size || (typeof isLabelCatVisible === "function" && !isLabelCatVisible("comm"))) {
@@ -168,10 +232,11 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     return;
   }
 
+  // 只在同一区县避让同名定位点。别区的同名小区可以单独显示。
   const pinNormSet = new Set();
   for (const pin of renderedCommPinsByKey.values()) {
     const nm = normalizeCommName(pin.name);
-    if (nm) pinNormSet.add(nm);
+    if (nm && pin.dist?.id) pinNormSet.add(pin.dist.id + "|" + nm);
   }
   const pxScale = (typeof viewMetrics === "function" ? (viewMetrics().scale || 1) : 1) * state.scale;
   const cands = [];
@@ -179,12 +244,13 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     if (!parcelShown(c) || !c.cPt || c.cPt.x < vb.minX || c.cPt.x > vb.maxX || c.cPt.y < vb.minY || c.cPt.y > vb.maxY) continue;
     if (distanceRules.size && !distanceMatches(c)) continue;
     const norm = c._norm || (c._norm = normalizeCommName(c.name));
-    if (norm && pinNormSet.has(norm)) continue;
+    if (norm && pinNormSet.has(c.dist?.id + "|" + norm) && c.key !== selectedMicroCompound?.key) continue;
     const sp = c.projSpan || { w: 0, h: 0 };
     const spanPx = Math.max(sp.w, sp.h) * pxScale;
     const minSpanPx = state.scale >= 420 ? 17 : 12;
-    if (spanPx < (homeIsSample(c) ? minSpanPx * 0.6 : minSpanPx)) continue;
-    cands.push({ c, spanPx, score: (homeIsSample(c) ? 1e6 : 0) + sp.w * sp.h * 1e4 });
+    const selected = c.key === selectedMicroCompound?.key;
+    if (!selected && spanPx < (homeIsSample(c) ? minSpanPx * 0.6 : minSpanPx)) continue;
+    cands.push({ c, spanPx, selected, score: selected ? Infinity : (homeIsSample(c) ? 1e6 : 0) + sp.w * sp.h * 1e4 });
   }
   if (!cands.length) {
     if (compoundLabelLayer.innerHTML) compoundLabelLayer.innerHTML = "";
@@ -194,7 +260,7 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
   const maxLabels = Math.round((state.scale >= 700 ? 36 : state.scale >= 350 ? 28 : 18) * (budgetFactor || 1));
   const pad = typeof getLabelCollisionPad === "function" ? getLabelCollisionPad(2.2) : 2.2;
   const parts = [];
-  const usedNorms = new Set(pinNormSet);
+  const usedNorms = new Set();
 
   // Reserve the normal single-line placements first. In narrow gaps a
   // second pass can still show the name and the full value on two lines.
@@ -203,17 +269,27 @@ function renderCompoundParcelLabels(vb, inv, placedBoxes, budgetFactor) {
     const stacked = i >= cands.length;
     const candidate = stacked ? deferred[i - cands.length] : cands[i];
     const { c, spanPx } = candidate;
-    const norm = c._norm;
+    const norm = c._norm && c.dist?.id + "|" + c._norm;
     if (norm && usedNorms.has(norm)) continue;
     const cleanN = formatSmartBadgeName(c.name, 26, c.dist?.city || "");
     if (!cleanN) continue;
     const value = parcelText(c.unitPrice, c.dist, !homeIsSample(c), c.yieldHint, c.market);
-    const ref = !homeHasPrice(c) && !timelineActive && (c.market?.usage?.kind || c.market?.program?.kind || (c.market?.village && "村租参考"));
+    const ref = !homeHasPrice(c) && !timelineActive &&
+      (c.market?.usage?.kind || c.market?.program?.kind || (c.market?.village && "村租参考") ||
+        (candidate.selected && heldRentalArea(c.market) && "面积差异大 · 未折算"));
     const valStr = ref || (homeIsRegional(c) && value ? "区域 " + value : value);
     const partsForBadge = labelParts(cleanN, valStr);
     const fullTxt = partsForBadge.text;
     if (!fullTxt) continue;
-    let badge = priceBadge(partsForBadge, c);
+    let badge = ref ? null : priceBadge(partsForBadge, c);
+    if (candidate.selected && !stacked) {
+      const focus = selectedParcelTag(c, partsForBadge, badge, placedBoxes, pad);
+      if (focus) {
+        parts.push(focus);
+        if (norm) usedNorms.add(norm);
+        continue;
+      }
+    }
     let added = badge?.width || 0;
     const { title, amount } = partsForBadge;
     const width = text => Math.ceil(measureSvgTextPx(text, 10, 780) + 10);
@@ -283,7 +359,7 @@ function parcelDataVersion(distVer = parcelDistrictVersion()) {
   return `${marketVersion}:${sampleViewKey()}:${activeSaleBand()}:${offerDays()}:${microDataVersion}:${fangNormVersion}:${Boolean(streetPlatesCache)}:${distVer}`;
 }
 
-function renderMicroFootprintsAndPois(sharedBoxes = null) {
+function prepareResidentialParcels() {
   if (!microFootprintLayer || !microPoiLayer) return;
   const minCompScale = osmThreshold();
 
@@ -301,8 +377,6 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
   }
 
   const vb = visibleContentBounds();
-  const inv = 1 / state.scale;
-  const budgetFactor = getEffectiveLabelBudgetFactor();
   const distVer = parcelDistrictVersion();
   const polySig = parcelDataVersion(distVer);
   const polyCacheHit = Boolean(
@@ -411,18 +485,18 @@ function renderMicroFootprintsAndPois(sharedBoxes = null) {
     if (typeof applyMicroLayerFilterDimming === "function") applyMicroLayerFilterDimming();
   }
 
+  return vb;
+}
+
+function renderMicroFootprintsAndPois(placedPoiBoxes) {
+  const vb = prepareResidentialParcels();
+  renderCommunityPins(placedPoiBoxes);
+  if (!vb) return;
   refreshCompoundPaint();
-  // POIs and parcel labels share the same collision registry.
   renderedPoisByKey.clear();
-  const placedPoiBoxes = Array.isArray(sharedBoxes) ? sharedBoxes : [];
-  if (!Array.isArray(sharedBoxes)) {
-    for (const pin of renderedCommPinsByKey.values()) {
-      const sx = state.x + pin.pt.x * state.scale, sy = state.y + pin.pt.y * state.scale;
-      placedPoiBoxes.push({ minX: sx - 58, maxX: sx + 58, minY: sy - 25, maxY: sy + 6 });
-    }
-  }
+  const budgetFactor = getEffectiveLabelBudgetFactor();
   // A selected category leads the label queue. In the overview homes have priority.
-  const placePrices = () => renderCompoundParcelLabels(vb, inv, placedPoiBoxes, budgetFactor);
+  const placePrices = () => renderCompoundParcelLabels(vb, placedPoiBoxes, budgetFactor);
   if (scoutGroup === "all") placePrices();
   renderScoutMarkers(vb, placedPoiBoxes, budgetFactor, scoutGroup === "all" ? null : placePrices);
 }

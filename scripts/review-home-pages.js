@@ -16,6 +16,7 @@ const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, ap
 const { wubaOffer } = require("./lib/wuba-rentals");
 const { wubaTrend } = require("./lib/wuba-trend");
 const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
+const { njCards, njDetail } = require("./lib/nanjing-board");
 const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
 const { kfangRentProject, kfangRentCards, kfangRentDetail } = require("./lib/kfang-rentals");
 const { listingCode, wubaCity, wubaLink, kfangSaleLink, kfangRentLink } = require("../src/market_math");
@@ -101,6 +102,21 @@ function reviewPages(rows, readPage, prices) {
       continue;
     }
     assert.ok(field(name) && field(district), "行政区或小区名称无效");
+    if (url.startsWith("https://njzl.njfcj.gov.cn/")) {
+      const { page, listAt } = row;
+      const source = /^https:\/\/njzl\.njfcj\.gov\.cn\/(stock|rent)\/show\/([1-9]\d{5,8})$/.exec(url);
+      assert.ok(code === "nanjing" && source && Number.isInteger(page) && page > 0 && page <= 100 &&
+        row.date === undefined && Date.parse(listAt) <= Date.parse(at), "南京住宅的链接、页码或观察时间无效");
+      const [, kind, id] = source;
+      const card = njCards(readPage(`nj-${kind}-list-${page}.html`), kind, page)?.find(t => t.id === id);
+      assert.ok(card && card.name === name && card.district === district, "南京挂牌列表与项目不符");
+      const unit = njDetail(readPage(`nj-${kind}-${id}.html`), card, observedDate(listAt), observedDate(at));
+      assert.ok(unit, "南京挂牌的权属标记、日期、用途、面积或价格不符");
+      const file = "nanjing-board/nanjing.json";
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(unit);
+      continue;
+    }
     if (url.startsWith("https://m.kfang.com/")) {
       const id = /\/([1-9]\d{5,9})\.html$/.exec(url)?.[1];
       const item = { source: "kfang", id };
