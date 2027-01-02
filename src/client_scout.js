@@ -108,8 +108,11 @@ function syncScoutVisibility() {
   syncScoutQuick();
   scoutToggle.classList.toggle("filtered", !on && scoutGroup !== "all" && scoutGroup !== "none");
   if (!scoutPanel.hidden || !featureInfo.hidden) {
-    const { width, height: mapHeight } = viewMetrics().rect;
-    const height = Math.max(100, mapHeight - (width > 602 && mapHeight >= 460 ? 180 : 68));
+    const { height: mapHeight } = viewMetrics().rect;
+    const phone = window.matchMedia("(max-width: 602px)").matches;
+    // 手机为署名单独留一行。桌面底部的图例即使在窄地图中也会占高。
+    const clearance = phone ? 83 : innerHeight > 540 ? 180 : 68;
+    const height = Math.max(100, mapHeight - clearance);
     scoutAnchor.style.setProperty("--scout-height", height + "px");
     scoutAnchor.classList.toggle("compactScout", height < 378);
     scoutAnchor.classList.toggle("shortScout", height < 180);
@@ -136,7 +139,8 @@ function placeFeatureCard(pt, vb) {
   featureInfo.classList.toggle("below", below);
   featureInfo.classList.toggle("above", compact && !below);
   featureInfo.style.setProperty("--feature-map-h", height + "px");
-  featureInfo.style.setProperty("--feature-max", Math.max(103, below ? height - y - 32 : y - 82) + "px");
+  const footer = window.matchMedia("(max-width: 602px)").matches ? 54 : 32;
+  featureInfo.style.setProperty("--feature-max", Math.max(103, below ? height - y - footer : y - 82) + "px");
 }
 
 function setCoverage(visible) {

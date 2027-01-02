@@ -107,6 +107,78 @@ test("南京权属核验房源的出售和整租都按挂牌日筛选，示例�
   }
 });
 
+test("上海公示以委托期独立查询，未标挂牌日，切换城市、日期和过期分享不套用其他样本", async ({ page: p }) => {
+  const { shanghaiOffers } = require("../../scripts/lib/home-samples");
+  const sample = { district: "杨浦", name: "委托示例花园", id: "10000000001111", rooms: 2,
+    agency: "经纪机构", street: "示例街道", amount: 6000, area: 72.5,
+    at: "2027-01-02", listed: "2027-01-02", start: "2026-12-30", end: "2027-03-01" };
+  const { group } = [...shanghaiOffers("sh", [sample], new Set()).values()][0];
+  const original = require("../../data/home-lookup/sh.json");
+  const homes = [{ name: sample.name, sk: "上海|杨浦", ...group }];
+  await p.route("**/data/home-lookup/sh.json*", route => route.fulfill({ json: { ...original, homes } }));
+  await p.setViewportSize({ width: 320, height: 640 });
+  const prefix = "lookup=sh&district=杨浦&project=委托示例花园&kind=rent&rooms=2&band=1";
+  await results(p, prefix + "&mandate=1");
+  await expect(p.locator("#lookupDays")).toHaveValue("mandate");
+  const card = p.locator("#homeLookup .bookCard").first();
+  await expect(card).toContainText("6,000 元/月");
+  await expect(card).toContainText("未标挂牌日");
+  await expect(card).toContainText("委托期 2026-12-30 至 2027-03-01");
+  await expect(card.locator("a").first()).toHaveAttribute("href", /zfzl\.fgj\.sh\.gov\.cn\/information\/housePropertyInfo\.html\?flag=0&houseid=10000000001111$/);
+  expect(await p.evaluate(() => {
+    const row = book.hits[book.focus];
+    return [row.both, bookMapUrl(row), bookLinks(row).includes("mandate=1"), bookDialog.scrollWidth <= bookDialog.clientWidth];
+  })).toEqual([false, "", true, true]);
+  await p.keyboard.press("Escape");
+  const rows = await csvRows(p);
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toContain("未标挂牌日");
+  expect(rows[1]).toContain("经纪机构 · 委托期");
+  expect(rows[1]).toContain("mandate=1");
+  for (const days of ["30", "90", "undated", ""]) {
+    await p.selectOption("#lookupDays", days);
+    await expect(p.locator(".bookRow")).toHaveCount(0);
+  }
+  await p.locator("#lookupHelp [data-book-mandate]").click();
+  await expect(p.locator(".bookRow")).toHaveCount(1);
+  await p.selectOption("#lookupCity", "sz");
+  await waitForCity(p);
+  await expect(p.locator("#lookupDays")).toHaveValue("");
+  await expect(p.locator('#lookupDays option[value="mandate"]')).toHaveCount(0);
+  await results(p, prefix + "&mandate=1&days=90");
+  await expect(p.locator(".lookupWarn")).toContainText("已变动");
+  await expect(p.locator(".bookRow")).toHaveCount(0);
+});
+
+test("同一小区的平台整租和公示可分别查证，公示原价不替换地图上的平台报价", async ({ page: p }) => {
+  const { shanghaiOffers, collectOffers } = require("../../scripts/lib/home-samples");
+  const { includeShanghai } = require("../../scripts/lib/shanghai-board");
+  const name = "委托双源花园", district = "闵行";
+  const { group } = [...shanghaiOffers("sh", [{ name, district, id: "10000000001112", rooms: 2,
+    agency: "代理经租", street: "示例街道", amount: 5600, area: 76,
+    at: "2027-01-02", listed: "2027-01-01", start: "2026-12-01", end: "2027-03-01" }], new Set()).values()][0];
+  const offers = collectOffers({ code: "sh", listings: [], apartments: [], anjuke: [
+    { code: "sh", district, name, zone: "莘庄", id: "4861100011111123", detail: true, at: "2027-01-01T06:00:00Z",
+      rooms: 2, area: 76, amount: 5200, whole: true, date: "2026-12-22" },
+  ] });
+  const original = require("../../data/home-lookup/sh.json");
+  const home = { sk: "上海|闵行", name, ...includeShanghai([...offers.values()][0], { name, group }, name) };
+  await p.route("**/data/home-lookup/sh.json*", route => route.fulfill({ json: { ...original, homes: [home] } }));
+  await results(p, "lookup=sh&district=闵行&project=委托双源花园&kind=rent&rooms=2");
+  const card = p.locator("#lookupDetail .bookCard").first();
+  await expect(card).toContainText("5,200 元/月");
+  await expect(card).not.toContainText("5,600");
+  await p.locator("#lookupDetail a[data-other-home]").click();
+  await expect(p.locator("#lookupDays")).toHaveValue("mandate");
+  await p.selectOption("#lookupRooms", "2");
+  await expect(card).toContainText("5,600 元/月");
+  await expect(card).not.toContainText("5,200");
+  await expect(card).toContainText("代理经租");
+  await p.selectOption("#lookupDays", "30");
+  await expect(card).toContainText("5,200 元/月");
+  await expect(p.locator("#lookupDetail a[data-other-home]")).toHaveCount(0);
+});
+
 test("总名旧链接只召回已逐套核实的整租，不给相邻别墅或买卖查询加别名", async ({ page: p }) => {
   const { collectOffers } = require("../../scripts/lib/home-samples");
   const { rentals } = require("../../src/unit_sites");
@@ -655,4 +727,24 @@ test("查价允许第一档面积，切回每平方米租金会清除面积限�
   await waitForCity(p);
   await expect(p.locator(".lookupWarn")).toContainText("已变动");
   await expect(p.locator(".bookCard.chosen")).toHaveCount(0);
+});
+
+test("编号旧链接只恢复已经核对的原名，报价可追溯且保留区名和分期", async ({ page: p }) => {
+  const old = "lookup=sz&kind=deal&district=宝安&project=桃源居十一区";
+  await results(p, old);
+  const detail = p.locator("#lookupDetail");
+  await expect(p.locator(".lookupWarn")).toBeHidden();
+  await expect(detail.locator("h3")).toHaveText("桃源居11区");
+  await expect(detail).toContainText("桃源居十一区");
+  await expect(detail.locator(".bookLocate")).toBeVisible();
+  const shared = await p.evaluate(() => bookLinks(book.hits[book.focus]));
+  expect(new URL(shared).searchParams.get("project")).toBe("桃源居11区");
+  const lines = await csvRows(p);
+  expect(lines.length).toBeGreaterThan(1);
+  expect(lines.slice(1).every(l => l.includes("桃源居11区") && l.includes("桃源居十一区"))).toBeTruthy();
+  for (const query of [old + "小区", old.replace("宝安", "南山"), old.replace("十一区", "十一期")]) {
+    await results(p, query);
+    await expect(p.locator(".lookupWarn")).toContainText("已变动");
+    await expect(detail).toBeEmpty();
+  }
 });

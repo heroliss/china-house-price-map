@@ -6,24 +6,54 @@ function reviewedHomeName(sections, name, id) {
   return row && row.base === name && row.name.startsWith(name) ? row.name : name;
 }
 
-// Matching is deliberately conservative. Preserve phases, numbers and directions.
-function normalizeCommName(name) {
-  let s = String(name || "")
+// 保护门牌范围与复合编号。保留一个分隔符，使 1-2 区始终不同于 12 区。
+// 商标中的 IV、II 也不能在一个英文单词内被拆成数字。
+function cleanHomeLabel(name) {
+  return String(name || "")
+    .replace(/([0-9０-９])[·・.\-_\s()（）【】[\]]+(?=[0-9０-９])/g, "$1/")
+    .replace(/([十拾])[·・.\-_\s()（）【】[\]]+(?=[一二三四五六七八九壹贰叁肆伍陆柒捌玖])/g, "$1/")
     .replace(/[·・.\-_\s()（）【】[\]]+/g, "")
-    .replace(/Ⅲ|III/g, "3")
-    .replace(/Ⅳ|IV/g, "4")
-    .replace(/Ⅱ|II/g, "2")
-    .replace(/Ⅰ/g, "1")
-    .replace(/[壹一](?=[期区号栋])/g, "1")
-    .replace(/[贰二两](?=[期区号栋])/g, "2")
-    .replace(/[叁三](?=[期区号栋])/g, "3")
-    .replace(/[肆四](?=[期区号栋])/g, "4")
-    .replace(/[伍五](?=[期区号栋])/g, "5")
-    .toLowerCase()
-    .trim();
-  // Preserve phases, directions and distinctive suffixes. A different development
-  // in the same city must never inherit a price just because its prefix matches.
+    .replace(/[ⅠⅡⅢⅣ]/g, n => String(n.charCodeAt(0) - 0x215f))
+    .replace(/(^|[^A-Za-z])(III|IV|II)(?=[期区号栋])/g, (_, prefix, n) => prefix + (n === "IV" ? 4 : n.length))
+    .replace(/([0-9０-９])(?=[一二三四五六七八九十壹贰叁肆伍陆柒捌玖拾两]+[期区号栋])/g, "$1/")
+    .toLowerCase();
+}
+
+const projectDigits = "〇一二三四五六七八九";
+const formalDigits = "零壹贰叁肆伍陆柒捌玖";
+const phaseWords = /[零〇一二三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟两]+(?=[期区号栋])/g;
+function projectNumber(token) {
+  const simple = token.replace(/[零壹贰叁肆伍陆柒捌玖两拾]/g, s => s === "两" ? "二" :
+    s === "拾" ? "十" : projectDigits[formalDigits.indexOf(s)]);
+  if (/^[一二三四五六七八九]$/.test(simple)) return String(projectDigits.indexOf(simple));
+  if (!/^[一二三四五六七八九]?十[一二三四五六七八九]?$/.test(simple)) return token;
+  const [high, low] = simple.split("十");
+  return String((high ? projectDigits.indexOf(high) : 1) * 10 + (low ? projectDigits.indexOf(low) : 0));
+}
+
+// 价格源仍使用原有的单字分期键。扩展的编号比对只能用于已独立核对的
+// 目录记录与同区唯一地块，不能改变来源内部的去重或合并两组价格。
+function normalizeCommName(name) {
+  const s = cleanHomeLabel(name).replace(phaseWords, token =>
+    /^[壹一贰二两叁三肆四伍五]$/.test(token) ? projectNumber(token) : token);
   return s.length > 4 ? s.replace(/小区$/, "") : s;
+}
+
+function projectSpelling(name) {
+  return cleanHomeLabel(name)
+    .replace(/[０-９]/g, n => String.fromCharCode(n.charCodeAt(0) - 0xfee0))
+    .replace(phaseWords, projectNumber);
+}
+
+function numberedName(name) {
+  if (!/[期区号栋]/.test(name)) return "";
+  const s = projectSpelling(name);
+  return /(?:^|[^\d])[1-9]\d?(?:期|区|号院|号|栋)/.test(s) && !s.includes("/") ? s : "";
+}
+
+function sameNumberedName(name, source) {
+  const label = numberedName(name);
+  return !!label && label === numberedName(source) && normalizeCommName(name) !== normalizeCommName(source);
 }
 
 function verifiedNameMatch(entries, district) {
@@ -73,4 +103,4 @@ function homeAnchor(points, scale, board = false) {
   return support > count / 2 ? best : null;
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { reviewedHomeName, normalizeCommName, verifiedNameMatch, sampleDay, homeAnchor };
+if (typeof module !== "undefined" && module.exports) module.exports = { numberedName, sameNumberedName, reviewedHomeName, normalizeCommName, verifiedNameMatch, sampleDay, homeAnchor };

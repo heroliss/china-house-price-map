@@ -196,6 +196,9 @@ test("整租详情可以核准取整面积和剔除失效房源，核对日不�
   assert.equal(sample.rent.example.date, undefined);
   for (const other of [detail.replace("5200", "5000"), detail.replace("70.94", "71.00"),
     detail.replace("2室", "1室"), detail + " 已下架"]) assert.equal(get(other), undefined);
+  assert.equal(get(detail + " 合租信息 01卧 · 房间1"), undefined);
+  assert.deepEqual(get(detail + " 推荐房源 合租信息 01卧 · 房间2"), sample);
+  assert.throws(() => get(detail + " 合租信息待核"), /详情不符/);
   assert.throws(() => get(detail.replace("整租", "合租")), /详情不符/);
   assert.throws(() => get(detail, { ...row, leases: [{ id, at: "2026-12-30T12:00:00Z" }] }), /间隔过长/);
   const pack = { schema: 1, city: "深圳", code: "sz", osm: end, homes: [

@@ -21,7 +21,7 @@ function priceBadge(parts, c) {
   if (rentMap()) {
     if (kind === "trade") words = RENT_LAYOUTS[rentLayout].short;
     else if (kind === "offer") words = "折算";
-    else if (kind === "reference") words = "无日期";
+    else if (kind === "reference") words = rentalOffer(c?.market)?.shBoard ? "公示" : "无日期";
   } else {
     if (kind === "trade") words = "成交";
     else if (kind === "offer") words = "挂牌";

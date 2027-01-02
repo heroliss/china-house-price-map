@@ -2,7 +2,7 @@
 // file without geometry. Keep at most two recent name-only files in memory.
 const bookReaders = new Map();
 const bookSize = 12;
-const book = { version: 0, items: [], undated: [], separate: [], info: [], hits: [], focus: -1, start: 0, kind: "all", failed: false };
+const book = { version: 0, items: [], undated: [], entrusted: [], separate: [], info: [], hits: [], focus: -1, start: 0, kind: "all", failed: false };
 const lookup = key => document.getElementById("lookup" + key);
 const bookDialog = document.getElementById("homeLookup");
 const bookCompact = () => window.matchMedia("(max-width: 700px)").matches;
@@ -16,6 +16,7 @@ async function loadBook(code, retry = false) {
   book.failed = book.deferred = false;
   book.items = [];
   book.undated = [];
+  book.entrusted = [];
   book.separate = [];
   book.info = [];
   bookDialog.classList.remove("reading");
@@ -52,7 +53,10 @@ async function loadBook(code, retry = false) {
   }
   const mapped = [...new Set(articles?.values() || [])];
   const extra = (other?.homes || []).map(h => ({ ...h, code, period: other.period, qPeriod: other.qPeriod }));
-  book.items = [...mapped, ...extra].map(h => bookRecord(h)).filter(Boolean);
+  const all = [...mapped, ...extra];
+  book.items = all.map(h => bookRecord(h)).filter(Boolean);
+  if (code === "sh") book.entrusted = all.filter(h => HomeMarket.entrustedGroup(h))
+    .map(h => bookRecord(h, false, false, true)).filter(Boolean);
   book.undated = mapped.map(h => bookRecord(h, true)).filter(Boolean);
   const projects = mapped.filter(h => h.usage || h.village || h.program);
   const notices = code === "sz" ? allocationRefs.map(h => ({ ...h, code })) : [];
@@ -61,7 +65,7 @@ async function loadBook(code, retry = false) {
     .flatMap(h => [bookRecord(h, false, true), bookRecord(h, true, true)]).filter(Boolean);
   book.busy = false;
   noticeOptions(!retry);
-  const areas = [...new Set([...book.items, ...book.undated, ...book.info].map(item => item.district))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const areas = [...new Set([...book.items, ...book.undated, ...book.entrusted, ...book.info].map(item => item.district))].sort((a, b) => a.localeCompare(b, "zh-CN"));
   const select = lookup("District");
   select.replaceChildren(new Option("全部区县", ""), ...areas.map(d => new Option(d, d)));
   select.disabled = !areas.length;
@@ -76,7 +80,13 @@ async function loadBook(code, retry = false) {
   book.caption = articles ? city + " · " + fmt(book.items.length) + " 条" +
     (count ? " · 仅名称 " + fmt(count) : "") : city;
   const shared = book.shared;
-  const keep = shared?.key || (retry ? previousKey : null);
+  // 目录原名后来匹配到同区唯一编号地块。旧链接只承认档案中明确
+  // 保留的来源原名，不能自行推断新编号、删掉「小区」或改动筛选。
+  let keep = shared?.key || (retry ? previousKey : null);
+  if (shared && !book.failed && !shared.expired && !book.items.some(t => t.key === keep)) {
+    const matches = book.items.filter(t => t.h.numberName && t.h.sk + "|" + t.h.numberName === keep);
+    if (matches.length === 1) keep = matches[0].key;
+  }
   renderBook(keep);
   if (shared && book.failed && book.selectedKey !== shared.key) focusBook(-1, false);
   if (shared && !book.failed) {
@@ -84,7 +94,7 @@ async function loadBook(code, retry = false) {
     // 仅接受唯一且有逐套归属依据的原名。总名仍有单独记录时，不替用户挑分期。
     const located = book.hits.length === 1 && book.hits[0].originKey === shared.key &&
       !book.items.some(t => t.key === shared.key);
-    if (!shared.expired && (located || book.hits.some(t => t.record.key === shared.key))) {
+    if (!shared.expired && (located || book.hits.some(t => t.record.key === keep))) {
       if (bookCompact()) focusBook(book.focus, true);
       else lookup("List").querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
     } else {
@@ -98,6 +108,17 @@ async function loadBook(code, retry = false) {
   }
 }
 
+const bookEntrusted = () => book.kind === "rent" && lookup("City").value === "sh" && lookup("Days").value === "mandate";
+function bookMandateOption() {
+  const select = lookup("Days");
+  const existing = select.querySelector('[value="mandate"]');
+  if (book.kind === "rent" && lookup("City").value === "sh" && !bookScope(lookup("Location").value)) {
+    if (!existing) select.add(new Option("房管局公示", "mandate"));
+  } else if (existing) {
+    if (select.value === "mandate") select.value = "";
+    existing.remove();
+  }
+}
 const bookUndated = () => book.kind === "rent" && lookup("Days").value === "undated";
 function bookOptions(code, requested = "") {
   const select = lookup("Location");
@@ -121,6 +142,7 @@ function bookOptions(code, requested = "") {
 
 function bookPool() {
   if (book.kind === "notice") return book.info;
+  if (bookEntrusted()) return book.entrusted;
   const scope = bookScope(lookup("Location").value);
   if (scope) return book.separate.filter(t => t.review.scope === scope && t.undated === bookUndated());
   return bookUndated() ? book.undated : book.items;
@@ -140,11 +162,12 @@ function bookFilter() {
     if (!pool.some(t => t.terms.some(s => s.startsWith(fullTerm)))) query = raw.slice(city.length).replace(/^市?\s*/, "");
   }
   const undated = bookUndated();
-  const days = !undated && !lookup("Days").hidden ? Number(lookup("Days").value) : 0;
+  const mandate = bookEntrusted();
+  const days = !undated && !mandate && !lookup("Days").hidden ? Number(lookup("Days").value) : 0;
   const minimum = lookup("Minimum").getAttribute("aria-pressed") === "true" ? 3 : 1;
   const size = lookup("Band");
   const band = size.hidden || !size.value ? -1 : Number(size.value);
-  return { kind, rooms, days, undated, minimum, band, area: book.area, location: lookup("Location").value, restricted: kind === "deal" && !!lookup("Period").value,
+  return { kind, rooms, days, undated, mandate, minimum, band, area: book.area, location: lookup("Location").value, restricted: kind === "deal" && !!lookup("Period").value,
     subject: kind === "notice" && !lookup("Subject").hidden ? lookup("Subject").value : "",
     term: normalizeCommName(query), fullTerm };
 }
@@ -188,6 +211,7 @@ function bookControls(next) {
   dates.options[0].textContent = kind === "rent" ? "有日期" : "全部日期";
   if (kind === "rent" && !dates.querySelector('option[value="undated"]')) dates.add(new Option("未标日期", "undated"));
   else if (kind !== "rent") dates.querySelector('option[value="undated"]')?.remove();
+  bookMandateOption();
   lookup("Period").hidden = kind !== "deal";
   if (kind !== "deal") lookup("Period").value = "";
   bookSizeOptions();
@@ -227,7 +251,7 @@ function renderBook(keep) {
     const city = communityCityNames.get(lookup("City").value);
     lookup("Caption").textContent = book.kind === "notice" ?
       city + " · " + (bookScopes[separate] || fmt(book.info.length) + " 条资料") : separate ? city + " · " + bookScopes[separate] + (filter.undated ? " · 未标日期" : " · 单列") :
-      filter.undated ? city + " · 未标日期的整租" : book.caption;
+      filter.mandate ? "上海 · 房管局公示整租" : filter.undated ? city + " · 未标日期的整租" : book.caption;
   }
   const hits = eligible.map(t => bookMatch(t, filter)).filter(Boolean);
   hits.sort((a, b) => bookSort(a, b, order));
@@ -248,6 +272,8 @@ function renderBook(keep) {
     "默认列出成交、租赁签约和有日期的整套报价。未标日期的整租可单独查询。仅名称记录不参与地图填色和估算。");
   if (filter.band >= 0) lookup("Help").textContent = windowHelp + "面积段含下限，不含上限。仅统计能核实面积的" +
     (filter.kind === "rent" ? "同室数整租。" : "记录。") + (scope || "");
+  if (filter.mandate) lookup("Help").textContent = shLeaseNotice +
+    (filter.band >= 0 ? "面积段含下限，不含上限。" : "");
   if (filter.undated) lookup("Help").textContent = "只列已匹配地块、未标发布日期的整租。房源可能已下架，不计入有日期的报价或买租都有。";
   if (book.kind === "notice") {
     lookup("Help").textContent = "按公告和核对资料列出。项目资料不代表在售、在租或可申请，不计入市场价格。";
@@ -258,6 +284,14 @@ function renderBook(keep) {
   } else if (group && book.kind === "all" && !location.value) {
     lookup("Help").textContent = "仅名称记录不参与地图填色。切换「常规目录」可单查" +
       [...group.children].map(o => o.textContent).join("、") + "。";
+  }
+  if (book.entrusted.length && !separate && !filter.mandate && (book.kind === "rent" || book.kind === "all")) {
+    const btn = document.createElement("button");
+    btn.className = "linkBtn";
+    btn.type = "button";
+    btn.dataset.bookMandate = "";
+    btn.textContent = "查房管局公示整租";
+    lookup("Help").append(" ", btn);
   }
   showBookPage();
 }
@@ -392,6 +426,8 @@ function openHomeLookup(params) {
     if (book.kind === "notice") book.priceScope = "";
     if (!lookup("Days").hidden && /^(30|90)$/.test(params.get("days"))) lookup("Days").value = params.get("days");
     if (book.kind === "rent" && params.get("undated") === "1" && !params.has("days")) lookup("Days").value = "undated";
+    if (code === "sh" && book.kind === "rent" && params.get("mandate") === "1" &&
+        !params.has("days") && !params.has("undated")) lookup("Days").value = "mandate";
     if (!lookup("Minimum").hidden && params.get("min") === "3") lookup("Minimum").setAttribute("aria-pressed", "true");
     if (book.kind === "deal" && params.get("quarter") === HomeMarket.saleQuarter.key) lookup("Period").value = HomeMarket.saleQuarter.key;
     if (!lookup("Rooms").hidden && [...lookup("Rooms").options].some(o => o.value === params.get("rooms"))) {
@@ -407,6 +443,7 @@ function openHomeLookup(params) {
         params.has("quarter") && params.get("quarter") !== lookup("Period").value ||
         params.has("rooms") && (lookup("Rooms").hidden || params.get("rooms") !== lookup("Rooms").value) ||
         params.has("band") && (lookup("Band").hidden || !lookup("Band").value || params.get("band") !== lookup("Band").value) ||
+        params.has("mandate") && (params.get("mandate") !== "1" || !bookEntrusted()) ||
         params.has("undated") && (params.get("undated") !== "1" || book.kind !== "rent" || lookup("Days").value !== "undated") ||
         params.has("days") && (lookup("Days").hidden || params.get("days") !== lookup("Days").value) ||
         params.has("kind") && params.get("kind") !== book.kind };
@@ -456,6 +493,7 @@ function initHomeLookup() {
     book.hits = [];
     book.items = [];
     book.undated = [];
+    book.entrusted = [];
     book.separate = [];
     book.info = [];
     book.busy = book.deferred = false;
@@ -483,6 +521,7 @@ function initHomeLookup() {
     const value = prior.disabled ? book.lastLocation : prior.value;
     if (book.kind === "notice" && !["sz", "dg"].includes(city.value)) bookControls("all");
     bookOptions(city.value, bookScope(value) ? "" : value);
+    bookMandateOption();
     noticeTabs();
     if (book.kind === "notice") lookup("Subject").hidden = true;
     orderOptions();
@@ -491,7 +530,7 @@ function initHomeLookup() {
   lookup("Query").oninput = edit;
   bookDialog.addEventListener("keydown", bookKeys);
   lookup("District").onchange = () => { book.area = lookup("District").value; edit(); };
-  lookup("Location").onchange = () => { noticeOptions(true); orderOptions(); edit(); };
+  lookup("Location").onchange = () => { noticeOptions(true); bookMandateOption(); orderOptions(); edit(); };
   lookup("Subject").onchange = edit;
   lookup("Info").onclick = () => {
     bookControls(book.kind === "notice" ? "all" : "notice");
@@ -523,6 +562,13 @@ function initHomeLookup() {
     }
     const group = e.target.closest("[data-book]"), result = e.target.closest("[data-book-open]");
     if (group && group.dataset.book !== book.kind) { bookControls(group.dataset.book); edit(); }
+    if (e.target.closest("[data-book-mandate]") && book.entrusted.length) {
+      if (book.kind !== "rent") bookControls("rent");
+      lookup("Days").value = "mandate";
+      edit();
+      lookup("Days").focus();
+      return;
+    }
     const project = e.target.closest("[data-book-info]");
     if (project) {
       bookControls("notice");

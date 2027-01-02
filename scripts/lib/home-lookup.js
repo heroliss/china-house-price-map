@@ -3,6 +3,7 @@
 const { createHash } = require("node:crypto");
 const { normalizeCommName } = require("../../src/community_math");
 const Market = require("../../src/market_math");
+const { includeShanghai } = require("./shanghai-board");
 
 function rememberProject(index, key, name) {
   const [, norm] = key.split("|");
@@ -65,7 +66,7 @@ function lookupRows(city, data, { districts, footprints }) {
     districtByName.set(norm, district);
   }
   const seen = new Set();
-  for (const group of [records, contracts, centanet, agency, offers, quarter?.records]) {
+  for (const group of [records, contracts, centanet, agency, offers, data.entrusted, quarter?.records]) {
     if (!group) continue;
     for (const key of group.keys()) {
       const [district, norm] = key.split("|");
@@ -104,6 +105,8 @@ function lookupRows(city, data, { districts, footprints }) {
         labels.add(q.name);
       } else if (plain(base) !== plain(q.name)) continue;
     }
+    const registry = city === "上海" && !held?.rent && data.entrusted?.get(key);
+    if (registry && !labels.size) labels.add(registry.name);
     const [name] = labels;
     if (labels.size !== 1 || normalizeCommName(name) !== norm || !eligibleName(name)) continue;
     // Some titles contain free text. A broker aggregate can also repeat a
@@ -115,7 +118,7 @@ function lookupRows(city, data, { districts, footprints }) {
     // A separately verified rental on an independent portal may already
     // be in the directory. Only consider retained, dated whole-home facts.
     const lease = extras.rent;
-    const corroborated = extras.ask || channels.contract || channels.centanet ||
+    const corroborated = registry?.name === name || extras.ask || channels.contract || channels.centanet ||
       channels.ijSale || channels.ijRents?.length || data.register.has(district + "|" + name) ||
       lease?.anjuke || lease?.agency || lease?.fang || lease?.wuba;
     if (!corroborated) {
@@ -123,7 +126,7 @@ function lookupRows(city, data, { districts, footprints }) {
       if ([extras.rent, ...Object.values(extras.layouts || {})].some(g => g?.istay)) continue;
     }
     const verified = Object.fromEntries(Object.entries(channels).filter(([, value]) => value));
-    homes.push({ sk: city + "|" + district, name, ...verified, ...extras, ...(held ? { held } : {}) });
+    homes.push({ sk: city + "|" + district, name, ...verified, ...includeShanghai(extras, registry, name), ...(held ? { held } : {}) });
   }
   return homes.sort((a, b) => a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }

@@ -290,7 +290,6 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   #coverageStatus { font-size: 10.5px; }
 }
 @media(max-width: 375px) and (orientation: portrait) {
-  #coverageLegend { bottom: 30px; }
   #coverageLegend #coverageFold { max-width: calc(100% - 48px); }
 }
 @media(max-width: 602px) and (orientation: landscape) {
@@ -304,9 +303,27 @@ svg.dragging .referenceShape, .isMoving .referenceShape { pointer-events: none; 
   .coverageActive .zoomTools { display: grid; inset: auto 9px 55px auto; transform: none; }
   .coverageActive #reset { border-left: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
   #coverageLegend .scoutHead { gap: 4px; }
-  .mapShell:has(.scoutSheet:not([hidden])) :is(.legend, #coverageLegend, .zoomTools) { visibility: hidden; }
-  .mapShell:has(#featureInfo.below:not([hidden])) .hudBottomRight { visibility: hidden; }
+  .mapShell:has(.scoutSheet:not([hidden])) .zoomTools { visibility: hidden; }
   #featureInfo { width: calc(100% - 18px); }
+}
+@media (max-width: 602px) {
+  .mapShell:has(.scoutSheet:not([hidden])) :is(.legend, #coverageLegend) { visibility: hidden; }
+  #featureInfo.below { bottom: calc(30px - var(--feature-map-h)); }
+  #coverageLegend { bottom: 30px; max-height: calc(100% - 182px); }
+}
+@media (max-width: 602px) and (max-height: 450px) and (orientation: landscape) {
+  #coverageLegend { max-height: calc(100% - 166px); }
+}
+/* 设施详情在右侧打开时让出署名，缩放按钮不能压在卡片下。 */
+.mapShell:has(#featureInfo.onRight:not([hidden])) .zoomTools { visibility: hidden; }
+@media (max-height: 540px) {
+  .mapShell:has(#featureInfo.onRight:not([hidden])) .hudBottomRight { bottom: 4px; }
+  .mapShell:has(#featureInfo.onRight:not([hidden])) :is(#scaleBadge, #navBreadcrumb) { display: none; }
+  #featureInfo.onRight { max-height: calc(var(--feature-map-h) - 126px); }
+}
+.mapShell:has(#featureInfo.below:not([hidden])) :is(.legend, #coverageLegend) { visibility: hidden; }
+@media (max-width: 602px), (max-height: 540px) {
+  .mapShell:not(.coverageActive):has(.legend.expanded):not(:has(.scoutSheet:not([hidden]))) :is(#scoutDock, #scoutQuick) { visibility: hidden; }
 }
 @media(max-height: 540px) {
   .mapShell:has(.scoutSheet:not([hidden])) :is(.legend, #coverageLegend) { visibility: hidden; }

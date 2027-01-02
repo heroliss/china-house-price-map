@@ -251,7 +251,7 @@ function comparedHomeRows() {
     }
     const offerInfo = x => x ? [quote(x.amount) + "/月",
       x.rooms + " 室 " + offerArea(x) + " · " + leaseBrand(x) + " · " +
-      (x.date ? x.date + " " + HomeMarket.dateBasis(x) : "日期不详")] : ["—"];
+      (x.mandate ? leaseMandate(x) : x.date ? x.date + " " + HomeMarket.dateBasis(x) : "日期不详")] : ["—"];
     rows.push(["整租原报价举例", h => offerInfo(comparedLease(h)?.example), "example"]);
     if (userIntent === "rent") {
       for (const [field, text] of [["low", "本组较低挂牌"], ["high", "本组最高挂牌"]]) {

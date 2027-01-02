@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Offline, opt-in after review. The raw inputs stay outside the published site.
 const fs = require("node:fs");
+const { collectNumbered, rememberOutlines, resolveNumbered } = require("./lib/numbered-homes");
 const { nameLinks, findRelatedNames, outlineLinks } = require("./lib/name-links");
 const path = require("node:path");
 const assert = require("node:assert/strict");
@@ -13,8 +14,9 @@ const HomeMarket = require("../src/market_math");
 const { usageRecords, districtCheck } = require("./lib/market-areas");
 const { findCandidateHomes, insideHomes } = require("./lib/home-anchors");
 const { BUILTIN_CITY_CODES } = require("./lib/cities");
-const { districtKey, collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
+const { districtKey, shanghaiOffers, collectOffers, boardPrices, trendPrices, historicGuides, historicalSaleGuides, publicationGuides, keyFor, linkMarket } = require("./lib/home-samples");
 const { lookupRows, linkedToken } = require("./lib/home-lookup");
+const { refreshShanghai } = require("./lib/shanghai-board");
 const { refreshFang, refreshRentals, refreshBoard } = require("./lib/offer-refresh");
 const { agencyAddresses, agencyRecords } = require("./lib/agency-records");
 const { centanetSales } = require("./lib/centanet");
@@ -49,7 +51,7 @@ function collisions(pages, code) {
   return excluded;
 }
 
-function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms = [], saleHomes = [] } = {}) {
+function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms = [], saleHomes = [], shanghai = [] } = {}) {
   const stats = code === "sz" ? files(path.join(folder, "open"), /^\d{4}-.*\.json$/) : [];
   const periods = stats.filter(t => t.group_by?.join(",") === "district" && t.filters && !t.filters.q && !t.filters.district);
   if (stats.length && periods.length !== 1) throw Error("每次只核对一个成交统计窗口");
@@ -231,7 +233,10 @@ function inputs(folder, code, city, osm, { stationRows, nearbySales, nearbyRooms
   const areaReview = path.join(folder, "review", "agency-area", code + ".json");
   if (fs.existsSync(areaReview)) agencyRecords(readJson(areaReview), code, excluded, checks, true);
   const addresses = agencyAddresses(code, excluded);
-  return { ...tx, quarter, register, excluded, offerNames, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, pastTrends, guides, saleGuides, villages, programs, uses, aliases, combined };
+  const publicOffers = reviewedUnits("shanghai-board", refreshShanghai);
+  const entrusted = shanghaiOffers(code, shanghai.length ?
+    refreshShanghai(code, "shanghai-board", publicOffers, shanghai) : publicOffers, excluded);
+  return { ...tx, quarter, register, entrusted, excluded, offerNames, checks, contracts, centanet, agency, addresses, offers, sharedRooms, previous, boards, trends, pastTrends, guides, saleGuides, villages, programs, uses, aliases, combined };
 }
 
 function locateCities(cities, projection, lookupReview) {
@@ -241,7 +246,7 @@ function locateCities(cities, projection, lookupReview) {
     regions.set(city, districts);
     if (lookupReview) lookupReview.set(city, { names: new Set(), districts: new Set(), footprints: new Set() });
     if (data.cityNames) for (const name of data.cityNames) allNames.add(name);
-    for (const group of [data.records, data.lookup, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.sharedRooms, data.guides, data.saleGuides, data.villages,
+    for (const group of [data.records, data.lookup, data.quarter?.records, data.quarter?.spellings, data.checks, data.contracts, data.centanet, data.agency, data.addresses, data.offers, data.entrusted, data.sharedRooms, data.guides, data.saleGuides, data.villages,
       data.programs, data.uses, data.aliases, data.boards, data.trends, data.pastTrends, data.spellings]) {
       if (!group) continue;
       for (const k of group.keys()) {
@@ -256,7 +261,11 @@ function locateCities(cities, projection, lookupReview) {
       }
     }
   }
-  const candidates = findCandidateHomes(ROOT, projection, allNames, normalizeCommName, findRelatedNames(lookupReview));
+  const related = findRelatedNames(lookupReview), numbered = collectNumbered(lookupReview);
+  const candidates = findCandidateHomes(ROOT, projection, allNames, normalizeCommName, norm => {
+    const numeric = numbered?.(norm);
+    return related?.(norm) || numeric;
+  });
   const homes = new Map([...cities.keys()].map(city => [city, []]));
   const areas = [];
   for (const [, province] of PROVINCES) {
@@ -273,6 +282,7 @@ function locateCities(cities, projection, lookupReview) {
       const index = lookupReview?.get(city);
       if (index && r.sk.startsWith(city + "|")) index.districts.add(r.sk.split("|")[1]);
       if (!keys && !index) continue;
+      if (index) rememberOutlines(index, r.sk, candidates, insideHomes, shape);
       for (const norm of index?.related || []) {
         const points = insideHomes(candidates.get(norm), shape);
         if (points.length === 1) index.groups.push({ sk: r.sk, points });
@@ -287,7 +297,10 @@ function locateCities(cities, projection, lookupReview) {
   }
   const belongs = districtCheck(areas);
   for (const [city, groups] of homes) homes.set(city, groups.filter(belongs));
-  for (const index of lookupReview?.values() || []) index.groups = index.groups.filter(belongs);
+  for (const index of lookupReview?.values() || []) {
+    index.groups = index.groups.filter(belongs);
+    for (const [key, group] of index.sites) if (!group || !belongs(group)) index.sites.delete(key);
+  }
   return homes;
 }
 
@@ -359,7 +372,7 @@ function guardReplacement(old, doc) {
   }
 }
 
-function importMarkets(folder, output, codes) {
+function importMarkets(folder, output, codes, { shanghai } = {}) {
   const date = readJson(path.join(ROOT, "data/osm/index.json")).timestamp.slice(0, 10);
   const byCity = new Map();
   for (const code of codes) {
@@ -370,7 +383,10 @@ function importMarkets(folder, output, codes) {
   const projection = buildProjection(loadChinaFeatures(ROOT), MAP_BOX);
   const evidence = locateStationPages(folder, byCity, projection);
   const cities = new Map();
-  for (const [city, code] of byCity) cities.set(city, inputs(folder, code, city, date, evidence.get(city)));
+  for (const [city, code] of byCity) {
+    const existing = evidence.get(city);
+    cities.set(city, inputs(folder, code, city, date, code === "sh" && shanghai ? { ...existing, shanghai } : existing));
+  }
   const lookupReview = new Map();
   const located = locateCities(cities, projection, lookupReview);
   const checked = [];
@@ -386,6 +402,7 @@ function importMarkets(folder, output, codes) {
       data.aliases.get(keyFor(h.sk.split("|")[1], h.name))?.id === h.ids[0])), "小区名称冲突");
     const lookup = { schema: 1, code, city, osm: date, ...doc.period && { period: doc.period },
       ...doc.qPeriod && { qPeriod: doc.qPeriod }, homes: lookupRows(city, data, lookupReview.get(city)) };
+    lookup.homes = resolveNumbered(homes, lookup.homes, lookupReview.get(city), notices, data);
     for (const [row, names] of nameLinks(homes, lookup.homes)) row.otherNames = names;
     const hints = outlineLinks(homes, lookup.homes, lookupReview.get(city).groups);
     if (hints.length) doc.nameHints = hints;

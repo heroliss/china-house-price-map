@@ -8,6 +8,7 @@ const { listingDistrict } = require("./market-areas");
 const { noteSpread } = require("./price-notices");
 const { celineProject } = require("./home-offers");
 const { njQuote } = require("./nanjing-board");
+const { includeShanghai, shQuote } = require("./shanghai-board");
 const { nbQuote } = require("./ningbo-board");
 const { validKfangRent } = require("./kfang-rentals");
 const { validKfangUnit } = require("./kfang-sales");
@@ -60,7 +61,7 @@ function observedRange(rows) {
 // size/price/layout only once, including when posted on two platforms.
 function rentExample(t) {
   const { amount, area, rooms, source, id, date } = t;
-  return { amount, area, rooms, source, id, ...(t.detailAt ? { detailAt: t.detailAt } : {}),
+  return { amount, area, rooms, source, id, ...(t.mandate ? { mandate: t.mandate } : {}), ...(t.detailAt ? { detailAt: t.detailAt } : {}),
     ...(t.gPage ? { gPage: true } : {}), ...(date ? { date } : {}) };
 }
 
@@ -351,6 +352,28 @@ function publicationGuides(doc, code) {
   return new Map([...index].filter(([, entry]) => entry));
 }
 
+function shanghaiOffers(code, rows, excluded) {
+  const groups = new Map(), seen = new Set(), result = new Map();
+  for (const row of rows) {
+    const q = shQuote(row, code);
+    assert.ok(q && !seen.has(q.id), "上海整租公示的期限、编号或价格不符");
+    seen.add(q.id);
+    const k = keyFor(row.district, row.name, code);
+    if (excluded.has(k)) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push({ row, q });
+  }
+  for (const [key, items] of groups) {
+    const { name, street } = items[0].row;
+    if (items.some(t => t.row.name !== name || t.row.street !== street)) continue;
+    const quotes = recentRows(items.map(t => t.q), 0).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+    const anchor = quotes[0].at;
+    const { rent, layouts } = summarizeLeases(quotes.filter(t => t.mandate.end >= anchor));
+    if (rent) result.set(key, { name, group: { rent, ...(Object.keys(layouts).length ? { layouts } : {}) } });
+  }
+  return result;
+}
+
 function selectLeases(rows, kept, onSpread) {
   // Never pool dated and undated prices. For each type of comparison, use
   // undated visible cards only if no usable dated whole-home offer exists.
@@ -600,7 +623,7 @@ function reviewedRentals(item, code, proofs, skip) {
       assert.ok(proof.code === code && proof.id === t.id && proof.community === item.id, "整租详情与小区不一致");
       const detailAt = observedDate(proof.observed);
       assert.ok(Math.abs(Date.parse(detailAt) - Date.parse(at)) <= 7 * 86400000, "整租详情和小区页面复核间隔过长");
-      if (["unavailable", "mismatch"].includes(proof.discard)) continue;
+      if (["unavailable", "mismatch", "shared"].includes(proof.discard)) continue;
       assert.ok(!proof.discard && proof.rooms === t.rooms && proof.amount === t.amount &&
         Number.isFinite(proof.area) && proof.area >= 15 && proof.area <= 600 &&
         (t.area === proof.area || (Number.isInteger(t.area) && Math.abs(t.area - proof.area) < 1)),
@@ -996,7 +1019,7 @@ function trendPrices(facts, code, excluded = new Set(), history = false) {
   return index;
 }
 
-function linkMarket(homes, scale, { checks, notices, records, quarter, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, pastTrends, spellings, aliases = new Map(), combined = new Map() }) {
+function linkMarket(homes, scale, { entrusted, checks, notices, records, quarter, contracts, centanet, agency, addresses, offers, sharedRooms, guides, saleGuides, villages, programs, uses, boards, trends, pastTrends, spellings, aliases = new Map(), combined = new Map() }) {
   const result = [];
   const occupied = new Set(homes.map(h => h.sk.split("|")[1] + "|" + h.norm));
   for (const { sk, norm, points } of homes) {
@@ -1031,7 +1054,8 @@ function linkMarket(homes, scale, { checks, notices, records, quarter, contracts
       (sk.split("|")[0] !== "江门" || ids.length === 1) && points.every(p => p.row[2] === historical.name) ?
         { street: historical.street, page: historical.page, values: historical.values } : null;
     const other = alias && (combined.get(k) || (!offers.has(k) && offers.get(alias)));
-    const offer = other || offers.get(k);
+    const registry = sk.startsWith("上海|") && ids.length === 1 && !a && !checks?.get(k)?.rent && entrusted?.get(k);
+    const offer = includeShanghai(other || offers.get(k), registry, name);
     if (offer) checkProjectOutline(sk, k, name, ids, other && alias);
     const platform = boards?.get(k);
     const board = platform?.name === name ? platform.record : null;
@@ -1120,4 +1144,4 @@ function linkMarket(homes, scale, { checks, notices, records, quarter, contracts
   return result.sort((a, b) => a.ids[0] - b.ids[0]);
 }
 
-module.exports = { observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, historicalSaleGuides, publicationGuides, districtKey, portalDistrict, keyFor, linkMarket, summarize, summarizeLeases };
+module.exports = { shanghaiOffers, observedDate, agencyLeases, agencyAsks, boardPrices, trendPrices, anjukeListing, wubaListing, fangListing, verifiedSales, selectLeases, collectOffers, historicGuides, historicalSaleGuides, publicationGuides, districtKey, portalDistrict, keyFor, linkMarket, summarize, summarizeLeases };

@@ -26,7 +26,7 @@
   .toolbar .btnTxt, .toolSep { display: none; }
   .toolbar { gap: 1px; }
   .toolbar .toolBtn { min-width: 31px; }
-  .legend { width: min(355px, calc(100% - 140px)); }
+  .legend { width: min(355px, calc(100% - 180px)); }
   .navBreadcrumb { max-width: 120px; }
   .scaleBadge { max-width: 120px; font-size: 10.5px; text-align: center; }
   #scaleStatus { text-wrap: balance; }
@@ -110,7 +110,13 @@
   .metricTabs { gap: 14px; }
   .metricTab { font-size: 12.5px; padding: 0; }
   .legend { width: calc(100% - 100px); left: 8px; bottom: 8px; }
-  .legend.expanded { width: calc(100% - 16px); z-index: 7; }
+  .legend.expanded { width: calc(100% - 16px); z-index: 7; bottom: 30px; max-height: calc(var(--shell-h) - 142px); }
+  /* 展开后为地图来源单独留一行，避免署名、缩放键和滑块叠在一起。 */
+  .mapShell:not(.coverageActive):has(.legend.expanded):not(:has(.scoutSheet:not([hidden]))) .zoomTools { visibility: hidden; }
+  .mapShell:is(:has(.legend.expanded), :has(.scoutSheet:not([hidden])), .coverageActive) .hudBottomRight {
+    flex-direction: row; align-items: center; bottom: 4px;
+  }
+  .mapShell:is(:has(.legend.expanded), :has(.scoutSheet:not([hidden])), .coverageActive) #scaleBadge { display: none; }
   .legendLabels { font-size: 10.5px; }
   .legend:not(.expanded) .legendLabels span:nth-child(even) { visibility: hidden; }
   .legendTitle, #legendToggle { font-size: 11px; }
@@ -148,7 +154,7 @@
   .toolbar .toolBtn { min-width: 32px; width: 32px; }
   .toolbar #toggleDisplay .btnTxt { display: none; }
   .toolbar #toggleDisplay { width: 32px; }
-  .legend { width: calc(100% - 83px); padding-inline: 8px; }
+  .legend { padding-inline: 8px; }
   .legendTitle { font-size: 10px; }
   #legendToggle { font-size: 10px; }
   .scaleBadge { max-width: 65px; }
@@ -169,6 +175,21 @@
   .legend { width: min(360px, 65%); }
   .scsInset { width: 56px; height: 64px; }
   .zoomTools { top: 44%; }
+}
+@media (min-width: 901px) and (max-height: 575px) {
+  @container (max-width: 760px) {
+    .hudBottomRight .navBreadcrumb { display: none; }
+  }
+}
+@media (min-width: 901px) and (max-height: 460px) {
+  .hudBottomRight :is(#scaleBadge, #navBreadcrumb) { display: none; }
+}
+@media (max-width: 900px) and (max-height: 450px) and (orientation: landscape) {
+  .hudBottomRight .navBreadcrumb { display: none; }
+  .mapTilesOn .hudBottomRight { flex-direction: row; align-items: center; bottom: 4px; }
+  .mapTilesOn .hudBottomRight #scaleBadge { display: none; }
+  .mapTilesOn #osmCredit span { display: none; }
+  .mapTilesOn .legend:not(.expanded) { max-width: calc(100% - 190px); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }

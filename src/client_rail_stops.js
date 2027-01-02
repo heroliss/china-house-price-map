@@ -25,6 +25,20 @@ function highlightStationRoute() {
   }
 }
 
+// 只在主动定位时避让卡片。窄屏下留出选站控件、选中光圈和署名的位置，
+// 很矮的横屏把站点移到卡片右侧。拖图、点击已有车站都不改变视野中心。
+function focusStationView(node, scale) {
+  const { rect } = viewMetrics();
+  let x = rect.width / 2, y = rect.height / 2;
+  // 两排按钮和内边距约需 130px，高亮圆留 24px，底部在手机多留 22px 给署名。
+  const below = window.matchMedia("(max-width: 602px)").matches ? 184 : 162;
+  if (x < 370 && y < below) {
+    if (rect.width >= 440 && rect.height < below + 80) x = 374;
+    else y = Math.max(80, rect.height - below);
+  }
+  focusLonLat(node.lon, node.lat, scale, false, clientToSvg(rect.left + x, rect.top + y));
+}
+
 function visitStation(key, via = null, move = true) {
   const node = stationFacilities()?.byKey.get(key);
   if (!node || pickingSite) return;
@@ -34,7 +48,7 @@ function visitStation(key, via = null, move = true) {
     fineModeEnabled = true;
     toggleFineModeButton?.classList.add("active");
     cancelMoveAnimation();
-    focusLonLat(node.lon, node.lat, Math.max(state.scale, 680), false);
+    focusStationView(node, Math.max(state.scale, 680));
   }
   navigationRequest++;
   if (distanceRules.has("stop")) followStation(node);
@@ -237,7 +251,7 @@ stationReturn.onclick = () => {
   const { node, route, scale, key } = exitOrigin;
   navigationRequest++;
   cancelMoveAnimation();
-  focusLonLat(node.lon, node.lat, scale, false);
+  focusStationView(node, scale);
   inspectMapFeature(node.place, true, route);
   expandStationExits(true);
   const button = [...exitList.children].find(b => b.dataset.stationExit === key);

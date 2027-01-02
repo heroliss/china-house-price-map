@@ -325,7 +325,7 @@ function exportParcelCsv() {
     "项目用途提示", "项目适用范围", "用途资料来源", "用途资料链接", "项目地址核对链接", "相关分期的成交中位数（不合并）", "分期统计期间", "分期成交来源", "待核分期挂牌明细（不计价）",
     "暂未采纳的价格记录", ...reportColumns,
     ...[...distanceRules].map(([k, m]) => m < 0 ? ruleText(k, m) + "（不排除漏标）" : ruleLabel(k) + "最近直线距离(米)")]];
-  const dateKind = HomeMarket.dateBasis;
+  const dateKind = x => x?.mandate ? leaseMandate(x) + " · 未标挂牌日" : HomeMarket.dateBasis(x);
   for (const row of directoryItems) {
     const rec = directoryRecord(row);
     const region = row.dist;

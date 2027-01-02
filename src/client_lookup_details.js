@@ -27,20 +27,22 @@ function bookBuildingNotice(h) {
     note: "配租公告列的是「" + ref.name + "」。此处房源只核到项目总名，楼栋和资格未核实，不能套用公告租金。" };
 }
 
-function bookRecord(h, undated = false, separate = false) {
+function bookRecord(h, undated = false, separate = false, mandate = false) {
   if (!h || HomeMarket.noEstimate(h.name) || !!(h.usage || h.village || h.program) !== separate) return null;
-  const usable = g => !!g && (undated ? !HomeMarket.hasDates(g) && ["xfl", "kfang"].includes(g.example?.source) : HomeMarket.hasDates(g));
-  const rent = usable(h.rent) ? h.rent : null;
-  const layouts = Object.values(h.layouts || {}).filter(usable);
+  const view = mandate ? HomeMarket.entrustedGroup(h) : h;
+  if (!view || mandate && (undated || separate)) return null;
+  const usable = g => !!g && (mandate ? !!g.shBoard : undated ? !HomeMarket.hasDates(g) && ["xfl", "kfang"].includes(g.example?.source) : HomeMarket.hasDates(g));
+  const rent = usable(view.rent) ? view.rent : null;
+  const layouts = Object.values(view.layouts || {}).filter(usable);
   if (undated && (!h.ids || !rent && !layouts.length)) return null;
   const signed = h.ijRents || [];
   const source = HomeMarket.dealKey(h);
   if (!source && !h.qDeal && !h.ask && !rent && !layouts.length && !signed.length) return null;
-  const names = [...new Set([h.name, h.offerName, h.deal?.name, h.qDeal?.name, h.contract?.name,
+  const names = mandate ? [h.name] : [...new Set([h.name, h.numberName, h.offerName, h.deal?.name, h.qDeal?.name, h.contract?.name,
     h.centanet?.name, h.ijSale?.name, ...signed.map(t => t.name)].filter(Boolean))];
   const district = h.sk.split("|")[1];
   const terms = names.map(n => normalizeCommName(n));
-  return { h, source, district, rent, layouts, undated, signed, names, terms, key: bookKey(h),
+  return { h, source, district, rent, layouts, undated, mandate, signed, names, terms, key: bookKey(h),
     building: bookBuildingNotice(h), review: separate ? bookReview(h) : null };
 }
 
@@ -50,6 +52,7 @@ function bookMatch(record, filter) {
   if (kind === "notice") {
     if (!record.info || location && record.review.scope !== location) return null;
   } else if (record.info || (record.review?.scope || "") !== bookScope(location) || record.review && kind === "both") return null;
+  if (!!filter.mandate !== !!record.mandate || filter.mandate && (kind !== "rent" || days || filter.undated)) return null;
   if (!!filter.undated !== record.undated || filter.undated && (kind !== "rent" || days)) return null;
   if (area && area !== district || location === "map" && !record.h.ids || location === "extra" && record.h.ids) return null;
   const qualified = [district + "区", district + "县", district + "镇", district + "街道"]
@@ -62,7 +65,7 @@ function bookMatch(record, filter) {
   // 不能把总名设为一个分期或相邻别墅的买卖别名。
   const rentalName = !prefix && !terms.some(n => n.includes(target)) && !district.includes(target);
   if (rentalName && (record.undated || !["all", "rent"].includes(kind) ||
-      !record.h.ids || !UnitSites.rentals.some(r => r.name === record.h.name && normalizeCommName(r.parent) === target))) return null;
+      record.mandate || !record.h.ids || !UnitSites.rentals.some(r => r.name === record.h.name && normalizeCommName(r.parent) === target))) return null;
   if (kind === "notice") return noticeMatch(record, filter, exact ? 2 : prefix ? 1 : 0);
   if (days && (kind === "ask" || kind === "rent")) {
     const view = HomeMarket.forWindow(record.h, days, kind);
@@ -103,7 +106,7 @@ function bookMatch(record, filter) {
     originKey = h.sk + "|" + proof.parent;
     filter = { ...filter, kind: "rent", rooms: lease === rent ? 0 : lease.example.rooms };
   }
-  const both = !rentalName && !record.review && !record.undated && !!(deal || h.ask) && !!lease;
+  const both = !rentalName && !record.review && !record.undated && !record.mandate && !!(deal || h.ask) && !!lease;
   if (kind === "deal" && !deal || kind === "ask" && !h.ask || kind === "rent" && !lease ||
       kind === "signed" && !contracts.length || kind === "both" && !both) return null;
   // Use the map's observed-price preference, including the switch to a
@@ -117,7 +120,8 @@ function bookMatch(record, filter) {
   if (group.count < minimum) return null;
   const monthly = primary === "rent" && group !== rent || primary === "signed";
   const unit = monthly ? "元/月" : primary === "rent" ? "元/㎡·月" : "元/㎡";
-  const label = record.undated ? (monthly ? group.example.rooms + " 室" : "整租") + " · 未标日" :
+  const label = record.mandate ? (monthly ? group.example.rooms + " 室" : "整租") + " · 公示" :
+    record.undated ? (monthly ? group.example.rooms + " 室" : "整租") + " · 未标日" :
     primary === "deal" && quarterly ? HomeMarket.saleQuarter.label + "成交" :
     primary === "signed" ? group.rooms + " 室签约" :
     monthly ? group.example.rooms + " 室整租" : bookTags[primary];
@@ -142,7 +146,7 @@ function bookSort(a, b, order) {
 // Specific hyperlinks are reconstructed by the same source functions as
 // the detail panel. No network address from a data file is used as markup.
 function bookMapUrl(row) {
-  if (row.record.review && !row.record.info) return "";
+  if (row.record.review && !row.record.info || row.record.mandate && row.record.h.entrusted) return "";
   const { home, primary } = row;
   const q4 = primary === "deal" && row.quarterly;
   const h = q4 ? HomeMarket.forSaleQuarter(home) : home;
@@ -166,7 +170,7 @@ function bookMapUrl(row) {
       q.set("signed", "1");
       q.set("signedRooms", row.group.rooms);
     } else {
-      if (!row.record.undated) q.set("dated", "1");
+      if (!row.record.undated && !row.record.mandate) q.set("dated", "1");
       if (row.group === row.record.rent) q.set("evidence", row.filter.minimum === 3 ? "multi" : "direct");
       else {
         q.set("evidence", row.filter.minimum === 3 ? "layout3" : "layout");
@@ -197,6 +201,7 @@ function bookLinks(row) {
   if (row.filter.days) q.set("days", row.filter.days);
   if (row.record.review) q.set("review", row.record.review.scope);
   if (row.record.undated) q.set("undated", "1");
+  if (row.record.mandate) q.set("mandate", "1");
   if (row.filter.band >= 0) q.set("band", row.filter.band);
   if (row.filter.minimum === 3) q.set("min", 3);
   return url.href;
@@ -207,7 +212,7 @@ function bookRentSource(x) {
 }
 function bookRentSample(x) {
   return x.rooms + " 室" + (x.area || x.source === "nbBoard" ? " · " + offerArea(x) : "") +
-    " · " + fmt(x.amount) + " 元/月" + (x.date ? " · " + x.date + " " + HomeMarket.dateBasis(x) : "");
+    " · " + fmt(x.amount) + " 元/月" + (x.mandate ? " · " + leaseMandate(x) : x.date ? " · " + x.date + " " + HomeMarket.dateBasis(x) : "");
 }
 
 function bookRentEdges(h, group) {
@@ -270,7 +275,7 @@ function bookEvidence(row, full = true) {
       items.push({ key: "rent", group: g, caption: g === group ? "整租单价" : x.rooms + " 室整租",
         unit: g === group ? "元/㎡·月" : "元/月", count: "套", channel: leaseSources(g),
         when: leaseDateLabel(g), first: g.first, last: g.last, url: leaseLink(h, x), exampleName: bookRentSource(x),
-        example: bookRentSample(x), note: offerNote(h, g), edges,
+        example: bookRentSample(x), note: g.shBoard && full ? "" : offerNote(h, g), edges,
         more: [...new Set([proof?.url, ...edges.map(e => e.proof)].filter(Boolean))] });
     }
   }
@@ -307,14 +312,15 @@ function bookSheet(row) {
   const hints = groups.some(t => t.group.count <= 2) ?
     "虚线标记表示只有一两条，适合核对个案。" : "";
   const { review, building } = row.record;
-  const warning = review ? "" : h.ids ? (map ? "" : "该小区有轮廓，但没有可直接跳转的唯一位置。") :
+  const warning = row.record.mandate && h.entrusted && h.ids ? "地图保留该小区的平台报价，两组价格分列。" :
+    review ? "" : h.ids ? (map ? "" : "该小区有轮廓，但没有可直接跳转的唯一位置。") :
     "尚未核定地图位置。按来源原名列出，不用于填色、距离或周边估算。";
   const note = names.slice(1).join("、");
-  const nameLabel = note && names.slice(1).every(name =>
+  const nameLabel = h.numberName && names.length === 2 ? "同一编号的来源原名" : note && names.slice(1).every(name =>
     [h.deal, h.qDeal, h.contract, h.centanet, h.ijSale].some(g => g?.name === name)) ? "成交原名" : "其他来源名称";
   const size = HomeMarket.saleAreas[row.filter.band];
   const areaNotice = size ? size + " · 含下限，不含上限。" : "";
-  const range = row.record.undated ? "房源未标上架日。核对日只表示查看网页的时间，房源可能已经下架。" :
+  const range = row.record.mandate ? "公示租金为报价，不代表签约金额或当前仍可租。" : row.record.undated ? "房源未标上架日。核对日只表示查看网页的时间，房源可能已经下架。" :
     row.filter.days ? "近 " + row.filter.days + " 天" + bookTags[row.primary] + "，按小区核对日回溯。" : "";
   const leaseHint = map && row.primary === "rent" && row.group === row.record.rent ?
     "地图按所选面积折算月租，详情可核对原始单价。" : "";
@@ -327,6 +333,7 @@ function bookSheet(row) {
     ${review ? `<div class="bookReview"><b>${esc(review.kind)} · 单列</b>
       <p>${esc(review.note)}</p>${link(review.url, review.source)}${review.location ? " " + link(review.location, "区位核对") : ""}</div>` : ""}
     ${note ? "<p>" + nameLabel + " · " + esc(note) + "</p>" : ""}
+    ${!row.record.mandate && HomeMarket.entrustedGroup(h) ? mandateAction(h) : ""}
     <div class="bookActions">${link(map, "地图查看", "bookLocate")}<button class="linkBtn" type="button" data-book-copy>分享查价</button></div>
     ${areaNotice || range || warning || leaseHint ? "<p>" + areaNotice + range + warning + leaseHint + "</p>" : ""}
     </div>
@@ -368,10 +375,10 @@ function exportBook(rows, city) {
     for (const t of bookEvidence(row, false)) data.push([city, district, h.name, bookLocation(h), t.caption,
       t.group.value, t.unit, t.group.count, t.count, t.range, t.when, rentObservation(t.group), t.channel, t.exampleName,
       t.example, t.url, [t.scope, ...t.more || [], ...(t.edges || []).map(e => e.url), building?.url].filter(Boolean).join(" "),
-      [t.note, ...(t.edges || []).map(e => [e.caption, e.source, e.sample,
+      [t.note, h.numberName && "同一编号的来源原名 " + h.numberName, ...(t.edges || []).map(e => [e.caption, e.source, e.sample,
         e.note && !t.note?.includes(e.note) && e.note].filter(Boolean).join(" · ")), building?.note, bookHold(h)].filter(Boolean).join(" "), row.filter.days || "", row.filter.minimum || 1, bookLinks(row),
       HomeMarket.saleAreas[row.filter.band] || "",
       ...(review ? [review.kind, review.note, review.source, review.url, review.location] : [])]);
   }
-  downloadCsv(data, city + (separate ? "单列项目查价" : "小区查价"));
+  downloadCsv(data, city + (rows[0]?.record.mandate ? "房管局公示整租" : separate ? "单列项目查价" : "小区查价"));
 }

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const { BUILTIN_CITY_CODES } = require("./cities");
 const HomeMarket = require("../../src/market_math");
 const { usageRecords } = require("./market-areas");
+const { numberedSite } = require("./numbered-homes");
 const { normalizeCommName, homeAnchor } = require("../../src/community_math");
 const { loadChinaFeatures } = require("../../src/china_map_shared");
 const { buildProjection } = require("../../src/simple_map_core");
@@ -21,7 +22,7 @@ function leaseGroups(h) {
 }
 
 function offerViews(h) {
-  return [h, ...(h.unphased || []).map(ask => ({ ask })), ...Object.values(h.recent || {}).map(({ ask, rent, ...layouts }) => ({ ask, rent, layouts }))];
+  return [h, ...(h.entrusted ? [h.entrusted] : []), ...(h.unphased || []).map(ask => ({ ask })), ...Object.values(h.recent || {}).map(({ ask, rent, ...layouts }) => ({ ask, rent, layouts }))];
 }
 
 function assertPublicFields(doc) {
@@ -39,7 +40,8 @@ function assertPublicFields(doc) {
   only(doc.period, "start end last");
   only(doc.qPeriod, "start end last districts");
   for (const h of doc.homes) {
-    only(h, "name sk ids center reviewPoint xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts shared guide saleGuide board trend pastTrend recent village program usage partSales unphased held otherNames");
+    only(h, "name numberName sk ids center reviewPoint xfl offerName deal qDeal contract centanet ijSale ijRents ask rent layouts entrusted shared guide saleGuide board trend pastTrend recent village program usage partSales unphased held otherNames");
+    only(h.entrusted, "rent layouts");
     if (h.held !== undefined) {
       assert.ok(!h.ids && HomeMarket.priceHolds(h.held), "价格暂缓说明仅限查价补充目录");
       only(h.held, Object.keys(HomeMarket.holdCategories).join(" "));
@@ -89,10 +91,13 @@ function assertPublicFields(doc) {
         only(q?.example?.comparable, "area total unit");
       }
       for (const q of [view.rent, ...leaseGroups(view)]) {
-        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang njBoard nbBoard example first last" + (q === view.rent ? " largeOnly areas" : " areas low high band bands"));
+        only(q, "value count min max at since istay celine fang anjuke agency byStation wuba kfang njBoard nbBoard shBoard example first last" + (q === view.rent ? " largeOnly areas" : " areas low high band bands"));
         if (q?.agency) assert.ok(Number.isInteger(q.byStation), "缺少地铁周边整租的来源条数");
         only(q?.areas, "count min median max");
-        for (const x of [q?.example, q?.low, q?.high]) only(x, "amount area rooms source id date gPage detailAt");
+        for (const x of [q?.example, q?.low, q?.high]) {
+          only(x, "amount area rooms source id date gPage detailAt mandate");
+          only(x?.mandate, "start end type");
+        }
       }
     }
   }
@@ -118,7 +123,7 @@ function offerReferences(h, code, now) {
         // Station results can include several different communities.
         if (x.source === "agency" && x.id.startsWith("subway/")) continue;
         if (x.source === "agency") refs.add("agency-rentals/" + code + "/" + x.id.split("/")[0]);
-        else refs.add((["fang", "kfang", "njBoard", "nbBoard"].includes(x.source) ? x.source + "-zf/" + code : x.source) + "/" + x.id);
+        else refs.add((["fang", "kfang", "njBoard", "nbBoard", "shBoard"].includes(x.source) ? x.source + "-zf/" + code : x.source) + "/" + x.id);
       }
     }
   }
@@ -179,6 +184,7 @@ function verifyHomeMarkets(root, json, osm) {
       if (h.ids) {
         records.set(key, h);
         exclude(h.name);
+        exclude(h.numberName);
         for (const part of h.partSales || []) exclude(part.name);
       } else {
         assert.ok(eligibleName(h.name) && !blocked.has(normalizeCommName(h.name)), "查价原名重复或用途待核 " + h.name);
@@ -186,7 +192,7 @@ function verifyHomeMarkets(root, json, osm) {
         lookup.set(key, h);
       }
       for (const [index, source] of [h.deal?.name, h.qDeal?.name, h.contract?.name, h.centanet?.name, h.trend?.name, h.offerName].entries()) {
-        if (!source || normalizeCommName(source) === normalizeCommName(h.name)) continue;
+        if (!source || source === h.numberName || normalizeCommName(source) === normalizeCommName(h.name)) continue;
         assert.ok(code === "sz" && h.ids.length === 1 && aliases.some(a => a.id === h.ids[0] &&
           a.district === district && a.name === h.name && a.evidence.startsWith("https://") &&
           (a.source === source && (!a.dealOnly || index < 2 && a.also?.length >= 2) ||
@@ -224,7 +230,7 @@ function verifyHomeMarkets(root, json, osm) {
       }
       for (const item of [h.ijSale, ...h.ijRents || []].filter(Boolean)) {
         assert.ok(item.at <= now, "我爱我家核对日异常");
-        if (normalizeCommName(item.name) !== normalizeCommName(h.name)) {
+        if (item.name !== h.numberName && normalizeCommName(item.name) !== normalizeCommName(h.name)) {
           const match = addresses.get(key);
           assert.ok(match?.source === item.name && match.name === h.name &&
             h.ids.length === 1 && h.ids[0] === match.id, "未核对的街道和小区 " + item.name);
@@ -282,6 +288,10 @@ function verifyHomeMarkets(root, json, osm) {
         "查价目录区名不符或已有同名轮廓 " + record.sk + " " + record.name);
     }
     const doc = docs.get(city);
+    for (const h of doc.homes) if (h.numberName !== undefined) {
+      const p = numberedSite(index, h.sk, h.numberName);
+      assert.ok(p && p.row[3] === h.ids[0] && p.row[2] === h.name, "编号对应的唯一地块已变化 " + h.name);
+    }
     const hints = outlineLinks(doc.homes, [...cities.get(city).lookup.values()], index.groups);
     assert.deepEqual(doc.nameHints || [], hints, city + " 同区查价入口或地块已变化");
     const expected = cities.get(city).records;

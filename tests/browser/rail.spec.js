@@ -1,4 +1,4 @@
-/* globals state, inspectedFeature, queryNearbyLivingCircle, directoryItems, directoryRecord, selectedRail, rulesForLink, stopTarget, osmLoading,
+/* globals document, state, inspectedFeature, queryNearbyLivingCircle, directoryItems, directoryRecord, selectedRail, rulesForLink, stopTarget, osmLoading,
   lastTileSet, loadingDetailSources, stationFacilities, renderedMetroStationsByKey, activeId, placeById */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
@@ -60,6 +60,21 @@ test("窄屏可点环线首尾，不需要先滚过底部按钮", async ({ app: 
   await expect(p.locator("#featureInfo")).toBeHidden();
 });
 
+
+test("矮屏与手机横屏切站不遮挡车站、上下站和地图署名", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 568 });
+  await choose(p, "北京积水潭");
+  for (const [width, height] of [[320, 568], [480, 320], [667, 375], [901, 420]]) {
+    await p.setViewportSize({ width, height });
+    await p.locator('[data-route-step="1"]').click();
+    await expect.poll(() => p.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const panel = rect("#featureInfo"), next = rect('[data-route-step="1"]');
+      const apart = b => b.bottom <= panel.top || b.top >= panel.bottom || b.right <= panel.left || b.left >= panel.right;
+      return next.bottom <= panel.bottom + 1 && next.top >= panel.top && apart(rect("#osmCredit")) && apart(rect("#poiFocusLayer"));
+    }), { message: width + " × " + height }).toBe(true);
+  }
+});
 
 test("只能按所选车站筛小区，沿线切换刷新距离、导出与分享", async ({ app: p }) => {
   await choose(p, "深圳世界之窗站");

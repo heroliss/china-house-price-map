@@ -16,6 +16,7 @@ const { fangDesktopPage, fangMobilePage, signedPage, contractPage, offerPage, ap
 const { wubaOffer } = require("./lib/wuba-rentals");
 const { wubaTrend } = require("./lib/wuba-trend");
 const { observedDate, fangListing, anjukeListing, wubaListing, agencyLeases, agencyAsks } = require("./lib/home-samples");
+const { shCard, shId, shPair, shQuote } = require("./lib/shanghai-board");
 const { nbPair, nbQuote, listingId } = require("./lib/ningbo-board");
 const { njCards, njDetail } = require("./lib/nanjing-board");
 const { kfangCard, kfangDetail } = require("./lib/kfang-sales");
@@ -103,6 +104,18 @@ function reviewPages(rows, readPage, prices) {
       continue;
     }
     assert.ok(field(name) && field(district), "行政区或小区名称无效");
+    if (url.startsWith("https://zfzl.fgj.sh.gov.cn/")) {
+      const id = shId(url);
+      assert.ok(code === "sh" && id && row.date === undefined && Date.parse(row.listAt) <= Date.parse(at),
+        "上海房管局整租链接、核对时间或挂牌日期不符");
+      const card = shCard(readPage(`sh-rent-${id}-list.txt`), url);
+      const unit = shPair(card, readPage(`sh-rent-${id}.txt`), url, observedDate(row.listAt), observedDate(at));
+      assert.ok(shQuote(unit, code) && unit.name === name && unit.district === district, "上海整租卡片、详情或委托期限不符");
+      const file = "shanghai-board/sh.json";
+      if (!out.has(file)) out.set(file, []);
+      out.get(file).push(unit);
+      continue;
+    }
     if (/^https:\/\/(?:esf|zl)\.cnnbfdc\.com\//.test(url)) {
       const { kind, listAt } = row;
       const id = listingId(url, kind);

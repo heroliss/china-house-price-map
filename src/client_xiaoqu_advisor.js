@@ -355,7 +355,7 @@ function leaseOptions(comp) {
     const label = RENT_LAYOUTS[key].short;
     const dated = HomeMarket.hasDates(q);
     const price = "¥" + fmt(q.value);
-    const caption = `${label} · ${q.count} 条${dated ? "" : " · 无日期"}`;
+    const caption = `${label} · ${q.count} 条${dated ? "" : q.shBoard ? " · 公示" : " · 无日期"}`;
     const text = `切换地图到${label}整租，${q.count} 条，${q.count > 1 ? "月租中位数" : "月租"}${price}，${leaseAreaSummary(q)}，${leaseDateLabel(q)}`;
     return `<button type="button" aria-pressed="${key === rentLayout}" data-quote-layout="${key}"
       title="${escapeHtml(text)}" aria-label="${escapeHtml(text)}">
@@ -393,6 +393,7 @@ function homePriceHeader({ name, price, r, yieldRate, comp, label, caption, repo
     const layout = RENT_LAYOUTS[rentLayout];
     amount = monthlyForHome(price, r, yieldRate, m);
     tag = !offer ? "月租估算" : roomMap() ? "合租挂牌" : monthlyQuote(m) ? "同室数挂牌" : offer.largeOnly ? "大户型折算" : "挂牌折算";
+    if (offer?.shBoard) tag = monthlyQuote(m) ? "公示整租" : "公示折算";
     if (held) {
       tag = "保留原报价";
       note = areaHoldText(held);

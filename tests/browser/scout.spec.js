@@ -1,4 +1,4 @@
-/* globals refreshLivingSites, marketBusy, marketCache, lastMicroPolySig, parcelDataVersion, directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
+/* globals document, refreshLivingSites, marketBusy, marketCache, lastMicroPolySig, parcelDataVersion, directoryItems, lastTileSet, osmViewRequest, osmLoading, osmUnavailable, contextView, lineView, loadingDetailSources,
   scoutGroup, scoutKind, labelCfg, labelsVisible, layerPrefs, distanceRules, rulesForLink, commuteAnchor, inspectedFeature, activeColorConfig, colorScaleMode, getComputedStyle, activeId, svgToLonLat, svgToContent, svgCenterPoint */
 const { test, expect } = require("./fixture");
 const fs = require("node:fs");
@@ -22,6 +22,50 @@ async function selectRule(p, group, kind, meters) {
   await expect.poll(() => p.evaluate(() => directoryItems.length > 0 &&
     directoryItems.every(row => row.nearby.length === distanceRules.size))).toBe(true);
 }
+
+test("小屏幕打开周边、展开色阶或检查覆盖时，署名、复位及操作按钮不会互相遮挡", async ({ app: p }) => {
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.goto(base + "&nearby=mix.exit.subway.bus.park");
+  await ready(p);
+  // 用真实版式模拟道路底图已开启，无须访问第三方瓦片。
+  await p.locator(".mapShell").evaluate(el => el.classList.add("mapTilesOn"));
+  const clear = async () => {
+    await expect(p.locator("#osmCredit")).toBeVisible();
+    await expect(p.locator("#tileAttribution")).toBeVisible();
+    await expect.poll(() => p.evaluate(() => {
+      const panels = ["#scoutDock", "#scoutPanel", "#featureInfo", "#coverageLegend", ".legend",
+        ".zoomTools", "#navBreadcrumb", "#scaleBadge", "#osmCredit", "#tileAttribution"];
+      const visible = panels.map(k => [k, document.querySelector(k)]).filter(([, e]) =>
+        e.offsetHeight && getComputedStyle(e).visibility !== "hidden").map(([k, e]) => [k, e.getBoundingClientRect()]);
+      const overlaps = [];
+      for (const [i, [key, a]] of visible.entries()) for (const [other, b] of visible.slice(i + 1)) {
+        if (Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1 &&
+            Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 1) overlaps.push([key, other]);
+      }
+      return overlaps;
+    })).toEqual([]);
+    await p.locator("#osmCredit").click({ trial: true });
+  };
+  await clear();
+  await p.locator("#legendToggle").click();
+  await clear();
+  await p.locator("#legendToggle").click();
+  await p.locator("#scoutToggle").click();
+  await clear();
+  await p.locator("#scoutClose").click();
+  await p.locator("#coverageToggle").click();
+  await clear();
+  await p.locator("#coverageClose").click();
+  await p.setViewportSize({ width: 667, height: 321 });
+  await clear();
+  await p.locator("#reset").click({ trial: true });
+  await p.setViewportSize({ width: 970, height: 640 });
+  await p.locator("#scoutToggle").click();
+  await clear();
+  await p.locator("#scoutList button").first().click();
+  await expect(p.locator("#featureInfo")).toBeVisible();
+  await clear();
+});
 
 test("手机周边选房叠加条件，按距离排序、导出和分享再现", async ({ app: p }) => {
   await p.setViewportSize({ width: 390, height: 844 });

@@ -216,12 +216,12 @@ function fitAreaBounds(b, maxZoom = 28) {
   document.getElementById("presetSelect").value = "";
   animateToState({ scale, x: center.x - (b.minX + b.maxX) / 2 * scale, y: center.y - (b.minY + b.maxY) / 2 * scale });
 }
-function focusLonLat(lon, lat, scale, animate = true) {
+function focusLonLat(lon, lat, scale, animate = true, anchor) {
   if (!AtlasGeo.validPoint(lon, lat) || !Number.isFinite(scale)) return;
   const preset = viewPresets.find(p => p.center[0] === lon && p.center[1] === lat && p.scale === scale);
   document.getElementById("presetSelect").value = preset?.id || "";
   const p = projectLonLat(lon, lat);
-  const center = svgCenterPoint(), targetScale = Math.max(minScale, Math.min(maxScale, scale));
+  const center = anchor || svgCenterPoint(), targetScale = Math.max(minScale, Math.min(maxScale, scale));
   const target = { scale: targetScale, x: center.x - p.x * targetScale, y: center.y - p.y * targetScale };
   if (animate) animateToState(target);
   else { state = target; applyTransform({ forceLabels: true, immediateTiles: true }); }
